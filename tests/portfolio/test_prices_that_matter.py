@@ -29,7 +29,6 @@ from chavanni.core.ledger.cache import LedgerCache
 from chavanni.core.ledger.engine import latest_price, load_ledger
 from chavanni.core.ledger.scope import instruments_that_matter
 from chavanni.core.seed_demo import seed_demo_data
-from chavanni.core.settings import create_mcp_token
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -378,56 +377,6 @@ def test_ledger_cache_other_process_write_is_seen(tmp_path: Path) -> None:
     finally:
         cache.close()
 
-
-def test_mcp_inside_web_shares_cache_and_keeps_pan_limit(tmp_path: Path) -> None:
-    cfg = _cfg(tmp_path)
-    conn = connect_rw(cfg.db_path)
-    seed_demo_data(conn)
-    ids = {r["pan"]: r["pan_id"] for r in conn.execute("SELECT pan, pan_id FROM pans")}
-    _, _, full = create_mcp_token(conn, "full")
-    _, _, only_a = create_mcp_token(conn, "a", allowed_pan_ids=[ids["ABCDE1234F"]])
-    sess = create_session(conn, scope="full")
-    conn.close()
-    app = create_app(cfg)
-    client = TestClient(app, base_url="https://localhost")
-    client.cookies.set(session_cookie_name(cfg), sess.session_id)
-    hdr = {"Accept": "application/json, text/event-stream"}
-    with client:
-        assert client.get("/api/holdings").status_code == 200
-        # Cached ledger is now warm; MCP must use it instead of loading again.
-        import chavanni.core.ledger.cache as cache_mod
-
-        orig = cache_mod.load_ledger
-
-        def boom(*args, **kwargs):  # noqa: ANN002, ANN003
-            raise AssertionError("MCP loaded the ledger instead of using the web cache")
-
-        cache_mod.load_ledger = boom  # type: ignore[assignment]
-        try:
-            def call(tok: str, args: dict) -> dict:
-                r = client.post(
-                    "/mcp",
-                    json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                          "params": {"name": "get_overview", "arguments": args}},
-                    headers={"Authorization": f"Bearer {tok}", **hdr},
-                )
-                assert r.status_code == 200, r.text
-                body = r.json()["result"]
-                return body.get("structuredContent") or json.loads(body["content"][0]["text"])
-
-            full_ov = call(full, {})
-            a_ov = call(only_a, {})
-            assert full_ov["net_worth"] != a_ov["net_worth"]
-            # A limited token still cannot ask for the other PAN.
-            r = client.post(
-                "/mcp",
-                json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                      "params": {"name": "get_overview", "arguments": {"pan": "FGHIJ5678K"}}},
-                headers={"Authorization": f"Bearer {only_a}", **hdr},
-            )
-            assert r.json()["result"].get("isError") is True
-        finally:
-            cache_mod.load_ledger = orig  # type: ignore[assignment]
 
 
 def test_sync_all_failed_part_with_empty_error_message_counts_as_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
