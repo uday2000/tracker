@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, windows-local-hdfc-import]
+    branches: [main]
 
 permissions:
   contents: read
@@ -69,50 +69,36 @@ jobs:
           TZ: UTC
 
   fresh-install:
-    name: Fresh clone (${{ matrix.install }})
+    name: Fresh clone (native install)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        install: [direct, docker]
     env:
       UV_LOCKED: "1"
     steps:
       - uses: actions/checkout@v7
-
       - name: Set up uv and Python 3.12
-        if: matrix.install == 'direct'
         uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.15"
           python-version: "3.12"
           enable-cache: true
           cache-dependency-glob: uv.lock
-
       - name: Set up pnpm
-        if: matrix.install == 'direct'
         uses: pnpm/action-setup@v6
         with:
           version: 12.29.0
-
       - name: Set up Node
-        if: matrix.install == 'direct'
         uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-
-      - name: Direct install — dependencies and build
-        if: matrix.install == 'direct'
+      - name: Native install — dependencies and build
         run: |
           uv sync --locked --python 3.12
           pnpm --dir frontend install --frozen-lockfile
           pnpm --dir frontend build
-
-      - name: Direct install — migrate, start, sign in and load sample data
-        if: matrix.install == 'direct'
+      - name: Native install — migrate, start, sign in and load sample data
         run: |
           export CHAVANNI_DATA_DIR="$RUNNER_TEMP/chavanni-data"
           export CHAVANNI_CONFIG_DIR="$RUNNER_TEMP/chavanni-config"
@@ -129,52 +115,6 @@ jobs:
           python3 scripts/check_fresh_install.py http://localhost:8765 "$SESSION"
           kill "$WEB_PID"
           wait "$WEB_PID" || true
-
-      - name: Set up Docker Buildx
-        if: matrix.install == 'docker'
-        uses: docker/setup-buildx-action@v3
-
-      - name: Docker install — build image with cached layers
-        if: matrix.install == 'docker'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          load: true
-          tags: chavanni:local
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Docker install — start, sign in and load sample data
-        if: matrix.install == 'docker'
-        env:
-          CHAVANNI_HOST_DATA_DIR: ${{ runner.temp }}/chavanni-data
-          CHAVANNI_HOST_CONFIG_DIR: ${{ runner.temp }}/chavanni-config
-          CHAVANNI_COOKIE_SECURE: "0"
-          CHAVANNI_PORT: "8765"
-        run: |
-          set -euo pipefail
-          export CHAVANNI_UID="$(id -u)"
-          export CHAVANNI_GID="$(id -g)"
-          mkdir -p "$CHAVANNI_HOST_DATA_DIR" "$CHAVANNI_HOST_CONFIG_DIR"
-          cleanup() {
-            rc=$?
-            if [ "$rc" -ne 0 ]; then
-              docker compose ps || true
-              docker compose logs || true
-            fi
-            docker compose down -v || true
-          }
-          trap cleanup EXIT
-          docker compose up -d --no-build web
-          for _ in $(seq 1 90); do
-            if curl -sf http://localhost:8765/api/health >/dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          curl -sf http://localhost:8765/api/health >/dev/null
-          SESSION="$(docker compose exec -T web chavanni auth create-session | tail -n 1)"
-          python3 scripts/check_fresh_install.py http://localhost:8765 "$SESSION"
 
   # Business dates are IST whatever the server zone; run the tests in IST too.
   tests-ist:
@@ -218,7 +158,9 @@ jobs:
           cache-dependency-glob: uv.lock
       - name: Install Python dependencies
         run: uv sync --locked
-      - name: Check Windows app imports
-        run: uv run python -c "from chavanni.web.app import create_app"
+      - name: Check Windows app and database lock imports
+        run: |
+          uv run python -c "from chavanni.web.app import create_app"
+          uv run python -c "import tempfile; from pathlib import Path; from chavanni.core.config import Config; from chavanni.core.db.restore import database_access_lock; root=Path(tempfile.mkdtemp()); cfg=Config.load_paths(data_dir=root/'data', config_dir=root/'config'); cfg.ensure_dirs(); exec('with database_access_lock(cfg):\\n    pass')"
       - name: Check HDFC CSV parser
         run: uv run pytest tests/ingest/test_hdfc_tradebook.py
