@@ -1,12 +1,12 @@
 # Chavanni Documentation
 
-Chavanni is a local-first Indian portfolio and tax workbench for a multi-PAN household. It runs on your own Linux machine, stores your ledger in a local SQLite WAL database, and uses only public market-data feeds.
+Chavanni is a local-first Indian portfolio and tax workbench for a multi-PAN household. The current quickstart targets Windows with a native Python + SQLite app and a built React frontend; Linux remains supported. Your ledger is stored in a local SQLite WAL database.
 
 ## User guide
 
 | Guide | What it covers |
 | --- | --- |
-| [Getting started](getting-started.md) | Direct and Docker Compose installs, first run, sample data, HTTPS hostname and passkeys, systemd, upgrading |
+| [Getting started](getting-started.md) | Windows native install, first run, sample data, passkeys and upgrading; Linux deployment notes |
 | [User guide](user-guide.md) | Imports, holdings and lots, reconciliation, Data Health, analytics, tax and income, settings |
 | [Operations, backups & security](operations.md) | Data folders, what leaves your machine, scheduled jobs, backups and restore, privacy and access controls |
 | [CLI & MCP](cli-and-mcp.md) | All CLI commands, job names, MCP tools, tokens and PAN limits |
