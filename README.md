@@ -22,37 +22,25 @@
 - **Tax & income** — Schedule 112A, realized gains, harvesting, dividends/interest and a downloadable tax pack; estimates are clearly marked and are not tax advice.
 - **Private by default** — passkey sign-in, masked PANs and amounts, encrypted secrets, encrypted full backups, and read-only CLI/MCP access.
 
-## Quickstart
+## Quickstart (Windows)
 
-Passkeys need `localhost` or a domain name (never an IP address).
+Chavanni runs locally on Windows; Docker is not required. Install Python 3.12, [uv](https://docs.astral.sh/uv/), and Node.js 24 with pnpm, then open PowerShell:
 
-**Option 1 — Direct (`uv` + `pnpm`, Linux):**
-
-```bash
-git clone https://github.com/shantanugoel/chavanni.git
-cd chavanni
+```powershell
+git clone https://github.com/uday2000/tracker.git
+cd tracker
 uv sync --python 3.12
-pnpm --dir frontend install --frozen-lockfile && pnpm --dir frontend build
+corepack enable
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend build
 uv run chavanni migrate
 uv run chavanni auth bootstrap
-CHAVANNI_COOKIE_SECURE=0 uv run chavanni web --host 127.0.0.1 --port 8765
+uv run chavanni web --host 127.0.0.1 --port 8765
 ```
 
-Open `http://localhost:8765` and paste the bootstrap token to create your first passkey.
+Open [http://localhost:8765](http://localhost:8765) and paste the one-time bootstrap token to register your passkey. Your database and configuration are stored under your Windows user profile (`%LOCALAPPDATA%\\Chavanni` and `%APPDATA%\\Chavanni` by default). You can override these locations with `CHAVANNI_DATA_DIR` and `CHAVANNI_CONFIG_DIR`.
 
-**Option 2 — Docker Compose (web + scheduler):**
-
-```bash
-git clone https://github.com/shantanugoel/chavanni.git
-cd chavanni
-mkdir -p ~/.local/share/chavanni ~/.config/chavanni
-cp .env.example .env
-# Edit .env: set CHAVANNI_HOSTNAME, CHAVANNI_RP_ID and CHAVANNI_ORIGIN to your HTTPS domain.
-docker compose up -d --build
-docker compose exec web chavanni auth bootstrap
-```
-
-Open your configured domain and paste the bootstrap token. Prebuilt multi-arch images are published to the public GitHub Container Registry package `ghcr.io/shantanugoel/chavanni` on each release (for example `:0.3.2`, `:0.3` and `:latest`); set `CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.3.2` and run `docker compose up -d --no-build` to use one. For a local plain-HTTP trial without Caddy, see [Getting Started](docs/getting-started.md).
+Import HDFC Securities Equity Trade Report / AGTS CSV files, CAMS/KFintech CAS PDFs, and NSDL/CDSL statements from the Inbox. Imports are previewed before they are committed; repeated rows are deduplicated. No broker login or live trading connection is required.
 
 ## Documentation
 
