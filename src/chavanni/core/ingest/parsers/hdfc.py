@@ -123,7 +123,7 @@ def parse_hdfc_tradebook(data: bytes, filename: str | None = None) -> ParsedStat
             event,
             account_key=key,
             fees=fees_by_row.get(int(event.detail.get("_row_index", 0)), Decimal("0")),
-            description=f"HDFC Securities {event.event_type} {event.description.rsplit(' ', 1)[-1]}",
+            description=f"HDFC Securities {event.event_type} {parsed.instruments[event.instrument_key].name}",
         )
         for event in parsed.events
     ]
