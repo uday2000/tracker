@@ -2,6 +2,19 @@
 
 Chavanni is designed to run locally on your Windows desktop. The basic setup uses a Python web server, a local SQLite database and a browser. **Docker, a separate database server, broker credentials and administrator access are not required.**
 
+## Windows portable executable (preview)
+
+A Windows x64 portable bundle is built by the **Windows portable bundle** GitHub Actions
+workflow. When that workflow completes successfully, download the
+`Chavanni-Windows-x64` artifact from its run page. Extract the ZIP to a folder you can
+write to; the bundle includes the Python runtime, application dependencies and compiled
+frontend, so Python, Node.js, uv, pnpm and Docker are not needed on the target PC.
+
+This first version is a portable application folder with a command-line executable,
+not yet a graphical installer. Follow [the bundle instructions](../packaging/windows/README.md)
+for first-time database migration, passkey bootstrap and startup. Your data and encryption
+key remain in the normal Windows user-profile folders, separate from the extracted app.
+
 ## What you need
 
 Install these once:
