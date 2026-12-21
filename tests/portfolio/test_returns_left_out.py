@@ -45,6 +45,11 @@ INFY = "INE009A01021"  # the stock that gets a sale with no purchase, or a trans
 FUND = "INF999Z01AB9"  # a clean mutual fund held by the second PAN
 REL = "INE002A01018"  # bought at a broker, sold on the market (CDSL)
 
+ZERODHA_HEADER = (
+    "symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,trade_id,"
+    "order_id,order_execution_time\\n"
+)
+
 PERIODS = ("ALL", "1Y", "6M", "1M")
 BUCKETS = ("all", "stocks", "mutual_funds")
 

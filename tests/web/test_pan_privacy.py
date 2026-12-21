@@ -30,6 +30,7 @@ from chavanni.web.routes import spa as app_mod
 PAN_SHAPE = re.compile(r"[A-Za-z]{5}[0-9]{4}[A-Za-z]")
 # `p` plus 12 digits: one letter only, so an id can never look like a PAN.
 PAN_ID_FORMAT = re.compile(r"p[0-9]{12}")
+COMPACT_PAN = re.compile(r"[A-Za-z]{5}[ -]?[0-9]{4}[ -]?[A-Za-z]")
 PRIMARY = "ABCDE1234F"
 SPOUSE = "FGHIJ5678K"
 
