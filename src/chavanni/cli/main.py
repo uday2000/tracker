@@ -239,7 +239,7 @@ def main(argv: list[str] | None = None) -> None:
                 file=sys.stderr,
             )
             raise SystemExit(1)
-        if args.command in ("web", "scheduler", "migrate", "export-openapi"):
+        if args.command in ("web", "migrate", "export-openapi"):
             print(
                 f"Error: --sample cannot be used with `chavanni {args.command}`. "
                 "Use it with data commands such as pans, import, run, secret, mcp, restore and backup.",
@@ -347,7 +347,7 @@ def main(argv: list[str] | None = None) -> None:
 
 
 # Long-running services are the only commands besides `migrate` that may upgrade the schema.
-_UPGRADE_COMMANDS = frozenset({"web", "scheduler", "mcp"})
+_UPGRADE_COMMANDS = frozenset({"web", "mcp"})
 
 
 def _existing_schema_error(cfg: Config, version: int) -> SchemaVersionError:
