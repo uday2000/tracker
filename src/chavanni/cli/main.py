@@ -6,7 +6,6 @@ import argparse
 import contextlib
 import getpass
 import json
-import math
 import os
 import sqlite3
 import sys
