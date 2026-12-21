@@ -56,7 +56,7 @@ def _lock_job_file(fh) -> None:
         fh.seek(0)
         msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
     else:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _lock_job_file(fh)
 
 
 def _unlock_job_file(fh) -> None:
@@ -64,7 +64,7 @@ def _unlock_job_file(fh) -> None:
         fh.seek(0)
         msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
     else:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        _unlock_job_file(fh)
 
 
 @dataclass(frozen=True, slots=True)
@@ -589,7 +589,7 @@ def clear_interrupted_job_runs(conn: sqlite3.Connection, config: Config) -> int:
 
 
 def run_job(config: Config, job_name: str) -> JobResult:
-    """Execute a registered job under non-blocking flock and record job_runs row."""
+    """Execute a registered job under a non-blocking process lock and record its job_runs row."""
     if job_name not in JOBS:
         raise KeyError(f"Unknown job '{job_name}'. Available: {', '.join(sorted(JOBS))}")
     if config.sample_mode and job_name != "backup":
@@ -599,7 +599,7 @@ def run_job(config: Config, job_name: str) -> JobResult:
 
     config.ensure_dirs()
     lock_path: Path = config.locks_dir / f"{job_name}.lock"
-    lock_fh = open_private_lock_file(lock_path, "w")
+    lock_fh = open_private_lock_file(lock_path, "a")
     try:
         try:
             _lock_job_file(lock_fh)
