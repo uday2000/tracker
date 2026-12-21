@@ -516,8 +516,15 @@ def recover_restore_journal(config: Config) -> bool:
     path = config.data_dir / RESTORE_JOURNAL_FILENAME
     lock_path = config.locks_dir / LOCK_FILENAME
     had_journal = os.path.lexists(path)
-    if not had_journal and not os.path.lexists(lock_path):
-        return False
+    if not had_journal:
+        # Windows byte-range locks are exclusive only. We cannot distinguish an ordinary
+        # database user from a restore by probing the lock, so treating every held lock as
+        # a restore causes false positives on a freshly-created lock file (and after any
+        # previous CLI command). The command acquires database_access_lock before it opens
+        # the database; if a restore races this check, that lock acquisition safely refuses
+        # access. A journal, when present, is still recovered under the exclusive lock below.
+        if os.name == "nt" or not os.path.lexists(lock_path):
+            return False
     deadline = time.monotonic() + RECOVERY_WAIT_SECONDS
     changed = had_journal
     while True:
