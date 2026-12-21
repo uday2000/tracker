@@ -89,6 +89,22 @@ def _pid(conn: sqlite3.Connection) -> str:
 
 def _event_rows(conn: sqlite3.Connection) -> int:
     return int(conn.execute("SELECT COUNT(*) FROM ledger_events").fetchone()[0])
+@pytest.mark.parametrize(
+    ("overrides", "needle"),
+    [
+        ({"trade_date": "2026-12-11"}, "after today"),
+        ({"trade_date": "10-01-2026"}, "YYYY-MM-DD"),
+        ({"quantity": "0"}, "greater than zero"),
+        ({"quantity": "-5"}, "negative"),
+        ({"quantity": "1e2"}, "plain decimal"),
+        ({"quantity": "1_000"}, "underscores"),
+        ({"quantity": "१२३"}, "ASCII"),
+        ({"price": "1,000"}, "without commas"),
+        ({"amount": "NaN"}, "finite"),
+        ({"quantity": "10", "price": "100", "amount": "900"}, "match quantity"),
+        ({"event_type": "OPENING_LOT", "quantity": "0"}, "greater than zero"),
+    ],
+)
 def test_manual_add_rejects_impossible_entries(env, overrides: dict[str, object], needle: str) -> None:
     _cfg, conn, client = env
     before = _event_rows(conn)
@@ -322,6 +338,19 @@ def test_unmatched_non_taxable_transfer_does_not_mark_tax_incomplete(env) -> Non
     assert g["ltcg_112a_headroom"] is not None
 def _instrument_id(conn: sqlite3.Connection, isin: str = "INE009A01021") -> int:
     return int(conn.execute("SELECT id FROM instruments WHERE isin = ?", (isin,)).fetchone()["id"])
+@pytest.mark.parametrize(
+    "ev_type",
+    [
+        "REDEMPTION",
+        "SWITCH_IN",
+        "SWITCH_OUT",
+        "DIVIDEND_REINVEST",
+        "SGB_ISSUE",
+        "RSU_VEST",
+        "OPENING_LOT",
+        "TRANSFER_IN",
+    ],
+)
 def test_priced_non_buy_sell_events_reject_mismatched_amount(env, ev_type: str) -> None:
     _cfg, conn, client = env
     before = _event_rows(conn)
