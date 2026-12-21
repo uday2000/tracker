@@ -443,6 +443,15 @@ def test_table_driven_categories_match_main_answers(tmp_path: Path) -> None:
             assert g.incomplete_rows == [], label
             assert len(g.rows) == 1, label
             assert g.rows[0].section == section, (label, g.rows[0].section, section)
+@pytest.mark.parametrize(
+    ("codes", "kind", "sale"),
+    [
+        (["ON-DR", "ON_DR", "ON:DR", "ON DR", "EP-DR", "EP_DR", "EP:DR", "EP DR", "MDR", "SETTLEMENT-DR"], "market", True),
+        (["ON-CR", "ON_CR", "ON:CR", "ON CR", "MCR"], "market", False),
+        (["OF-DR", "OF_DR", "OF:DR", "OF DR"], "off_market", False),
+        (["OF-CR", "OF_CR", "OF:CR", "OF CR"], "off_market", False),
+    ],
+)
 def test_code_classification_forms(codes: list[str], kind: str, sale: bool) -> None:
     for code in codes:
         detail = {"cdsl_depository_txn": True, "narration": code, "description": code}
