@@ -34,7 +34,7 @@ In **Settings → Sync & Backups**, turn off **Per-holding price lookups** (or s
 
 ### PANs in URLs and logs
 
-URLs, API filters, note keys and links identify a PAN only by the opaque `pan_id` from `/api/meta`. `chavanni web` refuses any request whose query contains a `pan`-like key or a PAN-shaped key/value, returning a plain `400` with no-store cache headers before authentication. The SPA strips such query parameters on load. Logs redact PAN-shaped text (including encoded forms) and MCP tokens (`chv_***`). Criteria for which query forms are refused are in [Architecture](architecture.md#security).
+URLs, API filters, note keys and links identify a PAN only by the opaque `pan_id` from `/api/meta`. `chavanni web` refuses any request whose query contains a `pan`-like key or a PAN-shaped key/value, returning a plain `400` with no-store cache headers before authentication. The SPA strips such query parameters on load. Logs redact PAN-shaped text, including encoded forms. Criteria for which query forms are refused are in [Architecture](architecture.md#security).
 
 ## Scheduled jobs and price data
 
