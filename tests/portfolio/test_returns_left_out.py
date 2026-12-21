@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -107,6 +108,7 @@ class Env:
         r = self.client.get(f"/api/holdings?{q}")
         assert r.status_code == 200, r.text
         return r.json()
+@contextmanager
 def open_env(root: Path) -> Iterator[Env]:
     cfg = Config.load(data_dir=root / "data", config_dir=root / "cfg")
     cfg.ensure_dirs()
