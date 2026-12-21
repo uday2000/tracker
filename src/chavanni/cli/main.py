@@ -56,7 +56,6 @@ from chavanni.core.ingest.pipeline.common import commit_blockers
 from chavanni.core.jobs import JOBS, run_job
 from chavanni.core.log_redaction import redact_text, redact_text_keep_example, uvicorn_log_config
 from chavanni.core.permissions import harden_permissions, restrict_process_umask
-from chavanni.core.scheduler import run_scheduler_loop
 from chavanni.core.secrets import list_secret_names, mask_pan, set_secret
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.core.settings import (
@@ -79,15 +78,6 @@ def _port_number(value: str) -> int:
         raise argparse.ArgumentTypeError("the port must be between 1 and 65535")
     return port
 
-
-def _poll_seconds(value: str) -> float:
-    try:
-        seconds = float(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("--poll-seconds must be a positive number of seconds") from exc
-    if not math.isfinite(seconds) or seconds <= 0:
-        raise argparse.ArgumentTypeError("--poll-seconds must be a positive finite number of seconds")
-    return seconds
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -160,8 +150,6 @@ def main(argv: list[str] | None = None) -> None:
     p_run = sub.add_parser("run", help="Execute a background sync or backup job")
     p_run.add_argument("job", choices=sorted(JOBS.keys()))
 
-    p_sched = sub.add_parser("scheduler", help="Run DB-backed IST cron scheduler loop for sync & backup jobs")
-    p_sched.add_argument("--poll-seconds", type=_poll_seconds, default=20.0)
 
     p_imp = sub.add_parser("import", help="Preview or commit a statement file")
     p_imp.add_argument("file", type=Path)
@@ -885,11 +873,6 @@ def _run_command(
         print(json.dumps({"job": res.job_name, "status": res.status, "summary": res.summary}, indent=2))
         return
 
-    if args.command == "scheduler":
-        cfg.ensure_dirs()
-        migrate(cfg.db_path)
-        run_scheduler_loop(cfg, poll_seconds=args.poll_seconds)
-        return
 
     if args.command == "import":
         _prepare_nonservice_database(cfg, state=db_state)
