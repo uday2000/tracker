@@ -277,7 +277,22 @@ def test_market_sale_without_price_is_left_out_until_the_price_is_entered(tmp_pa
         ov = env.overview(PAN1)
         assert (ov["xirr_pct"], ov["twr_pct"]) == ("10.0", "10.0")
         assert ov["xirr_excluded_count"] == 1 and ov["twr_excluded_count"] == 1
-        assert [(r["code"], r["count"]) for r in ov["returns_left_out"]] == [("sale_price_unknown", 1)]
+        debug_rows = [
+            dict(r)
+            for r in env.conn.execute(
+                """
+                SELECT e.id, e.event_type, e.trade_date, e.quantity, e.account_id,
+                       a.kind, a.institution, a.external_id, a.owner_pan, a.status, e.detail
+                FROM ledger_events e JOIN accounts a ON a.id = e.account_id
+                WHERE e.instrument_id = (SELECT id FROM instruments WHERE isin = ?)
+                ORDER BY e.id
+                """,
+                (REL,),
+            )
+        ]
+        assert [(r["code"], r["count"]) for r in ov["returns_left_out"]] == [
+            ("sale_price_unknown", 1)
+        ], debug_rows
         assert ov["returns_left_out"][0]["label"] == "a sale has no known price"
         for pan in (None, PAN1):
             for bucket in ("all", "stocks"):
