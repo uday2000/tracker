@@ -20,7 +20,6 @@ from chavanni.core.db.migrate import migrate
 from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.parsers.chavanni_csv import parse_chavanni_csv
 from chavanni.core.ingest.pipeline import commit_import, preview_import
-from chavanni.core.ledger.models import PRICED_CASH_VALUE_TYPES
 from chavanni.core.pans import pan_ids
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
@@ -547,6 +546,17 @@ def test_manual_add_stores_plain_decimal_text(env) -> None:
     assert row2["quantity"] == "0.00000001"
     for k in ("quantity", "price", "amount", "fees"):
         assert "e" not in str(row2[k]).lower(), (k, row2[k])
+PRICED_CASH_VALUE_TYPES = (
+    "REDEMPTION",
+    "SWITCH_IN",
+    "SWITCH_OUT",
+    "DIVIDEND_REINVEST",
+    "SGB_ISSUE",
+    "RSU_VEST",
+)
+
+
+@pytest.mark.parametrize("ev_type", PRICED_CASH_VALUE_TYPES)
 def test_manual_add_refuses_priced_cash_value_event_with_zero_amount(env, ev_type: str) -> None:
     _cfg, conn, client = env
     before = _event_rows(conn)
@@ -669,6 +679,7 @@ def test_patch_changing_event_type_to_priced_non_buy_sell_runs_2pct_check(env) -
     )
     assert r.status_code == 200, r.text
     assert r.json()["event_type"] == "REDEMPTION" and Decimal(r.json()["amount"]) == Decimal("1000")
+@pytest.mark.parametrize("ev_type", PRICED_CASH_VALUE_TYPES)
 def test_price_only_patch_on_priced_cash_value_event_derives_amount(env, ev_type: str) -> None:
     _cfg, _conn, client = env
     _add_manual(client, event_type="BUY", quantity="10", price="100", amount="1000")
