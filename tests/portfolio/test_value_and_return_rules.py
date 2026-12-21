@@ -610,7 +610,7 @@ def test_a_fund_split_is_not_a_day_change(tmp_path: Path) -> None:
     _price(conn, inst, "2026-12-16", "100", source="amfi_nav")
     _price(conn, inst, "2026-12-17", "11", source="amfi_nav")
     _ca(conn, inst, "SPLIT", "2026-12-17", "10", "1")
-    ov, _ = _overview(cfg, conn)
+    ov = _overview(cfg, conn)
     assert (Decimal(ov["net_worth"]), Decimal(ov["day_change"])) == (Decimal("11000"), Decimal("1000"))
     conn.close()
 def test_a_guessed_class_does_not_say_that_sales_are_left_out(tmp_path: Path) -> None:

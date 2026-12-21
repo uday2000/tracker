@@ -1,4 +1,4 @@
-"""Data Health page, API and API (issue #18).
+"""Data Health page and API (issue #18).
 
 All PANs, accounts, instruments, statements and backups here are made up.
 """

@@ -1,7 +1,7 @@
 """EPF interest must keep its taxable/exempt split the right way round (issue #9).
 
 The ledger records each FY's EPF interest split and the income report, the income CSV
-and the API tool ``get_income_summary`` must all show it unchanged. The amounts are
+and the income API endpoint must all show it unchanged. The amounts are
 deliberately unequal so that a swapped split cannot pass.
 """
 
