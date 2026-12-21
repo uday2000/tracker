@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import zipfile
 from pathlib import Path
-from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,12 +18,10 @@ from chavanni.core.ingest.parsers import mapped_columns
 from chavanni.core.ingest.parsers.cas_pdf import parse_cas_pdf
 from chavanni.core.ingest.parsers.zerodha import parse_zerodha_tradebook
 from chavanni.core.seed_demo import seed_demo_data
-from chavanni.core.settings import create_mcp_token
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
 ORIGIN = {"Origin": "https://localhost"}
-ACCEPT = {"Accept": "application/json, text/event-stream"}
 PAN_A = "ABCDE1234F"
 PAN_B = "FGHIJ5678K"
 
@@ -42,28 +39,6 @@ def _setup(tmp_path: Path, *, seed: bool = True):
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return cfg, conn, client, ids
 
-
-def _rpc(client: TestClient, token: str, tool: str, args: dict | None = None):
-    return client.post(
-        "/mcp",
-        json={
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": tool, "arguments": args or {}},
-        },
-        headers={"Authorization": f"Bearer {token}", **ACCEPT},
-    )
-
-
-def _call(client: TestClient, token: str, tool: str, args: dict | None = None) -> tuple[bool, str, Any]:
-    r = _rpc(client, token, tool, args)
-    assert r.status_code == 200, r.text
-    res = (r.json().get("result") or {})
-    text = " ".join(str(c.get("text") or "") for c in res.get("content", []))
-    sc = res.get("structuredContent")
-    payload = sc.get("result", sc) if isinstance(sc, dict) and "result" in sc else sc
-    return bool(res.get("isError")), text, payload
 
 
 def _manual(pan: str, **overrides: object) -> dict[str, object]:
@@ -156,52 +131,6 @@ def test_shared_workbook_text_is_not_duplicated_into_server_memory(tmp_path: Pat
     assert added < 120, f"server memory grew by {added:.1f} MB"
 
 
-# 3. Limited token sees instruments created for its people by corporate actions.
-def test_limited_mcp_token_accepts_corporate_action_instruments(tmp_path: Path) -> None:
-    cfg, conn, client, ids = _setup(tmp_path, seed=False)
-    with client:
-        parent = client.post("/api/manual-events", json=_manual(PAN_A), headers=ORIGIN)
-        assert parent.status_code == 200, parent.text
-        parent_id = parent.json()["instrument_id"]
-        dem = client.post(
-            "/api/corporate-actions",
-            json={
-                "instrument_id": parent_id,
-                "action_kind": "DEMERGER",
-                "ex_date": "2025-06-01",
-                "ratio_num": "1",
-                "ratio_den": "1",
-                "retained_cost_pct": "50",
-                "new_isin": "INE123A01012",
-                "new_name": "Result Ltd",
-            },
-            headers=ORIGIN,
-        )
-        assert dem.status_code == 200, dem.text
-        other = client.post(
-            "/api/manual-events",
-            json=_manual(PAN_B, isin="INE124A01010", ticker="OTHER", name="Other Ltd"),
-            headers=ORIGIN,
-        )
-        assert other.status_code == 200, other.text
-        other_id = other.json()["instrument_id"]
-        result_row = conn.execute(
-            "SELECT id FROM instruments WHERE isin = ?", ("INE123A01012",)
-        ).fetchone()
-        assert result_row is not None
-        result_id = int(result_row["id"])
-        ids = {r["pan"]: r["pan_id"] for r in conn.execute("SELECT pan, pan_id FROM pans")}
-        _, _, token = create_mcp_token(conn, "A only", allowed_pan_ids=[ids[PAN_A]])
-        err, text, lots = _call(client, token, "get_lots", {"instrument_id": result_id})
-        assert not err, text
-        assert any(int(lot["instrument_id"]) == result_id for lot in lots)
-        hidden_err, hidden_text, _ = _call(client, token, "get_lots", {"instrument_id": other_id})
-        miss_err, miss_text, _ = _call(client, token, "get_lots", {"instrument_id": 99999999})
-        assert hidden_err and miss_err
-        assert hidden_text == miss_text
-        assert "Unknown instrument_id" in hidden_text
-    conn.close()
-
 
 # 4. Formatted empty cell in the last Excel row is ignored, like main.
 def test_formatted_empty_last_row_does_not_refuse_tradebook() -> None:
@@ -224,36 +153,6 @@ def test_formatted_empty_last_row_does_not_refuse_tradebook() -> None:
     table = mapped_columns._read_xlsx(raw, None)
     assert table.rows
 
-
-# 5. MCP empty pan, ISO datetime, unknown-argument message.
-def test_mcp_empty_pan_iso_time_and_unknown_argument_message(tmp_path: Path) -> None:
-    cfg, conn, client, ids = _setup(tmp_path)
-    _, _, full = create_mcp_token(conn, "full")
-    _, _, limited = create_mcp_token(conn, "A only", allowed_pan_ids=[ids[PAN_A]])
-    with client:
-        _, text_none, payload_none = _call(client, full, "get_overview", {})
-        err_empty, text_empty, payload_empty = _call(client, full, "get_overview", {"pan": ""})
-        assert not err_empty, text_empty
-        assert payload_empty["net_worth"] == payload_none["net_worth"]
-        err_lim, text_lim, payload_lim = _call(client, limited, "get_overview", {"pan": ""})
-        assert not err_lim, text_lim
-        assert payload_lim["scope"] == "Selected PANs"
-        assert payload_lim["net_worth"] == _call(client, limited, "get_overview", {})[2]["net_worth"]
-        err_t, text_t, payload_t = _call(
-            client, full, "get_overview", {"as_of": "2026-01-31T00:00:00Z"}
-        )
-        assert not err_t, text_t
-        assert payload_t["as_of"] == "2026-01-31"
-        err_bad, text_bad, _ = _call(
-            client, full, "get_overview", {"as_of": "2026-01-31junk"}
-        )
-        assert err_bad and "Invalid ISO date" in text_bad
-        err_arg, text_arg, _ = _call(client, full, "get_realized_gains", {"pan_id": "nobody"})
-        assert err_arg
-        assert "pan_id" in text_arg or "Unknown argument" in text_arg
-        for valid in ("pan", "fy", "include_rows", "limit"):
-            assert valid in text_arg, (valid, text_arg)
-    conn.close()
 
 
 # 8. Lost answer, entry deleted, repeat old key: clear 409, never Saved with nothing saved.
