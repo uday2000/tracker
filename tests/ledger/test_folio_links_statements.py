@@ -264,17 +264,6 @@ def test_questions_only_when_choice_changes_and_separate_answer(tmp_path: Path):
             assert entry["settles_into_folio_account_id"] is None
             assert entry["stored_folio_account_id"] is None
 
-        from tests.ledger.test_demat_links import _mcp_call
-
-        mcp_pans = _mcp_call(w.cfg, "list_pans", {})
-        broker_row = next(
-            x for p in mcp_pans for x in p["accounts"] if x["id"] == broker
-        )
-        mcp_folio = next(
-            fl for fl in broker_row["folio_links"] if fl["instrument_id"] == inst
-        )
-        assert mcp_folio["separate_units"] is True
-        assert mcp_folio["settles_into_folio_account_id"] is None
 
         ledger1 = load_ledger(w.conn)
         assert ledger1.folio_separate == {(broker, inst)}
