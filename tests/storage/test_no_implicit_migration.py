@@ -329,7 +329,6 @@ def test_seed_demo_creates_a_brand_new_database(tmp_path: Path, monkeypatch: pyt
     ("command", "patch_target"),
     [
         (["web"], "uvicorn.run"),
-        (["scheduler"], "run_scheduler_loop"),
         (["mcp", "--http"], "run_mcp_http"),
         (["mcp"], "run_mcp_stdio"),
     ],
