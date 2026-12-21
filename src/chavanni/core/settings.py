@@ -39,10 +39,6 @@ for _spec in SCHEDULED_JOBS:
 ALLOWED_SETTING_KEYS = frozenset(DEFAULT_SETTINGS.keys())
 
 
-def _hash_mcp_token(raw_token: str) -> str:
-    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-
-
 def get_app_settings(conn: sqlite3.Connection) -> dict[str, str]:
     """Return all application settings merged with defaults.
 
