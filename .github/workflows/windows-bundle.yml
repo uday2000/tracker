@@ -81,7 +81,6 @@ jobs:
             --collect-all casparser_isin `
             --collect-all webauthn `
             --collect-all uvicorn `
-            --collect-all mcp `
             packaging/windows/entrypoint.py
 
       - name: Add usage notes and create ZIP

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import (
@@ -41,13 +41,7 @@ from chavanni.core.log_redaction import redact_text
 from chavanni.core.pans import pan_for_id
 from chavanni.core.scheduler import get_job_schedules, update_job_schedule
 from chavanni.core.secrets import SecretKeyError, list_secret_names, set_secret
-from chavanni.core.settings import (
-    create_mcp_token,
-    get_app_settings,
-    list_mcp_tokens,
-    revoke_mcp_token,
-    set_app_settings,
-)
+from chavanni.core.settings import get_app_settings, set_app_settings
 from chavanni.web.auth import (
     list_sessions,
     recovery_key_status,
@@ -68,10 +62,6 @@ from chavanni.web.schemas import (
     AccountLinkUpdateRequest,
     BackupFileDto,
     IgnoredInstrumentDto,
-    McpTokenCreatedResponse,
-    McpTokenCreateRequest,
-    McpTokenDto,
-    McpTokenPanDto,
     PanDto,
     PanRenameRequest,
     PanUpsertRequest,
@@ -99,15 +89,6 @@ router = APIRouter()
 _PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
 _SECRET_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
-def _token_pans(conn: sqlite3.Connection, pan_id_list: list[str] | None) -> list[McpTokenPanDto] | None:
-    if pan_id_list is None:
-        return None
-    labels = {str(r["pan_id"]): str(r["label"]) for r in conn.execute("SELECT pan_id, label FROM pans")}
-    return [
-        McpTokenPanDto(pan_id=pid, label=redact_text(labels.get(pid, "Removed PAN")))
-        for pid in pan_id_list
-    ]
-
 
 @router.get("/api/settings/summary", response_model=SettingsSummaryResponse, tags=["settings"])
 def get_settings_summary(request: Request, conn: DbDep) -> SettingsSummaryResponse:
@@ -133,20 +114,11 @@ def get_settings_summary(request: Request, conn: DbDep) -> SettingsSummaryRespon
             pass
     second = second_backup_status(conn, cfg)
 
-    scheme = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
-    host = request.headers.get("host") or f"{cfg.hostname}:8765"
-    mcp_url = f"{scheme}://{host}/mcp"
-    repo_root = Path(__file__).resolve().parents[4]
-    stdio_cmd = f"uv run --directory {repo_root} chavanni mcp"
-
     return SettingsSummaryResponse(
         db_path=str(cfg.db_path),
         schema_version=SCHEMA_VERSION,
         db_size_bytes=db_size,
         journal_mode=jmode,
-        mcp_http_enabled=(prefs.get("mcp_http_enabled", "true") == "true"),
-        mcp_http_url=mcp_url,
-        mcp_stdio_command=stdio_cmd,
         preferences=prefs,
         dismissed_notes_count=dismissed_cnt,
         backups=backups,
@@ -392,66 +364,6 @@ def put_account_link(
         ),
     )
 
-
-@router.get("/api/settings/mcp-tokens", response_model=list[McpTokenDto], tags=["settings"])
-def get_mcp_tokens(request: Request, conn: RealDbDep) -> list[McpTokenDto]:
-    cfg = get_real_config(request)
-    require_full_session(request, conn, cfg)
-    now = datetime.now(UTC).isoformat()
-    out = []
-    for r in list_mcp_tokens(conn):
-        allowed = r.pop("allowed_pan_ids")
-        out.append(
-            McpTokenDto(
-                **r,
-                expired=r["expires_at"] is not None and r["expires_at"] <= now,
-                allowed_pans=_token_pans(conn, allowed),
-            )
-        )
-    return out
-
-
-@router.post("/api/settings/mcp-tokens", response_model=McpTokenCreatedResponse, tags=["settings"])
-def post_mcp_token(
-    body: McpTokenCreateRequest,
-    request: Request,
-    conn: RealDbDep,
-    ctx: DataContextDep,
-) -> McpTokenCreatedResponse:
-    cfg = get_real_config(request)
-    require_full_session(request, conn, cfg)
-    expires_at = (
-        datetime.now(UTC) + timedelta(days=body.expires_in_days)
-        if body.expires_in_days is not None
-        else None
-    )
-    try:
-        tid, prefix, raw = create_mcp_token(
-            conn, body.label, expires_at=expires_at, allowed_pan_ids=body.pan_ids
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    token_label = normalize_account_name(body.label, field="Token label") or "Remote AI Agent"
-    return McpTokenCreatedResponse(
-        id=tid,
-        label=token_label,
-        token_prefix=prefix,
-        token=raw,
-        expires_at=expires_at.isoformat() if expires_at is not None else None,
-        allowed_pans=_token_pans(conn, body.pan_ids),
-    )
-
-
-@router.delete("/api/settings/mcp-tokens/{token_id}", tags=["settings"])
-def delete_mcp_token(
-    token_id: int, request: Request, conn: RealDbDep, ctx: DataContextDep
-) -> dict:
-    cfg = get_real_config(request)
-    require_full_session(request, conn, cfg)
-    revoked = revoke_mcp_token(conn, token_id)
-    if not revoked:
-        raise HTTPException(status_code=404, detail="Active token not found.")
-    return {"revoked": True, "id": token_id}
 
 
 @router.get("/api/settings/sessions", response_model=list[SessionDto], tags=["settings"])

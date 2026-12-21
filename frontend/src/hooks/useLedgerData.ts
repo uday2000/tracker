@@ -24,7 +24,6 @@ type JobRunDto = components["schemas"]["JobRunDto"];
 type IncomeResponse = components["schemas"]["IncomeResponse"];
 type TaxLabelsResponse = components["schemas"]["TaxLabelsResponse"];
 type SettingsSummaryResponse = components["schemas"]["SettingsSummaryResponse"];
-type McpTokenDto = components["schemas"]["McpTokenDto"];
 type PasskeyDto = components["schemas"]["PasskeyDto"];
 type SessionDto = components["schemas"]["SessionDto"];
 type RecoveryKeyStatusDto = components["schemas"]["RecoveryKeyStatusDto"];
@@ -63,7 +62,6 @@ type TabPayload =
   | {
       tab: "settings";
       settingsSummary: SettingsSummaryResponse;
-      mcpTokens: McpTokenDto[];
       passkeys: PasskeyDto[];
       secretNames: string[];
       jobs: JobRunDto[];
@@ -228,9 +226,8 @@ async function fetchTabPayload(
     );
     return { tab: "overlap", data: ltRes };
   }
-  const [setSum, tokList, pkList, secList, jobList, sessList, recStatus] = await Promise.all([
+  const [setSum, pkList, secList, jobList, sessList, recStatus] = await Promise.all([
     apiJson<SettingsSummaryResponse>("/api/settings/summary", reqInit),
-    apiJson<McpTokenDto[]>("/api/settings/mcp-tokens", reqInit),
     apiJson<PasskeyDto[]>("/api/settings/passkeys", reqInit),
     apiJson<string[]>("/api/settings/secrets", reqInit),
     apiJson<JobRunDto[]>("/api/jobs", reqInit),
@@ -240,7 +237,6 @@ async function fetchTabPayload(
   return {
     tab: "settings",
     settingsSummary: setSum,
-    mcpTokens: tokList,
     passkeys: pkList,
     secretNames: secList,
     jobs: jobList,
@@ -294,7 +290,6 @@ export function useLedgerData({
   const [imports, setImports] = useState<ImportFileDto[]>([]);
   const [jobs, setJobs] = useState<JobRunDto[]>([]);
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummaryResponse | null>(null);
-  const [mcpTokens, setMcpTokens] = useState<McpTokenDto[]>([]);
   const [passkeys, setPasskeys] = useState<PasskeyDto[]>([]);
   const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [recoveryKeyStatus, setRecoveryKeyStatus] = useState<RecoveryKeyStatusDto | null>(null);
@@ -426,7 +421,6 @@ export function useLedgerData({
           break;
         case "settings":
           setSettingsSummary(payload.settingsSummary);
-          setMcpTokens(payload.mcpTokens);
           setPasskeys(payload.passkeys);
           setSecretNames(payload.secretNames);
           setJobs(payload.jobs);
@@ -1066,7 +1060,7 @@ export function useLedgerData({
       }
       if (ledgerVersionRef.current === version) return;
       ledgerVersionRef.current = version;
-      // Another tab, MCP or a scheduled job changed the ledger: mark every cached scope stale
+      // Another tab or a scheduled job changed the ledger: mark every cached scope stale
       // and revalidate the open page (and the overview badge data).
       void refreshAfterWrite();
     },
@@ -1153,7 +1147,6 @@ export function useLedgerData({
     setImports([]);
     setJobs([]);
     setSettingsSummary(null);
-    setMcpTokens([]);
     setPasskeys([]);
     setSessions([]);
     setRecoveryKeyStatus(null);
@@ -1405,7 +1398,6 @@ export function useLedgerData({
   let shownImports = imports;
   let shownJobs = jobs;
   let shownSettingsSummary = settingsSummary;
-  let shownMcpTokens = mcpTokens;
   let shownPasskeys = passkeys;
   let shownSessions = sessions;
   let shownRecoveryKeyStatus = recoveryKeyStatus;
@@ -1444,7 +1436,6 @@ export function useLedgerData({
         break;
       case "settings":
         shownSettingsSummary = activePayload.settingsSummary;
-        shownMcpTokens = activePayload.mcpTokens;
         shownPasskeys = activePayload.passkeys;
         shownSecretNames = activePayload.secretNames;
         shownJobs = activePayload.jobs;
@@ -1471,7 +1462,6 @@ export function useLedgerData({
     shownImports = [];
     shownJobs = [];
     shownSettingsSummary = null;
-    shownMcpTokens = [];
     shownPasskeys = [];
     shownSessions = [];
     shownRecoveryKeyStatus = null;
@@ -1497,7 +1487,6 @@ export function useLedgerData({
     imports: shownImports,
     jobs: shownJobs,
     settingsSummary: shownSettingsSummary,
-    mcpTokens: shownMcpTokens,
     passkeys: shownPasskeys,
     sessions: shownSessions,
     recoveryKeyStatus: shownRecoveryKeyStatus,

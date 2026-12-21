@@ -27,7 +27,6 @@ from chavanni.core.permissions import (
     ensure_private_dir,
     open_private_lock_file,
 )
-from chavanni.mcp.server import create_http_mcp_asgi, create_mcp_server
 from chavanni.web.rate_limit import AuthRateLimits
 from chavanni.web.request_limits import RequestLimitsMiddleware
 from chavanni.web.routes import (
@@ -167,13 +166,10 @@ def create_app(
             cfg = Config.load(data_dir=cfg.data_dir, config_dir=cfg.config_dir)
         _tighten_data_permissions(cfg)
     ledger_cache = LedgerCache(cfg.db_path)
-    # The real cache also serves MCP (which always reads the real installation). The controller
-    # owns a separate cache for sample data.
+    # The controller owns a separate cache for sample data.
     data_mode = DataModeController(
         cfg, ledger_cache, prepare_sample=tighten_permissions
     )
-    mcp_server = create_mcp_server(cfg, ledger_cache=ledger_cache)
-    mcp_asgi = create_http_mcp_asgi(cfg, mcp_server)
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -192,8 +188,7 @@ def create_app(
                 threading.Thread(
                     target=_startup_sync, name="startup-sync", daemon=True
                 ).start()
-            async with mcp_server.session_manager.run():
-                yield
+            yield
             data_mode.close()
             _app.state.ledger_cache.close()
 
@@ -225,18 +220,12 @@ def create_app(
     app.state.auth_limits = AuthRateLimits()
     app.state.ledger_cache = ledger_cache
 
-    @app.middleware("http")
-    async def _mcp_exact_path(request: Request, call_next):
-        if request.scope.get("path") == "/mcp":
-            request.scope["path"] = "/mcp/"
-        return await call_next(request)
-
     # Authentication and body-size limits run before anything reads the body (#169); a forbidden
     # PAN query is refused first, before authentication or routing, as before.
     app.add_middleware(RequestLimitsMiddleware, config=cfg)
     app.add_middleware(RejectPanQueryMiddleware)
-    # Added last so it is outermost: every response gets the headers, including the static files,
-    # the mounted /mcp app and refusals from the request-limits middleware.
+    # Added last so it is outermost: every response gets the headers, including static files
+    # and refusals from the request-limits middleware.
     app.add_middleware(SecurityHeadersMiddleware, config=cfg)
 
     # --- Routers ---
@@ -257,9 +246,6 @@ def create_app(
     app.include_router(portfolio.search_router)
     app.include_router(settings.router)
     app.include_router(exports.router)
-
-    # --- Network Streamable HTTP MCP (/mcp, Bearer-token protected) ---
-    app.mount("/mcp", mcp_asgi)
 
     # --- Static SPA & fallback ---
     spa.mount_spa(app)

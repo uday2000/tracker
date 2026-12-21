@@ -11,13 +11,11 @@ import sqlite3
 import sys
 import warnings
 from contextlib import ExitStack
-from datetime import timedelta
 from pathlib import Path
 
 import httpx
 import uvicorn
 
-from chavanni.core.clock import now_utc, to_ist_date
 from chavanni.core.config import Config, ConfigError
 from chavanni.core.data_mode import DataModeError
 from chavanni.core.db.backup import BackupError
@@ -57,13 +55,6 @@ from chavanni.core.log_redaction import redact_text, redact_text_keep_example, u
 from chavanni.core.permissions import harden_permissions, restrict_process_umask
 from chavanni.core.secrets import list_secret_names, mask_pan, set_secret
 from chavanni.core.seed_demo import seed_demo_data
-from chavanni.core.settings import (
-    MCP_TOKEN_MAX_DAYS,
-    create_mcp_token,
-    list_mcp_tokens,
-    revoke_mcp_token,
-)
-from chavanni.mcp.server import run_mcp_http, run_mcp_stdio
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, issue_bootstrap_token
 
@@ -110,41 +101,7 @@ def main(argv: list[str] | None = None) -> None:
         help="Trusted reverse-proxy IPs for X-Forwarded-* headers (or CHAVANNI_FORWARDED_ALLOW_IPS)",
     )
 
-    p_mcp = sub.add_parser("mcp", help="Run read-only MCP server (stdio by default, or --http)")
-    p_mcp.add_argument("--http", action="store_true", help="Serve Streamable HTTP MCP over network")
-    p_mcp.add_argument(
-        "--host",
-        default="127.0.0.1",
-        help="Address to bind (default 127.0.0.1). Plain HTTP: use a TLS reverse proxy for anything else",
-    )
-    p_mcp.add_argument("--port", type=_port_number, default=8766)
-
-    p_tok = sub.add_parser("mcp-token", help="Manage Bearer tokens for network MCP")
-    tok_sub = p_tok.add_subparsers(dest="tok_cmd", required=True)
-    p_tok_c = tok_sub.add_parser("create", help="Create a new MCP Bearer token")
-    p_tok_c.add_argument("--label", default="Remote AI Agent")
-    p_tok_exp = p_tok_c.add_mutually_exclusive_group()
-    p_tok_exp.add_argument(
-        "--expires-in-days",
-        type=int,
-        default=90,
-        help=f"Days until the token stops working, 1 to {MCP_TOKEN_MAX_DAYS} (default 90)",
-    )
-    p_tok_exp.add_argument(
-        "--no-expiry", action="store_true", help="Create a token that never expires"
-    )
-    p_tok_c.add_argument(
-        "--pan-id",
-        action="append",
-        default=None,
-        metavar="PAN_ID",
-        help="Limit the token to this PAN, by its opaque pan_id (list them with `chavanni pans`); repeat for several",
-    )
-    tok_sub.add_parser("list", help="List MCP Bearer tokens")
-    p_tok_r = tok_sub.add_parser("revoke", help="Revoke an MCP Bearer token by ID")
-    p_tok_r.add_argument("token_id", type=int)
-
-    sub.add_parser("pans", help="List each PAN's label, opaque pan_id and masked PAN (for mcp-token --pan-id)")
+    sub.add_parser("pans", help="List each PAN label, opaque pan_id and masked PAN")
 
     p_run = sub.add_parser("run", help="Execute a background sync or backup job")
     p_run.add_argument("job", choices=sorted(JOBS.keys()))
@@ -232,17 +189,17 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(1) from exc
 
     if args.sample:
-        if args.command in ("auth", "mcp-token"):
+        if args.command == "auth":
             print(
-                "Error: sign-in, sessions, recovery and MCP tokens belong to the real installation; "
-                "--sample cannot be used with this command.",
+                "Error: sign-in, sessions and recovery belong to the real installation; "
+                "--sample cannot be used with this command.
                 file=sys.stderr,
             )
             raise SystemExit(1)
         if args.command in ("web", "migrate", "export-openapi"):
             print(
                 f"Error: --sample cannot be used with `chavanni {args.command}`. "
-                "Use it with data commands such as pans, import, run, secret, mcp, restore and backup.",
+                "Use it with data commands such as pans, import, run, secret, restore and backup.",
                 file=sys.stderr,
             )
             raise SystemExit(1)
@@ -255,7 +212,7 @@ def main(argv: list[str] | None = None) -> None:
 
         scfg = sample_config(cfg)
         wants_existing_only = (
-            args.command in ("pans", "mcp")
+            args.command == "pans"
             or (args.command == "secret" and getattr(args, "secret_cmd", None) == "list")
         )
         sample_ready = (
@@ -347,7 +304,7 @@ def main(argv: list[str] | None = None) -> None:
 
 
 # Long-running services are the only commands besides `migrate` that may upgrade the schema.
-_UPGRADE_COMMANDS = frozenset({"web", "mcp"})
+_UPGRADE_COMMANDS = frozenset({"web"})
 
 
 def _existing_schema_error(cfg: Config, version: int) -> SchemaVersionError:
@@ -372,9 +329,7 @@ def _refuse_an_existing_older_schema(cfg: Config) -> DatabaseInspection:
 
 
 def _is_readonly_listing(args: argparse.Namespace) -> bool:
-    return (args.command == "secret" and getattr(args, "secret_cmd", None) == "list") or (
-        args.command == "mcp-token" and getattr(args, "tok_cmd", None) == "list"
-    )
+    return args.command == "secret" and getattr(args, "secret_cmd", None) == "list"
 
 
 def _require_existing_database(cfg: Config) -> None:
@@ -716,10 +671,7 @@ def _run_command(
         print(f"Wrote OpenAPI schema to {args.output}")
         return
 
-    if args.command == "mcp":
-        _print_data_source(cfg, to_stderr=True)
-    else:
-        _print_data_source(cfg)
+    _print_data_source(cfg)
 
     if args.command in ("backup-encrypted", "backup-full"):
         _prepare_nonservice_database(cfg, state=db_state)
@@ -786,72 +738,6 @@ def _run_command(
         )
         return
 
-    if args.command == "mcp":
-        cfg.ensure_dirs()
-        migrate(cfg.db_path)
-        if args.http:
-            run_mcp_http(cfg, host=args.host, port=args.port)
-        else:
-            run_mcp_stdio(cfg)
-        return
-
-    if args.command == "mcp-token":
-        if args.tok_cmd == "list":
-            rows = run_read_only(cfg.db_path, list_mcp_tokens)
-            for r in rows:
-                status = "REVOKED" if r["revoked_at"] else "ACTIVE"
-                expires = r["expires_at"] or "no expiry"
-                if status == "ACTIVE" and r["expires_at"] and r["expires_at"] <= now_utc().isoformat():
-                    status = "EXPIRED"
-                pans = ", ".join(r["allowed_pan_ids"]) if r["allowed_pan_ids"] is not None else "all PANs"
-                print(
-                    f"#{r['id']} [{status}] {r['label']} ({r['token_prefix']}...) "
-                    f"created={r['created_at']} expires={expires} pans={pans}"
-                )
-            return
-        _prepare_nonservice_database(cfg, state=db_state)
-        conn = connect_rw(cfg.db_path)
-        try:
-            if args.tok_cmd == "create":
-                expires_at = None
-                if not args.no_expiry:
-                    if not 1 <= args.expires_in_days <= MCP_TOKEN_MAX_DAYS:
-                        print(
-                            f"Error: --expires-in-days must be between 1 and {MCP_TOKEN_MAX_DAYS} "
-                            f"(got {args.expires_in_days}). Use --no-expiry for a token that never expires.",
-                            file=sys.stderr,
-                        )
-                        raise SystemExit(1)
-                    expires_at = now_utc() + timedelta(days=args.expires_in_days)
-                try:
-                    tid, prefix, raw = create_mcp_token(
-                        conn, args.label, expires_at=expires_at, allowed_pan_ids=args.pan_id
-                    )
-                except ValueError as exc:
-                    hint = " List the PAN ids with: chavanni pans" if args.pan_id else ""
-                    print(f"Error: {exc}{hint}", file=sys.stderr)
-                    raise SystemExit(1) from exc
-                print(f"Created MCP token #{tid} ({prefix}...):")
-                print(raw)
-                print(
-                    # IST, like the date Settings shows for the same token.
-                    f"Expires: {to_ist_date(expires_at).isoformat() + ' IST' if expires_at else 'never'}. "
-                    f"PANs: {'only ' + ', '.join(args.pan_id) if args.pan_id else 'all'}."
-                )
-            elif args.tok_cmd == "revoke":
-                try:
-                    ok = revoke_mcp_token(conn, args.token_id)
-                except (OverflowError, sqlite3.Error):
-                    ok = False
-                if ok:
-                    print("Revoked.")
-                else:
-                    print("Active token not found.", file=sys.stderr)
-                    raise SystemExit(1)
-        finally:
-            conn.close()
-        return
-
     if args.command == "pans":
         # A listing command never upgrades the schema (or creates a missing database); main()
         # already checked the schema with one inspection before calling this.
@@ -875,7 +761,7 @@ def _run_command(
         if not rows:
             print("No PANs yet. Import a statement or run `chavanni seed-demo`.")
         for r in rows:
-            # Never the full PAN: the id is what `mcp-token create --pan-id` takes.
+            # Never print the full PAN.
             print(f"{r['pan_id']}  {mask_pan(r['pan'])}  {redact_text(str(r['label']))}")
         return
 

@@ -1,14 +1,11 @@
-import { Database, Lock, Network, Users } from "lucide-react";
+import { Database, Lock, Users } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import type { components } from "../api/schema";
 import { SettingsFamilyTab } from "../components/settings/SettingsFamilyTab";
-import { SettingsMcpTab } from "../components/settings/SettingsMcpTab";
 import { SettingsSecurityTab } from "../components/settings/SettingsSecurityTab";
 import { SettingsSystemTab } from "../components/settings/SettingsSystemTab";
 
 type SettingsSummaryResponse = components["schemas"]["SettingsSummaryResponse"];
-type McpTokenDto = components["schemas"]["McpTokenDto"];
-type McpTokenCreatedResponse = components["schemas"]["McpTokenCreatedResponse"];
 type PasskeyDto = components["schemas"]["PasskeyDto"];
 type SessionDto = components["schemas"]["SessionDto"];
 type RecoveryKeyStatusDto = components["schemas"]["RecoveryKeyStatusDto"];
@@ -19,7 +16,6 @@ type PreferencesUpdateResponse = components["schemas"]["PreferencesUpdateRespons
 
 export interface SettingsPageProps {
   summary: SettingsSummaryResponse | null;
-  mcpTokens: McpTokenDto[];
   passkeys: PasskeyDto[];
   sessions: SessionDto[];
   recoveryKeyStatus: RecoveryKeyStatusDto | null;
@@ -30,7 +26,7 @@ export interface SettingsPageProps {
   privacy: boolean;
   dataMode?: "real" | "sample";
   /** Open a specific tab when arriving from a Quality fix link. */
-  initialSubTab?: "family" | "system" | "security" | "mcp";
+  initialSubTab?: "family" | "system" | "security";
   /** Scroll to and focus one account's link choice when arriving from Quality. */
   initialAccountId?: number | null;
   /** Focus the fund folio selector for this mutual fund when arriving from Quality. */
@@ -40,12 +36,6 @@ export interface SettingsPageProps {
     confirmBackupSecondDir?: boolean
   ) => Promise<PreferencesUpdateResponse>;
   /** `expiresInDays` null = never expires; `panIds` null = every PAN. */
-  onCreateMcpToken: (
-    label: string,
-    expiresInDays: number | null,
-    panIds: string[] | null
-  ) => Promise<McpTokenCreatedResponse>;
-  onRevokeMcpToken: (id: number) => Promise<void>;
   onUpsertPan: (pan: string, label: string, isPrimary: boolean) => Promise<void>;
   onReassignAccountPan: (accountId: number, ownerPan: string) => Promise<void>;
   onSetAccountLink: (
@@ -97,7 +87,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   initialAccountId,
   initialInstrumentId,
   summary,
-  mcpTokens,
   passkeys,
   sessions,
   recoveryKeyStatus,
@@ -105,8 +94,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   pans,
   accounts,
   onUpdatePreferences,
-  onCreateMcpToken,
-  onRevokeMcpToken,
   onUpsertPan,
   onReassignAccountPan,
   onSetAccountLink,
@@ -123,15 +110,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onResetNotes,
   onRefresh,
 }) => {
-  const [subTab, setSubTab] = useState<"family" | "system" | "security" | "mcp">(
+  const [subTab, setSubTab] = useState<"family" | "system" | "security">(
     initialSubTab ?? "family"
   );
-  const [tokenLabel, setTokenLabel] = useState("Remote Claude / Cursor");
-  const [createdToken, setCreatedToken] = useState<McpTokenCreatedResponse | null>(null);
-  // "" = never expires; otherwise a number of days. New tokens expire after 90 days unless changed.
-  const [tokenExpiry, setTokenExpiry] = useState("90");
-  // Empty = every PAN; otherwise the opaque ids of the PANs the token may read.
-  const [tokenPanIds, setTokenPanIds] = useState<string[]>([]);
   const [newRecoveryKey, setNewRecoveryKey] = useState<RecoveryKeyCreatedResponse | null>(null);
   const [issuedPasskeyRecoveryKey, setIssuedPasskeyRecoveryKey] = useState<string | null>(null);
   const [confirmRecoveryKey, setConfirmRecoveryKey] = useState(false);
@@ -270,42 +251,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   };
 
-  const httpConfigSnippet = JSON.stringify(
-    {
-      mcpServers: {
-        chavanni: {
-          type: "http",
-          url: summary?.mcp_http_url || "https://chavanni.home.example.com/mcp",
-          headers: {
-            Authorization: `Bearer ${createdToken?.token || "<PASTE_CHV_TOKEN>"}`,
-          },
-        },
-      },
-    },
-    null,
-    2
-  );
-
-  const stdioConfigSnippet = JSON.stringify(
-    {
-      mcpServers: {
-        chavanni: {
-          command: "uv",
-          args: [
-            "run",
-            "--directory",
-            summary?.mcp_stdio_command.split("--directory ")[1]?.split(" chavanni")[0] ||
-              "/path/to/chavanni",
-            "chavanni",
-            "mcp",
-          ],
-        },
-      },
-    },
-    null,
-    2
-  );
-
 
   return (
     <div className="space-y-4">
@@ -314,7 +259,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <h1 className="text-[20px] font-semibold tracking-tight">Settings</h1>
           <p className="text-[13px] text-[var(--cv-ink-muted)]">
             Manage family PANs, automated sync schedules, passkeys, encrypted CAS passwords, and
-            AI MCP access.
+            AI access settings.
           </p>
         </div>
 
@@ -323,9 +268,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             [
               ["family", "Family & PANs", Users],
               ["system", "Sync & Backups", Database],
-              ["security", "Security & Secrets", Lock],
-              ["mcp", "MCP & AI Agents", Network],
-            ] as const
+              ["security", "Security & Secrets", Lock],            ] as const
           ).map(([id, lbl, Icon]) => (
             <button
               key={id}
@@ -357,7 +300,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="rounded-[2px] border border-[var(--cv-gold)]/50 bg-[var(--cv-gold-soft)] px-3 py-2 text-[12px] text-[var(--cv-ink-muted)] leading-relaxed">
           You are viewing sample data settings. Family members, preferences, secrets and backups on
           this page belong only to the disposable sample database. Sign-in, passkeys, sessions,
-          recovery keys and MCP always use your real installation and are unchanged.
+          recovery keys always use your real installation and are unchanged.
         </div>
       )}
 
@@ -449,33 +392,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         />
       )}
 
-      {subTab === "mcp" && (
-        <SettingsMcpTab
-          summary={summary}
-          mcpTokens={mcpTokens}
-          pans={pans}
-          tokenLabel={tokenLabel}
-          setTokenLabel={setTokenLabel}
-          createdToken={createdToken}
-          setCreatedToken={setCreatedToken}
-          tokenExpiry={tokenExpiry}
-          setTokenExpiry={setTokenExpiry}
-          tokenPanIds={tokenPanIds}
-          setTokenPanIds={setTokenPanIds}
-          confirmRevokeId={confirmRevokeId}
-          setConfirmRevokeId={setConfirmRevokeId}
-          copiedKey={copiedKey}
-          copyFailedKey={copyFailedKey}
-          copyText={copyText}
-          httpConfigSnippet={httpConfigSnippet}
-          stdioConfigSnippet={stdioConfigSnippet}
-          onCreateMcpToken={onCreateMcpToken}
-          onRevokeMcpToken={onRevokeMcpToken}
-          onUpdatePreferences={onUpdatePreferences}
-          setErrMsg={setErrMsg}
-          setStatusMsg={setStatusMsg}
-        />
-      )}
     </div>
   );
 };

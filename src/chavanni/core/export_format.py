@@ -296,7 +296,6 @@ LEFT_OUT_TABLES: dict[str, str] = {
     "sessions": "Browser sessions are temporary authentication state and are not exported.",
     "recovery_keys": "Recovery keys are authentication state; the encrypted full backup includes them.",
     "bootstrap_tokens": "One-time bootstrap tokens are temporary authentication state.",
-    "mcp_tokens": "MCP Bearer tokens are authentication state; the encrypted full backup includes them.",
     "price_feed_candidates": (
         "Price-file hints for Data Health suggestions; rebuilt from the next price sync and not "
         "part of the user's ledger."

@@ -1,12 +1,10 @@
 """Refuse unauthenticated requests and oversized bodies before reading them (#169).
 
-This is one pure ASGI middleware in front of the web app (and the standalone HTTP MCP app).
 Authentication is checked from the session cookie against the real database before the body is
 touched for every method. The short open list is the health check, the sign-in routes and the
-public app shell/assets on GET/HEAD; `/mcp` authenticates with its Bearer token before its body is
-read. Every other route has a limit chosen by kind, counted from Content-Length when present and
-from the bytes that actually arrive (including chunked bodies with no Content-Length). Bodies of
-GET, HEAD, DELETE and OPTIONS are limited to a few KB.
+public app shell/assets on GET/HEAD. Every other route has a limit chosen by kind, counted from
+Content-Length when present and from the bytes that actually arrive (including chunked bodies
+with no Content-Length). Bodies of GET, HEAD, DELETE and OPTIONS are limited to a few KB.
 """
 
 from __future__ import annotations
@@ -42,8 +40,6 @@ def request_limit(method: str, path: str) -> int:
         return FEW_KB_REQUEST_LIMIT
     if path in _IMPORT_PATHS or _REREAD_RE.match(path):
         return IMPORT_REQUEST_LIMIT
-    if path == "/mcp" or path.startswith("/mcp/"):
-        return JSON_REQUEST_LIMIT
     return JSON_REQUEST_LIMIT
 
 
@@ -104,8 +100,6 @@ def _needs_session(method: str, path: str) -> bool:
     """Whether this method/path needs a full session before its body is read."""
     if path == "/api/health" or path.startswith("/api/auth/"):
         return False
-    if path == "/mcp" or path.startswith("/mcp/"):
-        return False  # Bearer-authenticated; checked separately before reading
     if path == "/api" or path.startswith("/api/"):
         return True
     # The sign-in shell, hashed assets and page routes are public only to GET/HEAD.
@@ -130,27 +124,6 @@ async def _send_json(
     await send({"type": "http.response.body", "body": body})
 
 
-def _mcp_token_valid(config: Config, headers: dict[bytes, bytes]) -> bool:
-    auth = headers.get(b"authorization", b"").decode("latin1")
-    if not auth.lower().startswith("bearer "):
-        return False
-    token = auth[7:].strip()
-    if not token:
-        return False
-    try:
-        from chavanni.core.settings import check_mcp_token_ro, get_app_settings
-
-        conn = connect_ro(config.db_path)
-        try:
-            if get_app_settings(conn).get("mcp_http_enabled", "true") != "true":
-                return False
-            return check_mcp_token_ro(conn, token) is not None
-        finally:
-            conn.close()
-    except Exception:  # noqa: BLE001
-        return False
-
-
 class RequestLimitsMiddleware:
     """Authenticate first, then enforce the route's body limit before reading the body."""
 
@@ -172,15 +145,6 @@ class RequestLimitsMiddleware:
             if refused is not None:
                 status, detail = refused
                 await _send_json(send, status, detail or "Authentication required.", close=True)
-                return
-
-        is_mcp = path == "/mcp" or path.startswith("/mcp/")
-        if is_mcp:
-            # The inner Bearer middleware checks the token before reading the body; only read the
-            # body here once the token is known to be valid, so an unauthenticated MCP request is
-            # still refused without touching its body.
-            if not _mcp_token_valid(self.config, headers):
-                await self.app(scope, receive, send)
                 return
 
         limit = request_limit(method, path)

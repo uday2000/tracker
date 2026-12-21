@@ -178,18 +178,6 @@ CREATE TABLE bootstrap_tokens (
     consumed_at TEXT
 ) STRICT;
 
-CREATE TABLE mcp_tokens (
-    id INTEGER PRIMARY KEY,
-    label TEXT NOT NULL,
-    token_prefix TEXT NOT NULL,
-    token_hash TEXT NOT NULL UNIQUE,
-    created_at TEXT NOT NULL,
-    last_used_at TEXT,
-    revoked_at TEXT,
-    expires_at TEXT,
-    allowed_pan_ids TEXT
-) STRICT;
-
 CREATE TABLE app_settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -371,8 +359,6 @@ CREATE INDEX idx_prices_inst_date
 CREATE INDEX idx_job_runs_name_started
     ON job_runs(job_name, started_at DESC);
 
-CREATE INDEX idx_mcp_tokens_prefix ON mcp_tokens(token_prefix);
-
 CREATE INDEX idx_import_commits_file ON import_commits(import_file_id);
 
 CREATE INDEX idx_ledger_events_instrument
@@ -476,7 +462,6 @@ BEGIN
 END;
 
 INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES
-    ('mcp_http_enabled', 'true', '2026-01-01T00:00:00+00:00'),
     ('staleness_cas_days', '35', '2026-01-01T00:00:00+00:00'),
     ('staleness_broker_days', '35', '2026-01-01T00:00:00+00:00'),
     ('staleness_nav_days', '3', '2026-01-01T00:00:00+00:00'),

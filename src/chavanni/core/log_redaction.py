@@ -1,14 +1,8 @@
-"""Mask PAN-shaped text and MCP Bearer tokens in log records (issues #30 and #31).
+"""Mask PAN-shaped text and PRANs in log records (issues #30 and #31).
 
 The web API no longer puts PANs in URLs, but an old bookmark, a hand-typed URL or an error message
-can still carry one. `PanRedactingFilter` rewrites anything shaped like a PAN (five letters, four
-digits, one letter, in any case) to `******XXXX` before a handler writes the record. It is attached
-to every handler in the uvicorn log config that `chavanni web` and `chavanni mcp --http` use, and to
-the root handler, so application loggers are covered as well.
-
-The same filter masks MCP tokens (`chv_...`) to `chv_***`: uvicorn's access log writes the query
-string, so a client that sends `?access_token=chv_...` would otherwise put a working credential in
-the log.
+can still carry one. `PanRedactingFilter` rewrites anything shaped like a PAN before a handler
+writes the record. It also masks PRANs when their context or database registration identifies them.
 """
 
 from __future__ import annotations
@@ -42,9 +36,6 @@ _CONTEXT_PRAN = re.compile(
     r"(?i)\bpran\b(?:\s+(?:is|number|no\.?|id))?[\s:=#\-]*"
     r"((?:[A-Za-z0-9][ .\-]?){11}[A-Za-z0-9])(?![A-Za-z0-9])"
 )
-# An MCP Bearer token: `chv_` plus URL-safe base64 characters.
-_MCP_TOKEN = re.compile(r"chv_[A-Za-z0-9_-]+")
-TOKEN_MASK = "chv_***"
 _PRAN_CHARS = frozenset(string.ascii_letters + string.digits + " .-")
 _KNOWN_PRANS: set[str] = set()
 
@@ -92,7 +83,6 @@ def _mask(match: re.Match[str]) -> str:
 
 
 _HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
-_TOKEN_CHARS = frozenset(string.ascii_letters + string.digits + "_-%")
 _PAN_CHARS = frozenset(string.ascii_letters + string.digits + " +-%")
 
 
@@ -355,23 +345,6 @@ def redact_text_keep_example(text: str) -> str:
     return redact_text(protected).replace(marker, "ABCDE1234F")
 
 
-def redact_secrets(text: str) -> str:
-    """Replace MCP Bearer tokens (`chv_...`) with `chv_***`, also when percent-encoded.
-
-    A client may encode any character of a token, including the `-` and `_` inside it (`%2D`,
-    `%5F`) or the prefix, so the raw text and each full percent-decoding round (up to four) are
-    searched: masking only the raw text would stop at the first escape and leave the rest of the
-    token in the log. Only the token's span is replaced, so other encoded characters in the line
-    stay encoded.
-    """
-    # A token starts with lowercase `c` (`%63`, or double-encoded with the hex digits themselves
-    # encoded). Only skip the expensive decoding passes when there is no `%` and no `c`/`C` at all.
-    if "%" not in text and "c" not in text and "C" not in text:
-        return text
-    return _mask_spans(
-        text, _MCP_TOKEN, TOKEN_MASK, need_decode=True, allowed_decode_chars=_TOKEN_CHARS
-    )
-
 
 def redact_prans(text: str, *, known_prans: object | None = None) -> str:
     """Mask PRANs named after the word PRAN or registered from the database.
@@ -473,7 +446,7 @@ def mask_pans_in_text(value: object) -> str:
         spelled = r"[^A-Za-z0-9]{0,3}".join(pan)
         text = re.sub(spelled, "******" + pan[-4:].upper(), text, flags=re.IGNORECASE)
     text = _PAN_WORD.sub(lambda m: "******" + m.group(0)[-4:].upper(), text)
-    return redact_prans(redact_secrets(text))
+    return redact_prans(redact_pans(text))
 
 
 def mask_pans_in_filename(value: object, known_pans: Iterable[str] = ()) -> str:
@@ -523,8 +496,8 @@ def contains_pan_like(value: object) -> bool:
 
 
 def redact_text(text: str) -> str:
-    """Everything the log filter hides: MCP tokens, PAN-shaped text and PRAN-shaped text."""
-    return redact_prans(redact_pans(redact_secrets(text)))
+    """Everything the log filter hides:  tokens, PAN-shaped text and PRAN-shaped text."""
+    return redact_prans(redact_pans(redact_pans(text)))
 
 
 def _redact_value(value: Any) -> Any:
@@ -544,7 +517,7 @@ def _redact_value(value: Any) -> Any:
 
 
 class PanRedactingFilter(logging.Filter):
-    """Mask PAN-shaped text and MCP tokens in a record's message, arguments and exception text."""
+    """Mask PAN-shaped text and  tokens in a record's message, arguments and exception text."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.msg, str):
