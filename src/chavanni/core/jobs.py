@@ -56,7 +56,7 @@ def _lock_job_file(fh) -> None:
         fh.seek(0)
         msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
     else:
-        _lock_job_file(fh)
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def _unlock_job_file(fh) -> None:
@@ -64,7 +64,7 @@ def _unlock_job_file(fh) -> None:
         fh.seek(0)
         msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
     else:
-        _unlock_job_file(fh)
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
 @dataclass(frozen=True, slots=True)
