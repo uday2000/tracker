@@ -26,7 +26,7 @@ from chavanni.core.ledger.corporate_actions import (
 from chavanni.core.ledger_export import export_ledger_archive
 from tests.ledger.test_isin_changes_archive import _roundtrip
 from tests.ledger.test_isin_changes_credits import _damage_archive
-from tests.ledger.test_isin_changes_dates import _cdsl, _demat, _holdings, _import
+from tests.ledger.test_isin_changes_dates import _holdings
 from tests.support.corporate_action_world import World, bump_far_ids
 
 D = Decimal

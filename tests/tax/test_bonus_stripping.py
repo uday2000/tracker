@@ -6,9 +6,6 @@ All PANs, names, accounts and prices are made up.
 
 from __future__ import annotations
 
-import asyncio
-import csv
-import io
 import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -17,19 +14,16 @@ from typing import Any
 
 import pytest
 
-from chavanni.core.analytics.returns import portfolio_totals, twr_and_series
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.ledger.quality import (
     gains_report_quality,
     holding_quality,
-    incomplete_row_quality,
     lot_quality,
     realized_row_quality,
 )
 from chavanni.core.tax.bonus_stripping import harvest_loss_ignored_note
 from chavanni.core.tax.gains import (
-    export_schedule_112a_csv,
     realized_gains,
     tax_harvesting,
 )
@@ -978,7 +972,6 @@ def test_moved_bonus_lot_with_an_existing_adjustment_mentions_it_on_the_sale_row
     assert "not carried across the transfer" in row.rule_note
 
 def test_frontend_holdings_totals_use_the_same_cost_for_the_percentage() -> None:
-    import json
     import shutil
     import subprocess
 

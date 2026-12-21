@@ -8,7 +8,6 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
 
 from chavanni.core import clock
 from chavanni.core.analytics.returns import twr_and_series
@@ -27,11 +26,7 @@ from chavanni.core.ledger.engine import (
 )
 from chavanni.core.ledger.models import ClosedLotMatch
 from chavanni.core.ledger.quality import DEMAT_LINK_UNVERIFIED, holding_quality, lot_quality
-
-from chavanni.core.tax.class_override import with_override
 from chavanni.core.tax.gains import realized_gains, tax_harvesting
-from chavanni.web.app import create_app
-from chavanni.web.auth import create_session, session_cookie_name
 from tests.ledger.test_unknown_date_order import PAN, Book
 from tests.support.corporate_action_world import PAN_A, PAN_B, World
 

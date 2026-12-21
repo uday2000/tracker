@@ -6,7 +6,6 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, StrictBool
 
-
 SQLITE_INT_MIN = -(1 << 63)
 SQLITE_INT_MAX = (1 << 63) - 1
 

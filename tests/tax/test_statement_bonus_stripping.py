@@ -5,7 +5,6 @@ All PANs, names, accounts, statements and figures are made up.
 
 from __future__ import annotations
 
-import asyncio
 import sqlite3
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -22,7 +21,6 @@ from chavanni.core.ingest.pipeline import commit_import, preview_import, reverse
 from chavanni.core.ledger.corporate_actions import delete_action
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.ledger.quality import (
-    gains_report_quality,
     holding_quality,
     realized_row_quality,
 )

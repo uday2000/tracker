@@ -5,10 +5,9 @@ All PANs, accounts, instruments, statements and backups here are made up.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import sqlite3
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -30,7 +29,6 @@ from chavanni.core.ledger.quality import (
     make_reason,
 )
 from chavanni.core.pans import pan_ids
-from chavanni.core.settings import set_app_settings
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 

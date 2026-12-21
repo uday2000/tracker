@@ -5,7 +5,6 @@ All PANs, accounts, instruments and statements here are made up.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import sqlite3
 from datetime import UTC, date, datetime
@@ -21,9 +20,8 @@ from chavanni.core.analytics.returns import returns_left_out, twr_and_series
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
-from chavanni.core.ledger.engine import latest_price, load_ledger, price_on, replay_lots
+from chavanni.core.ledger.engine import load_ledger, price_on, replay_lots
 from chavanni.core.pans import pan_ids
-from chavanni.core.settings import set_app_settings
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 

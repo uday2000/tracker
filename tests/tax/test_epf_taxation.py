@@ -7,7 +7,6 @@ deliberately unequal so that a swapped split cannot pass.
 
 from __future__ import annotations
 
-import asyncio
 import csv
 import io
 import json

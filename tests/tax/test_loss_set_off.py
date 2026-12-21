@@ -5,8 +5,6 @@ See docs/tax-rules.md#loss-set-off. All PANs and names are made up.
 
 from __future__ import annotations
 
-import asyncio
-import itertools
 import random
 import sqlite3
 from dataclasses import replace

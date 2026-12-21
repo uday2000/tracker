@@ -18,7 +18,6 @@ from chavanni.core.ingest.parsers import cas_pdf, mapped_columns
 from chavanni.core.ingest.parsers.cas_pdf import parse_cas_pdf
 from chavanni.core.ingest.parsers.zerodha import parse_zerodha_tradebook
 from chavanni.core.seed_demo import seed_demo_data
-
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 from chavanni.web.request_limits import JSON_REQUEST_LIMIT, request_limit

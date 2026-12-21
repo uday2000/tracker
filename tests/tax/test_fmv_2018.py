@@ -6,7 +6,6 @@ exchange files for 31 January 2018 (scripts/build_fmv_2018.py). Figures are work
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import logging
 import sqlite3

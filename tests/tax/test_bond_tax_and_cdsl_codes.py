@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import csv
 import io
 import zipfile
 from datetime import UTC, date, datetime
@@ -32,7 +30,6 @@ from chavanni.web.auth import create_session, session_cookie_name
 from tests.ingest.test_column_mapping import commit_mapped, plan_file, unique_mapping
 from tests.support.statement_import_helpers import (
     CHAV_HEADER,
-    HDFC,
     PAN,
     REL,
     demat_cas_model,

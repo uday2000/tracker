@@ -9,20 +9,17 @@ import sqlite3
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from chavanni.core import clock
-from chavanni.core.analytics.returns import portfolio_totals
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
 from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.parsers.chavanni_csv import parse_chavanni_csv
 from chavanni.core.ingest.pipeline import commit_import, preview_import
-from chavanni.core.ledger.engine import compute_holdings, load_ledger
 from chavanni.core.pans import pan_ids
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name

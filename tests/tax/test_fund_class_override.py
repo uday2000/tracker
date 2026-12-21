@@ -5,7 +5,6 @@ All PANs, names and prices are made up.
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from itertools import count

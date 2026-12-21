@@ -6,7 +6,6 @@ All PRANs, PANs, people, schemes, managers and figures are made up.
 
 from __future__ import annotations
 
-import asyncio
 import csv
 import io
 import json

@@ -5,7 +5,6 @@ All PANs, names, accounts and statements here are made up.
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import json
 import sqlite3

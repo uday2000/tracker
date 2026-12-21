@@ -23,7 +23,6 @@ from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
 from chavanni.core.ledger.engine import indian_fy
 from chavanni.core.seed_demo import seed_demo_data
-
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 from chavanni.web.routes import spa as app_mod

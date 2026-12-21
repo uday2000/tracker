@@ -28,7 +28,6 @@ from chavanni.core.ingest.parsers.zerodha import parse_zerodha_tradebook
 from chavanni.core.ingest.pipeline import preview_import
 from chavanni.core.jobs import latest_feed_check, latest_feed_run
 from chavanni.core.seed_demo import seed_demo_data
-
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
