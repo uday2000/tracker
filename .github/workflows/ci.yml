@@ -161,6 +161,6 @@ jobs:
       - name: Check Windows app and database lock imports
         run: |
           uv run python -c "from chavanni.web.app import create_app"
-          uv run python -c "import tempfile; from pathlib import Path; from chavanni.core.config import Config; from chavanni.core.db.restore import database_access_lock; root=Path(tempfile.mkdtemp()); cfg=Config.load_paths(data_dir=root/'data', config_dir=root/'config'); cfg.ensure_dirs(); exec('with database_access_lock(cfg):\\n    pass')"
+          uv run python -c "import tempfile; from pathlib import Path; from chavanni.core.config import Config; from chavanni.core.db.restore import database_access_lock; root=Path(tempfile.mkdtemp()); cfg=Config.load_paths(data_dir=root/'data', config_dir=root/'config'); cfg.ensure_dirs(); lock=database_access_lock(cfg); lock.__enter__(); lock.__exit__(None, None, None)"
       - name: Check HDFC CSV parser
         run: uv run pytest tests/ingest/test_hdfc_tradebook.py
