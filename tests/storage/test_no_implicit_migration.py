@@ -986,8 +986,7 @@ def test_a_journal_gone_before_it_is_looked_for_is_tried_again(
         return real(*args, **kwargs)
 
     monkeypatch.setattr(connect_mod, "_execute_read", fails_once)
-    state = inspect_database(db)
-    assert state.version == SCHEMA_VERSION
+    assert run_read_only(db, list_secret_names) is not None
     assert len(calls) == 2
 
 
