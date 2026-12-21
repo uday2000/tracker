@@ -200,3 +200,23 @@ jobs:
         run: ./scripts/pytest.sh
         env:
           TZ: Asia/Kolkata
+
+  windows-smoke:
+    name: Windows local import smoke test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.15"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install Python dependencies
+        run: uv sync --locked
+      - name: Check HDFC CSV parser
+        run: uv run pytest tests/ingest/test_hdfc_tradebook.py
