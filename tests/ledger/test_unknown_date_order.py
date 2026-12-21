@@ -5,16 +5,25 @@ All PANs, names and statements are made up. Expected figures are worked out by h
 
 from __future__ import annotations
 
+import json
+import sqlite3
 from collections import defaultdict
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from chavanni.core import clock
+from chavanni.core.config import Config
+from chavanni.core.db.connect import connect_rw, write_tx
+from chavanni.core.db.migrate import migrate
+from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.ledger.models import (
+    PRICED_CASH_VALUE_TYPES,
     Account,
     CorporateAction,
     Instrument,
@@ -30,10 +39,15 @@ from chavanni.core.ledger.quality import (
     UNKNOWN_ORDER_BEFORE_STATEMENT_NOTE,
     UNKNOWN_ORDER_NOTE,
 )
+from chavanni.core.pans import pan_ids
 from chavanni.core.tax.gains import realized_gains, tax_harvesting
+from chavanni.web.app import create_app
+from chavanni.web.auth import create_session, session_cookie_name
 
 PAN = "QQQQQ1111Q"
 PAN2 = "WWWWW1234W"
+ISIN = "INE009A01021"
+ORIGIN = {"Origin": "https://localhost"}
 FY = "2025-26"
 D = Decimal
 
