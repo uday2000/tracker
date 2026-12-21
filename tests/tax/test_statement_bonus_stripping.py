@@ -150,6 +150,17 @@ def _snapshot(world: World, inst: int, fy: str = "2025-26", as_of: date = date(2
         gains.estimate_note,
     )
     return holdings, lots, rows, tax
+@pytest.mark.parametrize(
+    ("variant", "warns"),
+    [
+        ("sale_on_credit_date", True),
+        ("sale_at_gain", False),
+        ("sale_after_9_months", False),
+        ("bonus_not_held_after_sale", False),
+        ("exactly_9_months", True),
+        ("credit_in_other_account", True),
+    ],
+)
 def test_statement_warning_uses_same_window_and_end_of_day_held_units(
     tmp_path: Path, variant: str, warns: bool
 ) -> None:
