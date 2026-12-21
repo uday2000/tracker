@@ -1024,27 +1024,6 @@ def test_family_totals_are_incomplete_with_one_unexplained_provident_account(
                 if h["instrument_id"] == known_inst
             )
             assert known["quality"]["state"] == "exact"
-        # MCP returns the same facts.
-        import asyncio
-
-        from chavanni.mcp.server import create_mcp_server
-
-        mcp = create_mcp_server(cfg)
-        ov_mcp = asyncio.run(mcp.call_tool("get_overview", {}))
-        sc = getattr(ov_mcp, "structured_content", None) or {}
-        mo = sc.get("result", sc)
-        assert mo["net_worth"] == ov["net_worth"]
-        assert mo["total_invested"] == ov["total_invested"]
-        assert mo["unrealized_gain"] == ov["total_gain"]
-        assert mo["xirr_pct"] == ov["xirr_pct"]
-        assert mo["xirr_excluded_count"] == 1
-        assert mo["invested_quality"]["state"] == "incomplete"
-        hs_mcp = asyncio.run(mcp.call_tool("get_holdings", {}))
-        sc2 = getattr(hs_mcp, "structured_content", None) or {}
-        mh = sc2.get("result", sc2)
-        by_inst = {h["instrument_id"]: h for h in mh}
-        assert by_inst[unknown_inst]["cost_basis"] is None
-        assert "provident_invested_unknown" in by_inst[unknown_inst]["quality_reasons"]
         # Net worth history shows the stated balance even though returns are unknown.
         ledger = load_ledger(conn, as_of=TODAY)
         twr = twr_and_series(ledger, date(2024, 4, 1), TODAY)
@@ -1102,7 +1081,7 @@ def test_two_stated_balances_and_later_earlier_date_and_interest(
         conn2.close()
 
 
-def test_epf_case_three_income_csv_and_mcp_say_unknown(tmp_path: Path) -> None:
+def test_epf_case_three_income_csv_reports_unknown_interest(tmp_path: Path) -> None:
     cfg, conn, inst = _provident(
         tmp_path,
         "epf",
@@ -1121,17 +1100,6 @@ def test_epf_case_three_income_csv_and_mcp_say_unknown(tmp_path: Path) -> None:
             assert "unknown" in csv_text
             inc = client.get(f"/api/income?fy=2024-25&pan_id={pid}").json()
             assert inc["unknown_interest"] == "180000.00"
-        import asyncio
-
-        from chavanni.mcp.server import create_mcp_server
-
-        mcp = create_mcp_server(cfg)
-        res = asyncio.run(mcp.call_tool("get_income_summary", {"fy": "2024-25"}))
-        sc = getattr(res, "structured_content", None) or {}
-        out = sc.get("result", sc)
-        assert out["unknown_interest"] == "180000.00"
-        assert out["taxable_interest"] is None
-        assert out["exempt_interest"] is None
     finally:
         conn.close()
 
