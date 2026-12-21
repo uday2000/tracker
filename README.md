@@ -31,10 +31,12 @@ git clone https://github.com/uday2000/tracker.git
 cd tracker
 uv sync --python 3.12
 corepack enable
+corepack prepare pnpm@12.29.0 --activate
 pnpm --dir frontend install --frozen-lockfile
 pnpm --dir frontend build
 uv run chavanni migrate
 uv run chavanni auth bootstrap
+$env:CHAVANNI_COOKIE_SECURE = "0"
 uv run chavanni web --host 127.0.0.1 --port 8765
 ```
 
