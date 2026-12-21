@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import ioimport sqlite3
+import io
+import sqlite3
 import subprocess
 import sys
 import zipfile
