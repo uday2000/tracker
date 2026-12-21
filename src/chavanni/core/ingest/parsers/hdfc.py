@@ -6,6 +6,7 @@ import csv
 import io
 from dataclasses import replace
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 
 from chavanni.core.ingest.accounts import account_key
 from chavanni.core.ingest.models import IngestionError, ParsedStatement
@@ -72,8 +73,17 @@ def parse_hdfc_tradebook(data: bytes, filename: str | None = None) -> ParsedStat
             trade_date = _date_iso(row[0])
             if not quantity or not price:
                 raise ValueError("missing quantity or price")
-            if float(quantity) <= 0 or float(price) < 0:
+            qty_value = Decimal(quantity)
+            price_value = Decimal(price)
+            if (
+                not qty_value.is_finite()
+                or not price_value.is_finite()
+                or qty_value <= 0
+                or price_value < 0
+            ):
                 raise ValueError("invalid quantity or price")
+        except InvalidOperation as exc:
+            raise IngestionError(f"HDFC trade report line {line_no}: invalid quantity or price") from exc
         except ValueError as exc:
             raise IngestionError(f"HDFC trade report line {line_no}: {exc}") from exc
         writer.writerow([
