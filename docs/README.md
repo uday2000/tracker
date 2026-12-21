@@ -1,6 +1,6 @@
 # Chavanni Documentation
 
-Chavanni is a local-first Indian portfolio and tax workbench for a multi-PAN household. The current quickstart targets Windows with a native Python + SQLite app and a built React frontend; Linux remains supported. Your ledger is stored in a local SQLite WAL database.
+Chavanni is a local-first Indian portfolio and tax workbench for a multi-PAN household. The Windows quickstart offers both a portable executable bundle (no developer toolchain required) and a native Python + SQLite setup; Linux remains supported. Your ledger is stored in a local SQLite WAL database.
 
 ## User guide
 
