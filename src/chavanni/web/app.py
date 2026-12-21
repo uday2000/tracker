@@ -66,6 +66,10 @@ def _single_web_process_lock(cfg: Config):
         try:
             if os.name == "nt":
                 # msvcrt locks a byte range from the current file position.
+                fh.seek(0, os.SEEK_END)
+                if fh.tell() == 0:
+                    fh.write("0")
+                    fh.flush()
                 fh.seek(0)
                 msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
             else:
