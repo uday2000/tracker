@@ -1,4 +1,4 @@
-"""Tests for Network Streamable HTTP MCP, Settings APIs, NSDL/CDSL CAS, Income tracker, and autocomplete."""
+"""Tests for Settings APIs, NSDL/CDSL CAS, Income tracker, and autocomplete."""
 
 from __future__ import annotations
 
