@@ -525,6 +525,7 @@ def _api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, b: Book, today: date):
     client.cookies.set(session_cookie_name(b.cfg), sess.session_id)
     pid = client.get("/api/meta").json()["pans"][0]["pan_id"]
     return client, pid
+@pytest.mark.parametrize("price", ["600", "100"], ids=["at-a-gain", "at-a-loss"])
 def test_harvesting_a_split_lot_inside_12_months_of_the_split(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, price: str
 ) -> None:
