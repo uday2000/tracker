@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import contextlib
+import logging
+import math
 import os
 
 if os.name == "nt":  # pragma: no cover - exercised on Windows CI
     import msvcrt
 else:
     import fcntl
-import logging
-import math
 
 from fastapi import (
     FastAPI,
