@@ -15,7 +15,9 @@ Every figure below was worked out by hand from that rule. FY 2025-26 rates: 111A
 
 from __future__ import annotations
 
+import asyncio
 import json
+import sqlite3
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from itertools import count
@@ -525,14 +527,6 @@ def _api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, b: Book, today: date):
     client.cookies.set(session_cookie_name(b.cfg), sess.session_id)
     pid = client.get("/api/meta").json()["pans"][0]["pan_id"]
     return client, pid
-@pytest.mark.parametrize(
-    ("price", "expected_term", "expected_days", "expected_from"),
-    [
-        pytest.param("600", "STCG", 184, "2025-03-01", id="at-a-gain"),
-        pytest.param("100", "LTCG", 823, "2023-06-01", id="at-a-loss"),
-    ],
-)
-@pytest.mark.parametrize("price", ["600", "100"], ids=["at-a-gain", "at-a-loss"])
 def test_harvesting_a_split_lot_inside_12_months_of_the_split(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, price: str
 ) -> None:

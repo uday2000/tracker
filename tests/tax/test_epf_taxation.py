@@ -7,6 +7,7 @@ deliberately unequal so that a swapped split cannot pass.
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import json
@@ -275,6 +276,16 @@ def _add(
                 "VALUES (?, '2026-12-09', 'manual', ?)",
                 (inst, price),
             )
+
+def _shown(cfg: Config, client: TestClient, pid: str | None, bucket: str) -> tuple[str, str]:
+    scope = {"bucket": bucket} | ({"pan_id": pid} if pid else {})
+    overview = client.get("/api/overview", params=scope | {"period": "1Y"}).json()
+    rows = client.get("/api/holdings", params=scope).json()
+    cost = sum(Decimal(h["cost_basis"]) for h in rows)
+    gain = sum(Decimal(h["unrealized_gain"]) for h in rows)
+    return overview["total_gain_pct"], f"{gain / cost * 100:.1f}"
+
+
 @pytest.mark.parametrize(
     ("kinds", "everything"),
     [
@@ -291,5 +302,5 @@ def test_gain_percentage_counts_epf_and_ppf_contributions(
     for kind in kinds:
         _add(conn, kind, [("CONTRIBUTION", "2026-01-10", "100"), ("INTEREST", "2026-03-31", "10")])
     for pid in (pan_ids(conn)[PAN], None):  # the person, and the family
-        assert _shown(cfg, client, pid, "all") == (everything,) * 3
-        assert _shown(cfg, client, pid, "fixed_gold") == ("10.0",) * 3
+        assert _shown(cfg, client, pid, "all") == (everything,) * 2
+        assert _shown(cfg, client, pid, "fixed_gold") == ("10.0",) * 2

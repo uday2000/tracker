@@ -6,6 +6,8 @@ table and from independently recording the suggested sales and re-reading the ta
 
 from __future__ import annotations
 
+import asyncio
+import sqlite3
 from collections import defaultdict
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -13,10 +15,11 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from chavanni.core import clock
 from chavanni.core.config import Config
-from chavanni.core.db.connect import connect_rw
+from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
 from chavanni.core.ledger.engine import load_ledger, replay_lots
 from chavanni.core.ledger.models import (
@@ -42,6 +45,8 @@ from chavanni.core.tax.gains import (
     set_off_losses,
     tax_harvesting,
 )
+from chavanni.web.app import create_app
+from chavanni.web.auth import create_session, session_cookie_name
 from tests.support.speed import fastest
 
 D = Decimal

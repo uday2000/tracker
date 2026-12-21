@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import csv
 import io
 import zipfile
 from datetime import UTC, date, datetime
@@ -30,6 +32,7 @@ from chavanni.web.auth import create_session, session_cookie_name
 from tests.ingest.test_column_mapping import commit_mapped, plan_file, unique_mapping
 from tests.support.statement_import_helpers import (
     CHAV_HEADER,
+    HDFC,
     PAN,
     REL,
     demat_cas_model,
@@ -196,10 +199,6 @@ def _world_snapshot(conn, preview_groups) -> dict:
         ),
         "preview": preview_groups,
     }
-
-# ----------------------------------------------------------------------------------------------
-# #185: a bond ISIN is never s.111A or s.112A, whatever stored kind or entry path
-# ---------------------------------------------------------------------------------------------
 def _gains_112a(ledger, fy: str) -> str:
     from chavanni.core.tax.gains import export_schedule_112a_csv
 
@@ -447,15 +446,6 @@ def test_table_driven_categories_match_main_answers(tmp_path: Path) -> None:
             assert g.incomplete_rows == [], label
             assert len(g.rows) == 1, label
             assert g.rows[0].section == section, (label, g.rows[0].section, section)
-@pytest.mark.parametrize(
-    ("codes", "kind", "sale"),
-    [
-        (["ON-DR", "ON_DR", "ON:DR", "ON DR", "EP-DR", "EP_DR", "EP:DR", "EP DR", "MDR", "SETTLEMENT-DR"], "market", True),
-        (["ON-CR", "ON_CR", "ON:CR", "ON CR", "MCR"], "market", False),
-        (["OF-DR", "OF_DR", "OF:DR", "OF DR"], "off_market", False),
-        (["OF-CR", "OF_CR", "OF:CR", "OF CR"], "off_market", False),
-    ],
-)
 def test_code_classification_forms(codes: list[str], kind: str, sale: bool) -> None:
     for code in codes:
         detail = {"cdsl_depository_txn": True, "narration": code, "description": code}

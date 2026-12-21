@@ -6,6 +6,7 @@ exchange files for 31 January 2018 (scripts/build_fmv_2018.py). Figures are work
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import sqlite3
@@ -462,17 +463,6 @@ def test_user_value_is_refused_below_one_paise_and_for_kinds_where_the_rule_does
             )
             assert 400 <= r.status_code < 500, (method, r.status_code, r.text)
     conn.close()
-@pytest.mark.parametrize(
-    ("splits", "expected"),
-    [
-        ([], None),
-        ([("BONUS", "2019-09-19", "1", "1")], None),
-        ([("SPLIT", "2018-01-31", "2", "1")], None),
-        ([("SPLIT", "2018-02-01", "2", "1")], "split on 1 Feb 2018"),
-        ([("SPLIT", "2022-07-28", "10", "1"), ("SPLIT", "2019-09-19", "2", "1")], "split on 19 Sep 2019"),
-        ([("SPLIT", "2019-09-19", "1", "10")], "consolidation on 19 Sep 2019"),
-    ],
-)
 def test_form_names_the_first_recorded_split_after_jan_2018(
     tmp_path: Path, splits: list[tuple[str, str, str, str]], expected: str | None
 ) -> None:

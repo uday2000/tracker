@@ -5,6 +5,7 @@ All PANs, accounts, instruments and statements here are made up.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from datetime import UTC, date, datetime
@@ -20,8 +21,9 @@ from chavanni.core.analytics.returns import returns_left_out, twr_and_series
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
-from chavanni.core.ledger.engine import load_ledger, price_on, replay_lots
+from chavanni.core.ledger.engine import latest_price, load_ledger, price_on, replay_lots
 from chavanni.core.pans import pan_ids
+from chavanni.core.settings import set_app_settings
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -48,19 +50,6 @@ def _client(cfg: Config, conn: sqlite3.Connection) -> TestClient:
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return client
-def _call_http(client: TestClient, token: str, tool: str, args: dict | None = None) -> Any:
-    r = _rpc(client, token, "tools/call", {"name": tool, "arguments": args or {}})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert "error" not in body, body
-    res = body["result"]
-    payload = res.get("structuredContent")
-    if isinstance(payload, dict) and "result" in payload:
-        payload = payload["result"]
-    if payload is None and res.get("content"):
-        payload = json.loads(res["content"][0]["text"])
-    return payload
-
 def _pid(conn: sqlite3.Connection, pan: str = PAN_A) -> str:
     return pan_ids(conn)[pan]
 
@@ -279,10 +268,6 @@ def test_twr_split_price_is_adjusted_and_chart_has_no_jump(tmp_path: Path) -> No
     assert after_split, res.points
     assert all(p.portfolio_value <= Decimal("11000.00") for p in after_split), res.points
     assert all(p.portfolio_value >= Decimal("10000.00") for p in after_split), res.points
-
-# --------------------------------------------------------------------------------------
-# 2/3/5. States, reason mapping and figures
-# --------------------------------------------------------------------------------------
 def test_everything_sold_returns_state_comes_from_the_flows(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn, PAN_A, primary=True)
@@ -486,10 +471,6 @@ def test_unpriced_market_sale_is_only_sale_price_unknown(tmp_path: Path) -> None
             assert "disposal_value_unknown" not in codes, q
         assert set(left.reasons[inst]) == {"sale_price_unknown"}
     conn.close()
-
-# --------------------------------------------------------------------------------------
-# 8. Statement dates and limited tokens
-# --------------------------------------------------------------------------------------
 def test_no_events_net_worth_says_no_holdings_without_warning(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn, PAN_A, primary=True)
@@ -589,6 +570,14 @@ def _assert_quality_within(q: dict[str, Any], total: Any, label: str) -> None:
     for r in q["reasons"]:
         if r["value"] is not None:
             assert Decimal(r["value"]) <= cap + Decimal("0.01"), (label, total, r)
+def _overview(cfg: Config, conn: sqlite3.Connection) -> dict[str, Any]:
+    with _client(cfg, conn) as client:
+        r = client.get("/api/overview?period=ALL")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+
+
 def test_a_dividend_or_a_typed_cost_is_never_a_share_price(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn, PAN_A, primary=True)
@@ -597,7 +586,7 @@ def test_a_dividend_or_a_typed_cost_is_never_a_share_price(tmp_path: Path) -> No
     _event(conn, acc, inst, "BUY", "2025-12-18", "100", "100", "10000")
     _price(conn, inst, "2026-12-17", "150")
     _event(conn, acc, inst, "DIVIDEND", "2026-12-18", "100", "5", "500")
-    ov, _ = _overview(cfg, conn)
+    ov = _overview(cfg, conn)
     assert (ov["net_worth"], ov["twr_pct"]) == ("15000.00", "55.0")
     ledger = load_ledger(conn, as_of=TODAY)
     point = price_on(ledger, inst, TODAY)

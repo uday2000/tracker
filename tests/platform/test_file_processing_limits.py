@@ -159,10 +159,6 @@ def test_head_get_delete_options_are_authenticated_and_small_bodies(tmp_path: Pa
         assert status == 401, status
 
     asyncio.run(run())
-
-# ---------------------------------------------------------------------------
-# Finding 5: limited token gives the exact same error for hidden and missing
-# ---------------------------------------------------------------------------
 def test_corrupt_pdf_is_parsed_only_in_child(monkeypatch: pytest.MonkeyPatch) -> None:
     def explode(*_args: object, **_kwargs: object) -> object:
         raise AssertionError("PDF must not be parsed in the parent process")

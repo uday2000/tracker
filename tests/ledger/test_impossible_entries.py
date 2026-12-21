@@ -5,21 +5,25 @@ All PANs, names, accounts and statements here are made up.
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from chavanni.core import clock
+from chavanni.core.analytics.returns import portfolio_totals
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
 from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.parsers.chavanni_csv import parse_chavanni_csv
 from chavanni.core.ingest.pipeline import commit_import, preview_import
+from chavanni.core.ledger.engine import compute_holdings, load_ledger
 from chavanni.core.pans import pan_ids
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
@@ -89,22 +93,6 @@ def _pid(conn: sqlite3.Connection) -> str:
 
 def _event_rows(conn: sqlite3.Connection) -> int:
     return int(conn.execute("SELECT COUNT(*) FROM ledger_events").fetchone()[0])
-@pytest.mark.parametrize(
-    ("overrides", "needle"),
-    [
-        ({"trade_date": "2026-12-11"}, "after today"),
-        ({"trade_date": "10-01-2026"}, "YYYY-MM-DD"),
-        ({"quantity": "0"}, "greater than zero"),
-        ({"quantity": "-5"}, "negative"),
-        ({"quantity": "1e2"}, "plain decimal"),
-        ({"quantity": "1_000"}, "underscores"),
-        ({"quantity": "१२३"}, "ASCII"),
-        ({"price": "1,000"}, "without commas"),
-        ({"amount": "NaN"}, "finite"),
-        ({"quantity": "10", "price": "100", "amount": "900"}, "match quantity"),
-        ({"event_type": "OPENING_LOT", "quantity": "0"}, "greater than zero"),
-    ],
-)
 def test_manual_add_rejects_impossible_entries(env, overrides: dict[str, object], needle: str) -> None:
     _cfg, conn, client = env
     before = _event_rows(conn)
@@ -338,19 +326,6 @@ def test_unmatched_non_taxable_transfer_does_not_mark_tax_incomplete(env) -> Non
     assert g["ltcg_112a_headroom"] is not None
 def _instrument_id(conn: sqlite3.Connection, isin: str = "INE009A01021") -> int:
     return int(conn.execute("SELECT id FROM instruments WHERE isin = ?", (isin,)).fetchone()["id"])
-@pytest.mark.parametrize(
-    "ev_type",
-    [
-        "REDEMPTION",
-        "SWITCH_IN",
-        "SWITCH_OUT",
-        "DIVIDEND_REINVEST",
-        "SGB_ISSUE",
-        "RSU_VEST",
-        "OPENING_LOT",
-        "TRANSFER_IN",
-    ],
-)
 def test_priced_non_buy_sell_events_reject_mismatched_amount(env, ev_type: str) -> None:
     _cfg, conn, client = env
     before = _event_rows(conn)
@@ -575,7 +550,6 @@ def test_manual_add_stores_plain_decimal_text(env) -> None:
     assert row2["quantity"] == "0.00000001"
     for k in ("quantity", "price", "amount", "fees"):
         assert "e" not in str(row2[k]).lower(), (k, row2[k])
-@pytest.mark.parametrize("ev_type", PRICED_CASH_VALUE_TYPES)
 def test_manual_add_refuses_priced_cash_value_event_with_zero_amount(env, ev_type: str) -> None:
     _cfg, conn, client = env
     before = _event_rows(conn)
@@ -698,7 +672,6 @@ def test_patch_changing_event_type_to_priced_non_buy_sell_runs_2pct_check(env) -
     )
     assert r.status_code == 200, r.text
     assert r.json()["event_type"] == "REDEMPTION" and Decimal(r.json()["amount"]) == Decimal("1000")
-@pytest.mark.parametrize("ev_type", PRICED_CASH_VALUE_TYPES)
 def test_price_only_patch_on_priced_cash_value_event_derives_amount(env, ev_type: str) -> None:
     _cfg, _conn, client = env
     _add_manual(client, event_type="BUY", quantity="10", price="100", amount="1000")

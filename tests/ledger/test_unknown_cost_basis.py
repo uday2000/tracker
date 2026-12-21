@@ -7,6 +7,7 @@ tax figure. All PANs, names, account numbers and statements here are made up.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from datetime import UTC, date, datetime
@@ -27,7 +28,7 @@ from chavanni.core.ingest.pipeline import commit_import, preview_import, reverse
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.ledger.mutations import edit_event
 from chavanni.core.pans import pan_ids
-from chavanni.core.tax.gains import has_approaching_ltcg_lot, tax_harvesting
+from chavanni.core.tax.gains import has_approaching_ltcg_lot, realized_gains, tax_harvesting
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -151,10 +152,6 @@ def _demat_with_prices(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     _price(conn, HDFC, "1800")
     _price(conn, INFY, "1950")
     return cfg, conn
-
-# --------------------------------------------------------------------------------------
-# Done when: importing a demat CAS alone shows value, "cost unknown", and no gain or XIRR
-# --------------------------------------------------------------------------------------
 def test_demat_cas_writes_explicit_flags_and_mf_total_cost_is_a_known_cost(tmp_path: Path) -> None:
     """MF rows with a real total_cost keep it as a known cost, but the purchase date is still unknown."""
     cfg, conn = _setup(tmp_path)
@@ -510,10 +507,6 @@ def test_undo_restores_a_user_entered_cost(tmp_path: Path) -> None:
     assert lot.acq_date == date(2023, 4, 3)
     assert lot.remaining_cost == Decimal("6000.00")
     conn.close()
-
-# --------------------------------------------------------------------------------------
-# Review fixes: headroom, old duplicate rows, allocation totals, PATCH validation
-# --------------------------------------------------------------------------------------
 def test_overview_allocation_adds_up_to_invested_and_says_what_is_left_out(tmp_path: Path) -> None:
     cfg, conn = _demat_with_prices(tmp_path)
     with _client(cfg, conn) as client:

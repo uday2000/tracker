@@ -8,11 +8,16 @@ label belong beside the exemption and estimated tax.  All data is made up.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
 from chavanni.core.tax.gains import realized_gains
 from chavanni.core.tax.rules import EXEMPTION_ORDER_RULE_ID
+from chavanni.web.app import create_app
+from chavanni.web.auth import create_session, session_cookie_name
 from tests.tax.test_tax_cases import FIXTURES, load_case, load_case_file
 
 FY = "2024-25"

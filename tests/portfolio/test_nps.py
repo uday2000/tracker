@@ -5,8 +5,10 @@ All PRANs, people, schemes, managers and figures here are made up.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
+import logging
 import zipfile
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -31,6 +33,7 @@ from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.ledger_export import export_ledger_archive, export_ledger_csv
+from chavanni.core.log_redaction import PanRedactingFilter, redact_text
 from chavanni.core.nps import NPS_TAX_NOTE
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.core.settings import set_app_settings
@@ -133,10 +136,6 @@ def _nps_zip(rows: list[str], extra: dict[str, bytes] | None = None, name: str =
             for k, v in extra.items():
                 zf.writestr(k, v)
     return buf.getvalue()
-
-# ----------------------------------------------------------------------------------------------
-# Model, contributions, valuation, Data Health and PRAN privacy
-# ----------------------------------------------------------------------------------------------
 def test_scheme_change_carries_cost_and_dates_with_no_taxable_sale_or_harvest(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)
@@ -304,10 +303,6 @@ def test_charge_cancels_units_without_a_taxable_sale(tmp_path: Path) -> None:
         assert not returns_left_out(ledger, replay_lots(ledger)).reasons
     finally:
         conn.close()
-
-# ----------------------------------------------------------------------------------------------
-# Tax not supported
-# ----------------------------------------------------------------------------------------------
 def test_chavanni_csv_and_archive_roundtrip_for_nps(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path, "src")
     client = _client(cfg)
@@ -464,10 +459,6 @@ def test_nps_manual_event_and_patch_contribution_split(tmp_path: Path) -> None:
     assert ok.json()["voluntary_amount"] == "150.00"
     assert ok.json()["employee_amount"] == "250.00"
     assert ok.json()["employer_amount"] == "100.00"
-
-# ----------------------------------------------------------------------------------------------
-# Reconcile
-# ----------------------------------------------------------------------------------------------
 def test_nps_feed_parser_and_sync_are_strict_and_update_only_held_schemes(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     conn = connect_rw(cfg.db_path)

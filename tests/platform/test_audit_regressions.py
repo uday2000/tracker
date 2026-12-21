@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import zipfile
@@ -33,10 +34,11 @@ from chavanni.core.secrets import ensure_master_key, set_secret
 from chavanni.core.tax.gains import export_schedule_112a_csv, realized_gains
 from chavanni.web.app import create_app
 from chavanni.web.auth import (
+    _generate_recovery_key,
     create_session,
     session_cookie_name,
+    verify_recovery_key,
 )
-
 
 def _init_db(tmp_path: Path):
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")

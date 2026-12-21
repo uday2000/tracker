@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -21,7 +22,6 @@ from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
-
 
 def _cfg(tmp_path: Path) -> Config:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")

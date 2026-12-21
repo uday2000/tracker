@@ -5,11 +5,13 @@ All PANs, names and numbers here are made up.
 
 from __future__ import annotations
 
+import asyncio
 import random
 import sqlite3
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -182,6 +184,9 @@ def _report(conn: sqlite3.Connection, pan: str | None = PAN_A, bucket: str | Non
 
 def _dec(v: str) -> Decimal:
     return Decimal(v)
+
+def _uncovered_by_name(lt) -> dict[str, Any]:
+    return {u.name: u for u in lt.uncovered_holdings}
 def test_niftybees_alone_never_triggers_single_stock_warning(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn)

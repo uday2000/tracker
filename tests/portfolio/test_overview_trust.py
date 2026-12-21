@@ -5,6 +5,7 @@ All PANs, names, accounts and statements here are made up.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import json
 import sqlite3
@@ -171,10 +172,6 @@ def _snapshot(
             """,
             (import_file_id, account_id, instrument_id, as_of, reported_units, source_kind),
         )
-
-# --------------------------------------------------------------------------------------
-# Day change: shares + funds with different latest dates, one-NAV fund, latest-day trades
-# --------------------------------------------------------------------------------------
 def test_etf_stored_as_mutual_fund_uses_feed_prev_close_not_older_prices(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn)

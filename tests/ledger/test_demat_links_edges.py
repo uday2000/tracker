@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 
 from chavanni.core import clock
 from chavanni.core.analytics.returns import twr_and_series
@@ -26,7 +28,10 @@ from chavanni.core.ledger.engine import (
 )
 from chavanni.core.ledger.models import ClosedLotMatch
 from chavanni.core.ledger.quality import DEMAT_LINK_UNVERIFIED, holding_quality, lot_quality
+from chavanni.core.tax.class_override import with_override
 from chavanni.core.tax.gains import realized_gains, tax_harvesting
+from chavanni.web.app import create_app
+from chavanni.web.auth import create_session, session_cookie_name
 from tests.ledger.test_unknown_date_order import PAN, Book
 from tests.support.corporate_action_world import PAN_A, PAN_B, World
 
@@ -250,7 +255,6 @@ def test_sale_signature_compares_rounded_cost_and_gain_and_dates():
     assert a != _sale_signatures(SimpleNamespace(closed_matches=[match(cost_amount=D("4916.41"))]))
     assert a != _sale_signatures(SimpleNamespace(closed_matches=[match(acq_date=date(2021, 1, 1))]))
     assert a != _sale_signatures(SimpleNamespace(closed_matches=[match(sale_amount=D("1251"))]))
-@pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch):
     fixed = datetime(2026, 12, 18, 6, 0, tzinfo=UTC)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)

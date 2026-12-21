@@ -17,10 +17,12 @@ from chavanni.core.data_mode import (
     SAMPLE_MARKER_CONTENT,
     SAMPLE_MARKER_FILENAME,
     DataModeController,
+    read_active_mode,
     write_active_mode,
 )
 from chavanni.core.db.connect import connect_rw
 from chavanni.core.db.migrate import migrate
+from chavanni.core.scheduler import SchedulerLoop
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
@@ -384,8 +386,6 @@ def test_enter_sample_refuses_an_unowned_sample_folder_and_keeps_its_files(tmp_p
         left = client.post("/api/sample-data/leave", headers={**ORIGIN, "X-Chavanni-Data-Mode": "sample"})
         assert left.status_code == 200, left.text
         assert not sample_dir.exists()
-
-# --- 5. Damaged active-mode file means real everywhere --------------------------------------
 def test_cli_sample_pans_without_sample_data_creates_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

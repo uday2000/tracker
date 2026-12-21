@@ -5,12 +5,14 @@ All PANs, names, accounts and statements here are made up.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -199,10 +201,6 @@ def test_partially_known_costs_show_incomplete_with_count_and_known_value(tmp_pa
         assert cost["count"] == 1
         assert cost["value"] == "9750.00"
     conn.close()
-
-# --------------------------------------------------------------------------------------
-# Price missing / stale, FMV missing, classification guessed, units mismatch
-# --------------------------------------------------------------------------------------
 def test_price_stale_uses_one_limit_per_kind_and_includes_weekends(tmp_path: Path) -> None:
     # Existing feed limits: funds 3 calendar days, listed shares/ETFs/SGBs 4 calendar days.
     assert price_is_stale("mutual_fund", date(2026, 12, 7), date(2026, 12, 10)) is False

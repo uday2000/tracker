@@ -438,10 +438,6 @@ def test_caddyfile_has_matching_body_limit_and_read_timeout() -> None:
     text = Path("deploy/Caddyfile").read_text()
     assert "request_body" in text and "max_size 54MB" in text
     assert "read_body" in text
-
-# --------------------------------------------------------------------------------------
-# Small points from both comments
-# --------------------------------------------------------------------------------------
 def test_other_small_points(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cfg, conn, client, _sess = _setup(tmp_path, seed=False)
     with client:

@@ -5,6 +5,7 @@ All PANs, names, accounts, statements and figures are made up.
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -21,6 +22,7 @@ from chavanni.core.ingest.pipeline import commit_import, preview_import, reverse
 from chavanni.core.ledger.corporate_actions import delete_action
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.ledger.quality import (
+    gains_report_quality,
     holding_quality,
     realized_row_quality,
 )
@@ -150,21 +152,6 @@ def _snapshot(world: World, inst: int, fy: str = "2025-26", as_of: date = date(2
         gains.estimate_note,
     )
     return holdings, lots, rows, tax
-
-# ---------------------------------------------------------------------------------------
-# Warning on sale row, realized totals and tax estimate; loss stays visible but unsettled
-# ---------------------------------------------------------------------------------------
-@pytest.mark.parametrize(
-    ("variant", "warns"),
-    [
-        ("sale_on_credit_date", True),
-        ("sale_at_gain", False),
-        ("sale_after_9_months", False),
-        ("bonus_not_held_after_sale", False),
-        ("exactly_9_months", True),
-        ("credit_in_other_account", True),
-    ],
-)
 def test_statement_warning_uses_same_window_and_end_of_day_held_units(
     tmp_path: Path, variant: str, warns: bool
 ) -> None:

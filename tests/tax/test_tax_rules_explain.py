@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import re
@@ -12,8 +13,10 @@ from itertools import count
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from chavanni.core.analytics.income import compute_income, export_income_csv
+from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
 from chavanni.core.ledger.engine import load_ledger
@@ -30,6 +33,8 @@ from chavanni.core.tax.rules import (
     rule_evidence_for,
     rules_payload,
 )
+from chavanni.web.app import create_app
+from chavanni.web.auth import create_session, session_cookie_name
 
 ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs" / "tax-rules.md"

@@ -5,9 +5,10 @@ All PANs, accounts, instruments, statements and backups here are made up.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ from chavanni.core.ledger.quality import (
     make_reason,
 )
 from chavanni.core.pans import pan_ids
+from chavanni.core.settings import set_app_settings
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -54,19 +56,6 @@ def _client(cfg: Config, conn: sqlite3.Connection) -> TestClient:
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return client
-def _call_http(client: TestClient, token: str, tool: str, args: dict | None = None) -> Any:
-    r = _rpc(client, token, "tools/call", {"name": tool, "arguments": args or {}})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert "error" not in body, body
-    res = body["result"]
-    payload = res.get("structuredContent")
-    if isinstance(payload, dict) and "result" in payload:
-        payload = payload["result"]
-    if payload is None and res.get("content"):
-        payload = json.loads(res["content"][0]["text"])
-    return payload
-
 def _pid(conn: sqlite3.Connection, pan: str = PAN_A) -> str:
     return pan_ids(conn)[pan]
 
@@ -237,10 +226,6 @@ def _items_by_code(data: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     for item in data["items"]:
         out.setdefault(item["code"], []).append(item)
     return out
-
-# --------------------------------------------------------------------------------------
-# Empty, completeness, ordering and grouping facts
-# --------------------------------------------------------------------------------------
 def test_completeness_percentage_counts_priced_holdings_and_unpriced_separately(
     tmp_path: Path,
 ) -> None:
@@ -544,10 +529,6 @@ def test_a_made_up_new_reason_appears_without_a_page_change(tmp_path: Path, monk
     assert codes["future_no_fix"][0]["link_label"] is None
     assert codes["future_no_fix"][0]["value_unknown"] is True
     conn.close()
-
-# --------------------------------------------------------------------------------------
-# Sources, feeds and backup
-# --------------------------------------------------------------------------------------
 def test_last_good_backup_date_and_warning_when_none(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn, PAN_A, primary=True)
