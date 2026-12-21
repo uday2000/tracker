@@ -37,6 +37,13 @@ def _cfg(tmp_path: Path) -> Config:
     return Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
 
 
+def _cli_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CHAVANNI_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("CHAVANNI_CONFIG_DIR", str(tmp_path / "cfg"))
+    cli_main.main(["migrate"])
+    cli_main.main(["seed-demo"])
+
+
 def _mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
