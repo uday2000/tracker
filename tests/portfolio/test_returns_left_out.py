@@ -246,7 +246,7 @@ def _market_sale_without_price(env: Env) -> int:
     ).encode()
     _import(env, tradebook, "tb.csv")
     cdsl = (
-        f'"BO ID","1208160012345678"\n"PAN","{PAN1}"\n"Period","01-11-2026 to 30-11-2026"\n\n'
+        f'"BO ID","1208160012345678"\n"PAN","{PAN1}"\n"Period","01-01-2025 to 31-03-2026"\n\n'
         '"Txn Date","Settlement ID","ISIN","Security Description","Debit/Credit","Quantity",'
         '"Current Balance","Counter Party BO ID","Description"\n'
         f'"13-01-2025","2025001","{REL}","RELIANCE","CR","10.000","0","1208160000000000","Market Purchase"\n'
@@ -588,7 +588,7 @@ def _cdsl_file(*debits: tuple[str, str], credit: str | None = "10") -> bytes:
             f'"{day}","20260{i}2","{REL}","RELIANCE","DR","{qty}.000","0","1208160000000000","Market Sale"'
         )
     return (
-        f'"BO ID","1208160012345678"\n"PAN","{PAN1}"\n"Period","01-11-2026 to 30-11-2026"\n\n'
+        f'"BO ID","1208160012345678"\n"PAN","{PAN1}"\n"Period","01-01-2025 to 31-03-2026"\n\n'
         '"Txn Date","Settlement ID","ISIN","Security Description","Debit/Credit","Quantity",'
         '"Current Balance","Counter Party BO ID","Description"\n'
         + "\n".join(rows)
