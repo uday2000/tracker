@@ -565,7 +565,7 @@ def clear_interrupted_job_runs(conn: sqlite3.Connection, config: Config) -> int:
         fh = open_private_lock_file(config.locks_dir / f"{job_name}.lock", "a")
         try:
             try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                _lock_job_file(fh)
             except (BlockingIOError, OSError):
                 continue
             try:
@@ -582,7 +582,7 @@ def clear_interrupted_job_runs(conn: sqlite3.Connection, config: Config) -> int:
                     )
                     cleared += cur.rowcount
             finally:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                _unlock_job_file(fh)
         finally:
             fh.close()
     return cleared
