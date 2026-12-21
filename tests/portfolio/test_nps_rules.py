@@ -444,6 +444,10 @@ def test_backdated_scheme_change_and_charge_are_refused_and_write_nothing(tmp_pa
     assert _snapshot_changes(client) == before
     assert _values(client) == (Decimal("2500"), Decimal("2000"))
     assert len(client.get("/api/holdings").json()) == before_prices
+@pytest.mark.parametrize(
+    "bad",
+    ["1E+999999", "1E+30", "1_0", "10.123456789", "0", "-1", "1,000", "nan", "Infinity"],
+)
 def test_manual_and_feed_nav_values_are_strict(tmp_path: Path, bad: str) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)
