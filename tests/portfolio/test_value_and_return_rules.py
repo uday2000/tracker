@@ -596,9 +596,6 @@ def test_a_dividend_or_a_typed_cost_is_never_a_share_price(tmp_path: Path) -> No
         assert price_on(load_ledger(conn, as_of=TODAY), other, TODAY) is None
     conn.close()
 
-@pytest.mark.parametrize(
-    ("kind", "num", "den", "price_now"), [("SPLIT", "10", "1", "10"), ("BONUS", "1", "1", "50")]
-)
 def test_a_fund_split_is_not_a_day_change(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn, PAN_A, primary=True)
