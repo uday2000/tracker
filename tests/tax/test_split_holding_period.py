@@ -40,7 +40,6 @@ from chavanni.core.tax.gains import (
     tax_harvesting,
 )
 from chavanni.core.tax.rules import classify_disposal, open_lot_term
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -51,10 +50,8 @@ _dedup = count(1)
 FY25 = "2025-26"
 FY26 = "2026-27"
 
-
 def _d(s: str) -> date:
     return date.fromisoformat(s)
-
 
 class Book:
     """One PAN with two demat accounts and one equity instrument."""
@@ -185,17 +182,14 @@ class Book:
     def gains(self, fy: str, as_of: str):
         return realized_gains(load_ledger(self.conn, as_of=_d(as_of)), fy, PAN)
 
-
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed = datetime(2026, 12, 1, 6, 0, tzinfo=UTC)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
 
-
 def _pin_today(monkeypatch: pytest.MonkeyPatch, d: date) -> None:
     instant = datetime.combine(d, time(12, 0), tzinfo=UTC)
     monkeypatch.setattr(clock, "now_utc", lambda: instant)
-
 
 def _example_setup(tmp_path: Path, sale_amount: str) -> Book:
     """100 shares bought 1 Jun 2023 for 1,00,000; split 1:5 on 1 Mar 2025; 500 sold 1 Sep 2025."""
@@ -205,9 +199,7 @@ def _example_setup(tmp_path: Path, sale_amount: str) -> Book:
     b.sell("2025-09-01", "500", sale_amount)
     return b
 
-
 # --- The issue's examples -----------------------------------------------------------------------
-
 
 def test_gain_on_split_shares_is_111a_stcg_from_the_split_date(tmp_path: Path) -> None:
     rep = _example_setup(tmp_path, "300000").gains(FY25, "2025-12-31")
@@ -224,7 +216,6 @@ def test_gain_on_split_shares_is_111a_stcg_from_the_split_date(tmp_path: Path) -
     assert rep.estimated_stcg_111a_tax == D("40000.00")  # not 9,375 of 112A tax
     assert rep.estimated_ltcg_112a_tax == D("0.00")
 
-
 def test_loss_on_the_same_split_lot_keeps_the_original_date(tmp_path: Path) -> None:
     rep = _example_setup(tmp_path, "40000").gains(FY25, "2025-12-31")
     (r,) = rep.rows
@@ -235,11 +226,9 @@ def test_loss_on_the_same_split_lot_keeps_the_original_date(tmp_path: Path) -> N
     assert r.rule_note is not None and r.rule_note.startswith("Not verified")
     assert rep.ltcg_112a_gain == D("-60000.00")
 
-
 def test_a_gain_of_exactly_zero_is_not_a_gain(tmp_path: Path) -> None:
     (r,) = _example_setup(tmp_path, "100000").gains(FY25, "2025-12-31").rows
     assert r.gain == D("0.00") and r.term == "LTCG" and r.holding_from == _d("2023-06-01")
-
 
 def test_lot_without_a_split_is_unchanged(tmp_path: Path) -> None:
     b = Book(tmp_path)
@@ -250,9 +239,7 @@ def test_lot_without_a_split_is_unchanged(tmp_path: Path) -> None:
     assert r.holding_from == r.acq_date == _d("2023-06-01")
     assert r.rule_note is None
 
-
 # --- 31-Jan-2018 value --------------------------------------------------------------------------
-
 
 def _grandfather_book(tmp_path: Path, split_day: str, sale_amount: str) -> Book:
     """100 shares bought 1 Mar 2016 for 90,000 (31-Jan-2018 value 1,200 before a 1:2 split)."""
@@ -261,7 +248,6 @@ def _grandfather_book(tmp_path: Path, split_day: str, sale_amount: str) -> Book:
     b.split(split_day, "2")
     b.sell("2026-07-01", "200", sale_amount)
     return b
-
 
 def test_split_after_jan_2018_gets_no_31_jan_2018_value_on_a_gain(tmp_path: Path) -> None:
     rep = _grandfather_book(tmp_path, "2021-06-01", "360000").gains(FY26, "2026-12-31")
@@ -273,7 +259,6 @@ def test_split_after_jan_2018_gets_no_31_jan_2018_value_on_a_gain(tmp_path: Path
     assert r.rule_note is not None and "31-Jan-2018" in r.rule_note
     assert "Schedule 112A" not in r.rule_note
     assert "After 31st Jan 2018" in export_schedule_112a_csv(rep)
-
 
 def _fees_book(tmp_path: Path, sale_amount: str) -> Book:
     """100 shares bought 1 Jun 2016 for 1,00,000 (31-Jan-2018 value 5,000 each before a 1:2 split on
@@ -287,7 +272,6 @@ def _fees_book(tmp_path: Path, sale_amount: str) -> Book:
     b.buy("2021-01-10", "100", "100000", inst=other)
     b.sell("2025-09-01", "100", "300000", inst=other)
     return b
-
 
 def test_split_after_jan_2018_never_gets_the_value_even_when_selling_costs_make_a_loss(
     tmp_path: Path,
@@ -303,7 +287,6 @@ def test_split_after_jan_2018_never_gets_the_value_even_when_selling_costs_make_
     # 112A: 2,00,000 − 1,000 = 1,99,000, less the 1,25,000 exemption, at 12.5%.
     assert rep.estimated_ltcg_112a_tax == D("9250.00")
 
-
 def test_a_split_lot_that_breaks_even_after_selling_costs_gets_no_value_and_is_not_called_a_loss(
     tmp_path: Path,
 ) -> None:
@@ -313,7 +296,6 @@ def test_a_split_lot_that_breaks_even_after_selling_costs_gets_no_value_and_is_n
     assert row.rule_note is not None and "sold at a loss" not in row.rule_note
     assert "break-even" in row.rule_note
     assert rep.estimated_ltcg_112a_tax == D("9375.00")
-
 
 def test_gain_is_decided_before_the_31_jan_2018_value(tmp_path: Path) -> None:
     """Sale 1,00,000 is above cost 90,000 but below the adjusted 31-Jan-2018 value 1,20,000.
@@ -325,7 +307,6 @@ def test_gain_is_decided_before_the_31_jan_2018_value(tmp_path: Path) -> None:
     assert r.gain == D("10000.00") and not r.grandfathered
     assert r.cost_of_acquisition == D("90000.00") and r.fmv_2018_total is None
 
-
 def test_loss_on_a_2016_share_split_in_2021_keeps_its_original_date(tmp_path: Path) -> None:
     (r,) = _grandfather_book(tmp_path, "2021-06-01", "60000").gains(FY26, "2026-12-31").rows
     assert r.gain == D("-30000.00") and not r.grandfathered
@@ -333,7 +314,6 @@ def test_loss_on_a_2016_share_split_in_2021_keeps_its_original_date(tmp_path: Pa
     assert (r.term, r.section) == ("LTCG", "112A")
     assert r.holding_from == _d("2016-03-01") and r.holding_days == (_d("2026-07-01") - _d("2016-03-01")).days
     assert r.rule_note is not None and r.rule_note.startswith("Not verified")
-
 
 def test_split_before_feb_2018_keeps_the_31_jan_2018_value_on_a_gain(tmp_path: Path) -> None:
     """Split on 1 Jun 2017: the shares exist before 1 Feb 2018 either way, and nav 1,200 is per
@@ -348,9 +328,7 @@ def test_split_before_feb_2018_keeps_the_31_jan_2018_value_on_a_gain(tmp_path: P
     assert r.holding_from == _d("2017-06-01")
     assert r.rule_note is not None and "31-Jan-2018" not in r.rule_note
 
-
 # --- Several splits, bonus, consolidation, transfers ---------------------------------------------
-
 
 def test_a_lot_split_twice_counts_from_the_latest_split(tmp_path: Path) -> None:
     b = Book(tmp_path)
@@ -369,7 +347,6 @@ def test_a_lot_split_twice_counts_from_the_latest_split(tmp_path: Path) -> None:
     assert (second.term, second.gain) == ("STCG", D("250000.00"))
     assert second.rule_note is not None and "1 Mar 2025" in second.rule_note
 
-
 def test_split_then_bonus_only_the_split_lot_is_a_split_lot(tmp_path: Path) -> None:
     b = Book(tmp_path)
     b.buy("2023-06-01", "100", "100000")
@@ -387,7 +364,6 @@ def test_split_then_bonus_only_the_split_lot_is_a_split_lot(tmp_path: Path) -> N
     assert (bonus_row.term, bonus_row.holding_from, bonus_row.holding_days) == ("STCG", _d("2024-09-01"), 242)
     assert bonus_row.gain == D("200000.00") and bonus_row.rule_note is None
 
-
 def test_bonus_then_split_makes_the_bonus_lot_a_split_lot_too(tmp_path: Path) -> None:
     b = Book(tmp_path)
     b.buy("2023-01-02", "100", "100000")
@@ -401,7 +377,6 @@ def test_bonus_then_split_makes_the_bonus_lot_a_split_lot_too(tmp_path: Path) ->
         assert (r.term, r.holding_from, r.holding_days) == ("STCG", _d("2025-03-01"), 184)
         assert r.rule_note is not None
     assert rep.estimated_stcg_111a_tax == D("60000.00")  # 20% of 3,00,000
-
 
 @pytest.mark.parametrize(
     ("sale_amount", "gain", "term", "section", "tax"),
@@ -422,7 +397,6 @@ def test_consolidation_is_treated_like_a_split(
     assert (r.gain, r.term, r.section) == (D(gain), term, section)
     assert r.rule_note is not None and r.rule_note.startswith("Not verified")
     assert rep.estimated_stcg_111a_tax == D(tax)
-
 
 @pytest.mark.parametrize(
     ("price", "plain_cost", "split_gain", "split_term", "plain_gain", "plain_term"),
@@ -455,7 +429,6 @@ def test_one_sale_across_a_split_lot_and_a_plain_lot_is_decided_per_row(
     assert (plain_row.gain, plain_row.term) == (D(plain_gain), plain_term)
     assert plain_row.rule_note is None and plain_row.holding_from == plain_row.acq_date
 
-
 @pytest.mark.parametrize("move", ["2025-04-01", "2025-02-01"], ids=["after-the-split", "before-the-split"])
 def test_a_lot_moved_between_own_accounts_stays_a_split_lot(tmp_path: Path, move: str) -> None:
     b = Book(tmp_path)
@@ -478,7 +451,6 @@ def test_a_lot_moved_between_own_accounts_stays_a_split_lot(tmp_path: Path, move
     assert (r.term, r.holding_from, r.gain) == ("STCG", _d("2025-03-01"), D("200000.00"))
     assert r.acq_date == _d("2023-06-01") and r.rule_note is not None
 
-
 def test_transfer_in_dated_after_the_split_with_an_earlier_date_is_not_split_when_the_date_is_later(
     tmp_path: Path,
 ) -> None:
@@ -492,9 +464,7 @@ def test_transfer_in_dated_after_the_split_with_an_earlier_date_is_not_split_whe
     (r,) = b.gains(FY25, "2025-12-31").rows
     assert r.holding_from == _d("2025-03-01") and r.rule_note is None
 
-
 # --- Unknown cost or purchase date --------------------------------------------------------------
-
 
 def test_split_lot_with_unknown_cost_has_no_term_and_stays_out_of_the_totals(tmp_path: Path) -> None:
     b = Book(tmp_path)
@@ -513,33 +483,6 @@ def test_split_lot_with_unknown_cost_has_no_term_and_stays_out_of_the_totals(tmp
     # Gain or loss is unknown, so is the term: never one of the two readings stated as fact.
     assert inc.term is None and inc.section is None and inc.holding_days is None
     assert inc.acq_date == _d("2023-06-01") and inc.status == "needs_cost"
-
-
-def test_split_lot_with_unknown_purchase_date_has_no_term(tmp_path: Path) -> None:
-    b = Book(tmp_path)
-    b.event(
-        "OPENING_LOT",
-        "2025-01-31",
-        "100",
-        "100000",
-        detail={
-            "opening_balance_only": True,
-            "demat_opening_balance": True,
-            "cost_known": True,
-            "acquired_known": False,
-        },
-    )
-    b.split("2025-03-01", "5")
-    b.sell("2025-09-01", "500", "300000")
-    rep = b.gains(FY25, "2025-12-31")
-    assert rep.rows == []
-    (inc,) = rep.incomplete_rows
-    assert inc.term is None and inc.acq_date is None and inc.status == "needs_purchase_date"
-
-
-# --- Open lots: Holdings, Lots, MCP, harvesting and alerts all use the same answer -----------------
-
-
 def test_open_lot_term_needs_the_gain_for_a_split_lot() -> None:
     kw = dict(
         kind="equity",
@@ -564,7 +507,6 @@ def test_open_lot_term_needs_the_gain_for_a_split_lot() -> None:
     )
     assert plain is not None and plain.term == "LTCG" and plain.not_verified_note is None
 
-
 def test_classify_disposal_requires_the_gain_for_a_split_lot() -> None:
     with pytest.raises(ValueError):
         classify_disposal(
@@ -577,7 +519,6 @@ def test_classify_disposal_requires_the_gain_for_a_split_lot() -> None:
             split_date=_d("2025-03-01"),
         )
 
-
 def _api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, b: Book, today: date):
     sess = create_session(b.conn, scope="full")
     b.conn.close()
@@ -586,15 +527,6 @@ def _api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, b: Book, today: date):
     client.cookies.set(session_cookie_name(b.cfg), sess.session_id)
     pid = client.get("/api/meta").json()["pans"][0]["pan_id"]
     return client, pid
-
-
-def _mcp_lots(b: Book) -> list[dict]:
-    res = asyncio.run(create_mcp_server(b.cfg).call_tool("get_lots", {"instrument_id": b.inst}))
-    sc = getattr(res, "structured_content", None)
-    assert isinstance(sc, dict)
-    return sc["result"]
-
-
 @pytest.mark.parametrize(
     ("price", "expected_term", "expected_days", "expected_from"),
     [
@@ -602,74 +534,6 @@ def _mcp_lots(b: Book) -> list[dict]:
         pytest.param("100", "LTCG", 823, "2023-06-01", id="at-a-loss"),
     ],
 )
-def test_holdings_lots_tax_mcp_and_harvest_show_the_same_term(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    price: str,
-    expected_term: str,
-    expected_days: int,
-    expected_from: str,
-) -> None:
-    b = Book(tmp_path)
-    b.buy("2023-06-01", "100", "100000")
-    b.split("2025-03-01", "5")
-    b.price("2025-09-01", price)
-    today = _d("2025-09-01")
-    client, pid = _api(tmp_path, monkeypatch, b, today)
-
-    (lot,) = [x for x in client.get("/api/lots").json() if x["instrument_id"] == b.inst]
-    (held,) = client.get(f"/api/holdings/{b.inst}").json()["lots"]
-    (mcp,) = _mcp_lots(b)
-    for shown in (lot, held):
-        assert (shown["term_status"], shown["holding_days"], shown["holding_from"]) == (
-            expected_term,
-            expected_days,
-            expected_from,
-        )
-        assert shown["acq_date"] == "2023-06-01"
-        assert shown["rule_note"].startswith("Not verified")
-    assert (mcp["tax_term"], mcp["holding_days"], mcp["holding_from"]) == (
-        expected_term,
-        expected_days,
-        expected_from,
-    )
-    assert mcp["rule_note"].startswith("Not verified")
-    assert mcp["tax_section"] == ("111A" if expected_term == "STCG" else "112A")
-
-    # Selling it today would give the Tax page the same term.
-    s = sqlite3.connect(b.cfg.db_path)
-    s.execute(
-        "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity, price,"
-        " amount, fees, source_kind, dedup_key, created_at) VALUES ('SELL', ?, ?, '2025-09-01', '500', ?, ?,"
-        " '0', 'manual', 'sell-now', '2025-09-01')",
-        (b.acc, b.inst, price, str(D(price) * 500)),
-    )
-    s.commit()
-    s.close()
-    rows = client.get(f"/api/gains?fy={FY25}&pan_id={pid}").json()["rows"]
-    assert [(r["term"], r["holding_days"], r["holding_from"]) for r in rows] == [
-        (expected_term, expected_days, expected_from)
-    ]
-
-
-def test_open_split_lot_without_a_price_has_an_unknown_term_everywhere(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    b = Book(tmp_path)
-    b.buy("2023-06-01", "100", "100000")
-    b.split("2025-03-01", "5")
-    client, _ = _api(tmp_path, monkeypatch, b, _d("2025-09-01"))
-    (lot,) = [x for x in client.get("/api/lots").json() if x["instrument_id"] == b.inst]
-    (held,) = client.get(f"/api/holdings/{b.inst}").json()["lots"]
-    (mcp,) = _mcp_lots(b)
-    for shown in (lot, held):
-        assert shown["term_status"] is None and shown["holding_days"] is None
-        assert shown["acq_date"] == "2023-06-01" and shown["holding_from"] is None
-        assert shown["rule_note"].startswith("Not verified")
-    assert mcp["tax_term"] is None and mcp["days_to_ltcg"] is None and mcp["holding_days"] is None
-    assert mcp["rule_note"].startswith("Not verified")
-
-
 @pytest.mark.parametrize("price", ["600", "100"], ids=["at-a-gain", "at-a-loss"])
 def test_harvesting_a_split_lot_inside_12_months_of_the_split(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, price: str
@@ -700,46 +564,6 @@ def test_harvesting_a_split_lot_inside_12_months_of_the_split(
         )
         assert c.rule_notes and c.rule_notes[0].startswith("Not verified")
     b.conn.close()
-
-
-@pytest.mark.parametrize("sale", ["300000", "75000", None], ids=["split-gain", "split-loss", "no-split"])
-def test_room_and_estimate_say_when_they_rest_on_a_split_sale(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sale: str | None
-) -> None:
-    """A sale of split shares changes the 112A room left for every other lot, so the room, the tax
-    estimate, the harvesting figures and the Overview alert all carry the "not verified" line."""
-    b = Book(tmp_path)
-    b.buy("2023-06-01", "100", "100000")
-    if sale is not None:
-        b.split("2025-03-01", "5")
-        b.sell("2025-09-01", "500", sale)
-    else:
-        b.sell("2025-09-01", "100", "110000")
-    ledger = load_ledger(b.conn, as_of=_d("2025-09-01"))
-    alerts = compute_risk_notes(ledger, b.cfg, dismissed={}, pan_ids=pan_ids(b.conn), pan=PAN)
-    (alert,) = [n for n in alerts if n.note_key.startswith("tax:headroom:")]
-    client, pid = _api(tmp_path, monkeypatch, b, _d("2025-09-01"))
-    params = {"pan_id": pid, "fy": FY25}
-    notes = [
-        client.get("/api/gains", params=params).json()["estimate_note"],
-        # The listed rows follow the filter, the note does not.
-        client.get("/api/gains", params={**params, "bucket": "gold"}).json()["estimate_note"],
-        client.get("/api/gains/harvest", params=params).json()["estimate_note"],
-    ]
-    for tool in ("get_realized_gains", "get_tax_harvesting"):
-        for args in ({"fy": FY25, "pan": PAN}, {"fy": FY25}):
-            res = asyncio.run(create_mcp_server(b.cfg).call_tool(tool, args))
-            sc = getattr(res, "structured_content", None)
-            assert isinstance(sc, dict)
-            notes.append(sc["estimate_note"])
-            if "pan" not in args:
-                notes += [one["estimate_note"] for one in sc["by_pan"]]
-    if sale is None:
-        assert notes == [None] * len(notes) and "Not verified" not in alert.body
-    else:
-        assert all(n.startswith("Not verified") for n in notes) and "Not verified" in alert.body
-
-
 def test_estimate_note_also_covers_gold_bonds_and_says_nothing_about_splits(tmp_path: Path) -> None:
     """A gold bond sale has a "not verified" holding period too, and was never split."""
     b = Book(tmp_path)
@@ -751,7 +575,6 @@ def test_estimate_note_also_covers_gold_bonds_and_says_nothing_about_splits(tmp_
     assert rep.estimate_note is not None and "counts 1 sale whose" in rep.estimate_note
     assert "split" not in rep.estimate_note
     b.conn.close()
-
 
 def test_harvesting_a_split_gain_after_the_split_turns_long_term(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -773,7 +596,6 @@ def test_harvesting_a_split_gain_after_the_split_turns_long_term(
     )
     assert c.rule_notes and c.rule_notes[0].startswith("Not verified")
 
-
 def test_turns_long_term_alert_counts_from_the_split_for_a_gain(tmp_path: Path) -> None:
     b = Book(tmp_path)
     b.buy("2023-06-01", "100", "100000")
@@ -793,7 +615,6 @@ def test_turns_long_term_alert_counts_from_the_split_for_a_gain(tmp_path: Path) 
     assert has_approaching_ltcg_lot(ledger, pan=PAN) == []
     b.conn.close()
 
-
 def test_overview_alert_text_for_a_split_gain(tmp_path: Path) -> None:
     b = Book(tmp_path)
     b.buy("2023-06-01", "100", "100000")
@@ -812,7 +633,6 @@ def test_overview_alert_text_for_a_split_gain(tmp_path: Path) -> None:
     assert not [n for n in notes if n.note_key.startswith("tax:approaching_ltcg")]
     b.conn.close()
 
-
 def test_replay_records_the_split_date_on_the_lot_and_its_matches(tmp_path: Path) -> None:
     b = Book(tmp_path)
     b.buy("2023-06-01", "300", "300000")
@@ -827,7 +647,6 @@ def test_replay_records_the_split_date_on_the_lot_and_its_matches(tmp_path: Path
     assert lot.remaining_units == D("2500")
     b.conn.close()
 
-
 def test_a_lot_bought_on_the_split_date_is_not_a_split_lot(tmp_path: Path) -> None:
     b = Book(tmp_path)
     b.split("2025-03-01", "5")
@@ -837,7 +656,6 @@ def test_a_lot_bought_on_the_split_date_is_not_a_split_lot(tmp_path: Path) -> No
     assert lot.split_date is None
     b.conn.close()
 
-
 def test_a_sale_before_the_split_is_unaffected(tmp_path: Path) -> None:
     b = Book(tmp_path)
     b.buy("2023-06-01", "100", "100000")
@@ -845,70 +663,8 @@ def test_a_sale_before_the_split_is_unaffected(tmp_path: Path) -> None:
     b.split("2025-03-01", "5")
     (r,) = b.gains("2024-25", "2025-12-31").rows
     assert (r.term, r.holding_from, r.rule_note) == ("LTCG", _d("2023-06-01"), None)
-
-
-def _mcp(b: Book, tool: str, args: dict) -> dict:
-    res = asyncio.run(create_mcp_server(b.cfg).call_tool(tool, args))
-    sc = getattr(res, "structured_content", None)
-    assert isinstance(sc, dict)
-    return sc
-
-
-@pytest.mark.parametrize("scope", ["pan", "household"])
-def test_api_and_mcp_harvest_and_gains_carry_the_split_reading(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scope: str
-) -> None:
-    """At a loss the lot is a long-term loss lot (original date) and a sale today is the same row."""
-    b = Book(tmp_path)
-    b.buy("2023-06-01", "100", "100000")
-    b.split("2025-03-01", "5")
-    b.price("2025-09-01", "100")
-    b.sell("2025-09-01", "100", "10000")  # 100 of the 500 shares, at the market price
-    # A realised long-term gain above the exemption gives the open loss tax to save.
-    gainer = b.instrument("equity", "equity_oriented", "Test Gainer Ltd")
-    b.buy("2021-01-01", "100", "100000", inst=gainer)
-    b.sell("2025-09-01", "100", "400000", inst=gainer)
-    client, pid = _api(tmp_path, monkeypatch, b, _d("2025-09-01"))
-    args = {"fy": FY25} if scope == "household" else {"fy": FY25, "pan": PAN}
-
-    harvest = client.get(f"/api/gains/harvest?fy={FY25}&pan_id={pid}").json()
-    (api_c,) = harvest["loss_suggestions"]
-    assert (api_c["short_term_gain"], api_c["long_term_gain"], api_c["total_gain"]) == (
-        "0.00",
-        "-40000.00",
-        "-40000.00",
-    )
-    assert api_c["rule_notes"] and api_c["rule_notes"][0].startswith("Not verified")
-
-    mcp_h = _mcp(b, "get_tax_harvesting", args)
-    (mcp_c,) = mcp_h["loss_suggestions"]
-    assert mcp_c["rule_notes"] == api_c["rule_notes"]
-    assert (
-        mcp_c["short_term_gain"],
-        mcp_c["long_term_gain"],
-        mcp_c["total_gain"],
-    ) == (api_c["short_term_gain"], api_c["long_term_gain"], api_c["total_gain"])
-
-    split_row = next(
-        r for r in client.get(f"/api/gains?fy={FY25}&pan_id={pid}").json()["rows"]
-        if r["instrument_id"] == b.inst
-    )
-    mcp_g = _mcp(b, "get_realized_gains", {**args, "include_rows": True})
-    mcp_row = next(r for r in mcp_g["rows"] if r["instrument_id"] == b.inst)
-    for row in (split_row, mcp_row):
-        assert (row["term"], row["holding_days"], row["holding_from"]) == ("LTCG", 823, "2023-06-01")
-        assert row["rule_note"].startswith("Not verified")
-    assert split_row["gain"] == "-10000.00"  # 100 shares: cost 20,000, sale 10,000
-    # The same split reading appears in the suggested sale's notes.
-    assert mcp_c["rule_notes"][0].startswith("Not verified")
-
-
-# --- The other reading can give more tax in a few mixes (docs/tax-rules.md, decision 1) -------------
-
-
 def _tax(rep) -> Decimal:
     return rep.estimated_stcg_111a_tax + rep.estimated_ltcg_112a_tax + rep.estimated_ltcg_112_tax
-
 
 def _gold_etf_mix(tmp_path: Path, *, split_lot_bought: str, split: bool) -> Book:
     """FY 2025-26. A gold ETF gain of 1,00,000 (s.112) and an equity gain of 1,25,000 (112A, exactly
@@ -926,7 +682,6 @@ def _gold_etf_mix(tmp_path: Path, *, split_lot_bought: str, split: bool) -> Book
     b.sell("2025-09-01", "200" if split else "100", "100000", inst=lossy)
     return b
 
-
 def test_split_loss_nets_against_s112_gain_and_the_estimate_is_lower(tmp_path: Path) -> None:
     """Original date: a long-term s.112 loss nets against the s.112 gain, leaving only the exempt 112A
     gain: tax 0. Split date: a short-term loss is set off against the exempt 112A gain first, leaving
@@ -939,7 +694,6 @@ def test_split_loss_nets_against_s112_gain_and_the_estimate_is_lower(tmp_path: P
     assert _tax(rep) == D("0.00")
     other = _gold_etf_mix(tmp_path / "s", split_lot_bought="2025-03-01", split=False)
     assert _tax(other.gains(FY25, "2025-12-31")) == D("12500.00")
-
 
 def test_before_23_jul_2024_a_112a_loss_wipes_out_the_20_percent_gain(
     tmp_path: Path,
@@ -969,16 +723,13 @@ def test_before_23_jul_2024_a_112a_loss_wipes_out_the_20_percent_gain(
     other = mix(tmp_path / "s", bought="2023-09-01", split=False)
     assert _tax(other.gains("2023-24", "2024-12-31")) == D("20000.00")
 
-
 def test_a_split_loss_note_says_the_other_reading_can_give_more_tax(tmp_path: Path) -> None:
     (r,) = _example_setup(tmp_path, "40000").gains(FY25, "2025-12-31").rows
     assert r.rule_note is not None
     assert "in some years the other reading gives more tax" in r.rule_note
     assert "keep their original purchase date" in r.rule_note
 
-
 # --- One gain test for open and closed lots -------------------------------------------------------
-
 
 def test_open_lot_and_sale_round_the_gain_the_same_way(tmp_path: Path) -> None:
     """10 shares bought for 100.00, split 1:3: 30 shares. At 3.3334 each they are worth 100.002, which

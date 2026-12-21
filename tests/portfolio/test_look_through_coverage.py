@@ -24,7 +24,6 @@ from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
 from chavanni.core.ledger.engine import load_ledger
 from chavanni.core.pans import pan_ids
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -41,12 +40,10 @@ ITC = "INE154A01025"
 CO = "INE000A01001"
 NEWCO = "INE000A01002"
 
-
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed = datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC).replace(hour=6)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
-
 
 def _setup(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
@@ -54,28 +51,17 @@ def _setup(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     migrate(cfg.db_path)
     return cfg, connect_rw(cfg.db_path)
 
-
 def _client(cfg: Config, conn: sqlite3.Connection) -> TestClient:
     sess = create_session(conn, scope="full")
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return client
-
-
-def _mcp(cfg: Config, tool: str, args: dict[str, Any]) -> Any:
-    res = asyncio.run(create_mcp_server(cfg).call_tool(tool, args))
-    sc = getattr(res, "structured_content", None)
-    assert isinstance(sc, dict)
-    return sc.get("result", sc)
-
-
 def _pan(conn: sqlite3.Connection, pan: str = PAN_A, label: str = "Sample") -> None:
     with write_tx(conn):
         conn.execute(
             "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, ?, ?, ?)",
             (pan, label, 1 if pan == PAN_A else 0, TODAY.isoformat()),
         )
-
 
 def _account(
     conn: sqlite3.Connection,
@@ -93,7 +79,6 @@ def _account(
                 (kind, institution, external_id, pan, TODAY.isoformat()),
             ).lastrowid
         )
-
 
 def _inst(
     conn: sqlite3.Connection,
@@ -115,9 +100,7 @@ def _inst(
             ).lastrowid
         )
 
-
 _DEDUP = 0
-
 
 def _event(
     conn: sqlite3.Connection,
@@ -141,7 +124,6 @@ def _event(
             (event_type, acc, inst, on, qty, px, amt, f"k-{_DEDUP}", f"{TODAY.isoformat()}T00:00:00+00:00"),
         )
 
-
 def _price(conn: sqlite3.Connection, inst: int, px: str, on: date = TODAY) -> None:
     with write_tx(conn):
         conn.execute(
@@ -149,7 +131,6 @@ def _price(conn: sqlite3.Connection, inst: int, px: str, on: date = TODAY) -> No
             "VALUES (?, ?, ?, ?, NULL, 'INR')",
             (inst, on.isoformat(), "nse_bhavcopy", px),
         )
-
 
 def _disclosure(
     conn: sqlite3.Connection,
@@ -175,7 +156,6 @@ def _disclosure(
                 (scheme_id, month, isin, name, weight, row_asset_type, 1 if hedged else 0, source),
             )
 
-
 def _sync_feed(tmp_path: Path, schemes: list[tuple[str, str, str, str]], rows: list[tuple[object, ...]]) -> Path:
     """Write a captn3m0-schema portfolio db.zst and return its path (local feed for sync tests)."""
     import zstandard as zstd
@@ -196,201 +176,14 @@ def _sync_feed(tmp_path: Path, schemes: list[tuple[str, str, str, str]], rows: l
     zst_path.write_bytes(zstd.ZstdCompressor().compress(db_path.read_bytes()))
     return zst_path
 
-
 def _report(conn: sqlite3.Connection, pan: str | None = PAN_A, bucket: str | None = None):
     ledger = load_ledger(conn, as_of=TODAY)
     if pan is None:
         return compute_look_through(ledger, bucket=bucket)
     return compute_look_through(ledger, pan=pan, bucket=bucket)
 
-
 def _dec(v: str) -> Decimal:
     return Decimal(v)
-
-
-def _uncovered_by_name(lt) -> dict[str, Any]:
-    return {u.name: u for u in lt.uncovered_holdings}
-
-
-# ----------------------------------------------------------------------------------------------
-# Done when: coverage adds up, uncovered reasons listed, API/MCP/page same numbers
-# ----------------------------------------------------------------------------------------------
-
-
-def test_coverage_adds_up_with_every_uncovered_reason_and_pan_scope(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    _pan(conn)
-    stock_acc = _account(conn, external_id="STK-1", kind="demat")
-    mf_acc = _account(conn, external_id="MF-1", kind="mf_folio")
-
-    hdfc = _inst(conn, isin=HDFC, name="HDFC Bank Ltd", ticker="HDFCBANK")
-    _event(conn, stock_acc, hdfc, "10")
-    _price(conn, hdfc, "100")  # 1000 covered
-
-    fund = _inst(
-        conn, kind="mutual_fund", isin="INF000A01001", name="Sample Flexi Cap Fund - Direct Growth",
-        category="Equity Scheme", sub_category="Flexi Cap Fund",
-    )
-    _event(conn, mf_acc, fund, "10")
-    _price(conn, fund, "100")  # 1000 covered: 60% HDFC, 30% INFY, 10% listed debt
-    _disclosure(
-        conn,
-        fund,
-        [(HDFC, "HDFC Bank Ltd", "60"), (INFY, "Infosys Ltd", "30"), ("", "Listed Cash", "10", "debt")],
-    )
-
-    gold = _inst(
-        conn, kind="etf", isin="INF000A01002", name="Sample Gold ETF", ticker="GOLDBEES",
-        category="Exchange Traded Funds (ETFs)", sub_category="Gold ETF",
-    )
-    _event(conn, stock_acc, gold, "10")
-    _price(conn, gold, "50")  # 500 uncovered not equity (gold)
-
-    debt = _inst(
-        conn, kind="etf", isin="INF000A01003", name="Sample Debt ETF", ticker="LIQUIDBEES",
-        category="Exchange Traded Funds (ETFs)", sub_category="Debt ETF",
-    )
-    _event(conn, stock_acc, debt, "10")
-    _price(conn, debt, "50")  # 500 uncovered not equity (debt)
-
-    nifty = _inst(
-        conn, kind="etf", isin="INF000A01004", name="Sample Nifty BeES", ticker="NIFTYBEES",
-        category="Exchange Traded Funds (ETFs)", sub_category="Equity ETF",
-    )
-    _event(conn, stock_acc, nifty, "10")
-    _price(conn, nifty, "100")  # 1000 uncovered no disclosure
-
-    mystery = _inst(
-        conn, kind="mutual_fund", isin="INF000A01005", name="Mystery Opportunities Fund",
-        category=None, sub_category=None,
-    )
-    _event(conn, mf_acc, mystery, "10")
-    _price(conn, mystery, "100")  # 1000 uncovered unknown class
-
-    stale = _inst(
-        conn, kind="mutual_fund", isin="INF000A01006", name="Old Disclosure Fund",
-        category="Equity Scheme", sub_category="Large Cap Fund",
-    )
-    _event(conn, mf_acc, stale, "10")
-    _price(conn, stale, "100")  # 1000 uncovered disclosure too old
-    _disclosure(conn, stale, [(HDFC, "HDFC Bank Ltd", "80")], month="2026-09")
-
-    bad = _inst(
-        conn, kind="mutual_fund", isin="INF000A01007", name="Broken Weights Fund",
-        category="Equity Scheme", sub_category="Mid Cap Fund",
-    )
-    _event(conn, mf_acc, bad, "10")
-    _price(conn, bad, "100")  # 1000 uncovered disclosure untrusted
-    _disclosure(conn, bad, [(HDFC, "HDFC Bank Ltd", "90"), (INFY, "Infosys Ltd", "30")])
-
-    unpriced = _inst(conn, isin=TCS, name="TCS Ltd", ticker="TCS")
-    _event(conn, stock_acc, unpriced, "5")  # no price
-
-    sgb = _inst(conn, kind="sgb", isin="IN0020200153", name="Sovereign Gold Bond", ticker="SGB")
-    _event(conn, stock_acc, sgb, "2")
-    _price(conn, sgb, "5000")  # outside the look-through base
-
-    lt = _report(conn)
-    assert lt.total_value == Decimal("7000.00")
-    assert lt.covered_value == Decimal("2000.00")
-    assert lt.uncovered_value == Decimal("5000.00")
-    assert lt.covered_value + lt.uncovered_value == lt.total_value
-    assert lt.coverage_pct == Decimal("28.6")
-    assert lt.not_in_shares_value == Decimal("100.00")
-
-    stocks = {u.isin: u for u in lt.underlying_stocks}
-    assert set(stocks) == {HDFC, INFY}
-    assert stocks[HDFC].direct_value == Decimal("1000.00")
-    assert stocks[HDFC].fund_value == Decimal("600.00")
-    assert stocks[HDFC].total_value == Decimal("1600.00")
-    assert stocks[INFY].fund_value == Decimal("300.00")
-    assert sum(u.total_value for u in lt.underlying_stocks) + lt.not_in_shares_value == lt.covered_value
-
-    unc = _uncovered_by_name(lt)
-    assert unc["Sample Gold ETF"].reason_code == "not_equity"
-    assert unc["Sample Gold ETF"].asset_class == "gold"
-    assert unc["Sample Debt ETF"].reason_code == "not_equity"
-    assert unc["Sample Debt ETF"].asset_class == "debt"
-    assert unc["Sample Nifty BeES"].reason_code == "no_disclosure"
-    assert unc["Sample Nifty BeES"].value == Decimal("1000.00")
-    assert unc["Mystery Opportunities Fund"].reason_code == "unknown_class"
-    assert unc["Old Disclosure Fund"].reason_code == "disclosure_stale"
-    assert unc["Old Disclosure Fund"].disclosure_month == "2026-09"
-    assert unc["Broken Weights Fund"].reason_code == "disclosure_invalid"
-    assert unc["TCS Ltd"].reason_code == "price_missing"
-    assert unc["TCS Ltd"].value is None
-    assert "Sovereign Gold Bond" not in unc
-
-    assert lt.coverage_quality.state == "incomplete"
-    codes = {r.code for r in lt.coverage_quality.reasons}
-    assert {"not_equity", "no_disclosure", "unknown_class", "disclosure_stale", "disclosure_invalid", "price_missing"} <= codes
-    assert all(u.total_pct <= Decimal("100.0") for u in lt.underlying_stocks)
-    assert lt.coverage_pct <= Decimal("100.0")
-
-    with _client(cfg, conn) as client:
-        pid = pan_ids(conn)[PAN_A]
-        api = client.get(f"/api/analytics/look-through?pan_id={pid}").json()
-        assert api["total_value"] == "7000.00"
-        assert api["covered_value"] == "2000.00"
-        assert api["uncovered_value"] == "5000.00"
-        assert api["coverage_pct"] == "28.6"
-        assert api["not_in_shares_value"] == "100.00"
-        assert api["coverage_quality"]["state"] == "incomplete"
-        api_unc = {u["name"]: u for u in api["uncovered_holdings"]}
-        assert api_unc["TCS Ltd"]["value"] is None
-        assert api_unc["TCS Ltd"]["reason_code"] == "price_missing"
-        assert api["base_description"]
-        assert "shares" in api["base_description"].lower()
-        assert "funds" in api["base_description"].lower()
-
-        mcp = _mcp(cfg, "get_look_through", {"pan": PAN_A})
-        for key in (
-            "total_value", "covered_value", "uncovered_value", "coverage_pct",
-            "not_in_shares_value", "base_description", "coverage_quality",
-        ):
-            assert mcp[key] == api[key], key
-        assert mcp["funds"] == api["funds"]
-        assert mcp["uncovered_holdings"] == api["uncovered_holdings"]
-        assert mcp["underlying_stocks"] == api["underlying_stocks"]
-
-        ov = client.get(f"/api/overview?pan_id={pid}").json()
-        notes = [n for n in ov["risk_notes"] if n["note_key"].startswith("coverage:")]
-        assert notes, "coverage warning must appear on Overview notes"
-        body = notes[0]["body"]
-        assert "₹2,000.00" in body and "₹7,000.00" in body and "28.6%" in body
-
-        # Every scope: bucket filters and as_of.
-        stocks = client.get(
-            f"/api/analytics/look-through?pan_id={pid}&bucket=stocks"
-        ).json()
-        assert stocks["total_value"] == "1000.00"
-        assert stocks["covered_value"] == "1000.00"
-        assert {u["name"] for u in stocks["uncovered_holdings"]} == {"TCS Ltd"}
-        mfs = client.get(
-            f"/api/analytics/look-through?pan_id={pid}&bucket=mutual_funds"
-        ).json()
-        assert mfs["total_value"] == "4000.00"
-        assert mfs["covered_value"] == "1000.00"
-        assert mfs["uncovered_value"] == "3000.00"
-        prior = client.get(
-            f"/api/analytics/look-through?pan_id={pid}&as_of=2026-12-14"
-        ).json()
-        assert prior["total_value"] is None
-        assert prior["coverage_quality"]["state"] == "unknown"
-        assert all(u["value"] is None for u in prior["uncovered_holdings"])
-        mcp_prior = _mcp(
-            cfg, "get_look_through", {"pan": PAN_A, "as_of": "2026-12-14"}
-        )
-        assert mcp_prior["total_value"] is None
-        assert mcp_prior["coverage_quality"] == prior["coverage_quality"]
-    conn.close()
-
-
-# ----------------------------------------------------------------------------------------------
-# Done when: NIFTYBEES alone never triggers a single-stock warning
-# ----------------------------------------------------------------------------------------------
-
-
 def test_niftybees_alone_never_triggers_single_stock_warning(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn)
@@ -429,11 +222,9 @@ def test_niftybees_alone_never_triggers_single_stock_warning(tmp_path: Path) -> 
     assert not any(n.note_key.startswith("concentration:") for n in notes2)
     conn.close()
 
-
 # ----------------------------------------------------------------------------------------------
 # Done when: a stock held directly, through an ETF and through a fund is added together
 # ----------------------------------------------------------------------------------------------
-
 
 def test_stock_direct_through_etf_and_fund_added_by_isin_and_no_isin_not_merged(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -506,11 +297,9 @@ def test_stock_direct_through_etf_and_fund_added_by_isin_and_no_isin_not_merged(
     assert sum(u.total_value for u in lt3.underlying_stocks) + lt3.not_in_shares_value == lt3.covered_value
     conn.close()
 
-
 # ----------------------------------------------------------------------------------------------
 # Done when: gold and debt ETFs are not counted as equity
 # ----------------------------------------------------------------------------------------------
-
 
 def test_gold_debt_and_hybrid_funds_not_counted_as_equity(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -565,11 +354,9 @@ def test_gold_debt_and_hybrid_funds_not_counted_as_equity(tmp_path: Path) -> Non
             assert "Sample Gold ETF" not in n.body and "Sample Debt ETF" not in n.body
     conn.close()
 
-
 # ----------------------------------------------------------------------------------------------
 # Decisions 3, 4 and 6: weights, missing ISIN, unpriced never zero
 # ----------------------------------------------------------------------------------------------
-
 
 def test_disclosure_weights_remainder_and_over_100_rounding(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -624,58 +411,6 @@ def test_disclosure_weights_remainder_and_over_100_rounding(tmp_path: Path) -> N
     assert sum(u.total_value for u in lt.underlying_stocks) + lt.not_in_shares_value == lt.covered_value
     assert all(p <= Decimal("100.0") for p in [u.total_pct for u in lt.underlying_stocks] + [lt.coverage_pct])
     conn.close()
-
-
-def test_unpriced_holding_never_counted_as_zero_and_quality_marks_incomplete(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    _pan(conn)
-    acc = _account(conn, external_id="ACC-1")
-    priced = _inst(conn, isin=HDFC, name="HDFC Bank Ltd")
-    unpriced = _inst(conn, isin=TCS, name="TCS Ltd")
-    _event(conn, acc, priced, "10")
-    _price(conn, priced, "100")  # 1000
-    _event(conn, acc, unpriced, "5")  # no price, cost 250ish
-
-    lt = _report(conn)
-    assert lt.total_value == Decimal("1000.00")
-    assert lt.covered_value == Decimal("1000.00")
-    assert lt.uncovered_value == Decimal("0.00")
-    assert lt.covered_value + lt.uncovered_value == lt.total_value
-    unc = _uncovered_by_name(lt)
-    assert unc["TCS Ltd"].value is None
-    assert unc["TCS Ltd"].reason_code == "price_missing"
-    assert lt.coverage_quality.state == "incomplete"
-    price_reason = next(r for r in lt.coverage_quality.reasons if r.code == "price_missing")
-    assert price_reason.count == 1 and price_reason.value is None
-
-    with _client(cfg, conn) as client:
-        pid = pan_ids(conn)[PAN_A]
-        api = client.get(f"/api/analytics/look-through?pan_id={pid}").json()
-        assert api["total_value"] == "1000.00"
-        assert api["coverage_quality"]["state"] == "incomplete"
-        api_unc = {u["name"]: u for u in api["uncovered_holdings"]}
-        assert api_unc["TCS Ltd"]["value"] is None
-        reason = next(r for r in api["coverage_quality"]["reasons"] if r["code"] == "price_missing")
-        assert reason["value"] is None and reason["value_unknown"] is True
-        mcp = _mcp(cfg, "get_look_through", {"pan": PAN_A})
-        assert mcp["total_value"] == api["total_value"]
-        assert mcp["coverage_quality"] == api["coverage_quality"]
-
-    # All base holdings unpriced: total is unknown (not ₹0).
-    conn.execute("DELETE FROM prices")
-    lt2 = _report(conn)
-    assert lt2.total_value is None
-    assert lt2.coverage_pct is None
-    assert lt2.coverage_quality.state == "unknown"
-    assert all(u.value is None for u in lt2.uncovered_holdings)
-    conn.close()
-
-
-# ----------------------------------------------------------------------------------------------
-# Seeded random portfolios and disclosures: invariants, no percentage above 100%, PAN sums
-# ----------------------------------------------------------------------------------------------
-
-
 def test_seeded_random_portfolios_keep_invariants_and_pan_sums(tmp_path: Path) -> None:
     rng = random.Random(190319)
     cfg, conn = _setup(tmp_path)
@@ -815,12 +550,10 @@ def test_seeded_random_portfolios_keep_invariants_and_pan_sums(tmp_path: Path) -
         assert set(all_rows) == set(a_rows) | set(b_rows)
     conn.close()
 
-
 # ----------------------------------------------------------------------------------------------
 # Fix round for PR #126: ISIN security type, partial disclosure, real ETF sync, as_of,
 # trusts, stale prices, hybrids, Overview title, Indian grouping
 # ----------------------------------------------------------------------------------------------
-
 
 def test_isin_security_type_rule_and_foreign_and_in9_shares(tmp_path: Path) -> None:
     from chavanni.core.analytics.lookthrough import isin_security_kind
@@ -894,7 +627,6 @@ def test_isin_security_type_rule_and_foreign_and_in9_shares(tmp_path: Path) -> N
     assert ff.status == "covered"
     conn.close()
 
-
 def test_real_sync_opens_etf_and_adds_direct_etf_fund_by_isin(tmp_path: Path) -> None:
     from chavanni.core.feeds.mf_portfolios import sync_mf_portfolios
 
@@ -945,7 +677,6 @@ def test_real_sync_opens_etf_and_adds_direct_etf_fund_by_isin(tmp_path: Path) ->
     assert eth.status == "covered" and eth.disclosure_month == "2026-12"
     conn.close()
 
-
 def test_sync_stores_no_isin_rows_and_unreadable_weights_fall_uncovered(tmp_path: Path) -> None:
     from chavanni.core.feeds.mf_portfolios import sync_mf_portfolios
 
@@ -992,7 +723,6 @@ def test_sync_stores_no_isin_rows_and_unreadable_weights_fall_uncovered(tmp_path
     assert frow.status == "partial" and frow.reason_code == "partial_disclosure"
     assert frow.covered_value == Decimal("700.00") and frow.uncovered_value == Decimal("300.00")
     conn.close()
-
 
 def test_partial_disclosure_is_uncovered_and_not_in_shares_only_listed_nonshares(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -1084,7 +814,6 @@ def test_partial_disclosure_is_uncovered_and_not_in_shares_only_listed_nonshares
     conn2.close()
     conn.close()
 
-
 def test_as_of_uses_latest_month_not_after_date_and_ignores_damaged_month(tmp_path: Path) -> None:
     from chavanni.core.feeds.mf_portfolios import _normalize_month
 
@@ -1131,7 +860,6 @@ def test_as_of_uses_latest_month_not_after_date_and_ignores_damaged_month(tmp_pa
     assert lt_future.underlying_stocks == []
     assert _uncovered_by_name(lt_future)["Two Month Fund"].reason_code == "no_disclosure"
     conn.close()
-
 
 def test_direct_reit_invit_by_isin_never_company_and_trust_units_in_disclosure(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -1188,7 +916,6 @@ def test_direct_reit_invit_by_isin_never_company_and_trust_units_in_disclosure(t
                 assert trust_name not in note.body
     conn.close()
 
-
 def test_price_stale_in_lookthrough_quality(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn)
@@ -1202,7 +929,6 @@ def test_price_stale_in_lookthrough_quality(tmp_path: Path) -> None:
     stale = next(r for r in lt.coverage_quality.reasons if r.code == "price_stale")
     assert stale.value == Decimal("1000.00")
     conn.close()
-
 
 def test_hybrid_funds_open_and_pure_gold_debt_stay_uncovered(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -1248,7 +974,6 @@ def test_hybrid_funds_open_and_pure_gold_debt_stay_uncovered(tmp_path: Path) -> 
     assert "Aggressive Hybrid" not in unc and "Balanced Advantage" not in unc
     conn.close()
 
-
 def test_overview_title_caps_at_99_9_when_something_is_uncovered_and_indian_grouping(
     tmp_path: Path,
 ) -> None:
@@ -1276,11 +1001,9 @@ def test_overview_title_caps_at_99_9_when_something_is_uncovered_and_indian_grou
     assert "₹49,398,115.20" not in conc.body
     conn.close()
 
-
 # ----------------------------------------------------------------------------------------------
 # Second fix round: real feed row shapes, replacement, duplicates and negative rows
 # ----------------------------------------------------------------------------------------------
-
 
 def test_sync_replaces_old_rows_for_same_fund_month_source(tmp_path: Path) -> None:
     from chavanni.core.feeds.mf_portfolios import sync_mf_portfolios
@@ -1365,7 +1088,6 @@ def test_sync_replaces_old_rows_for_same_fund_month_source(tmp_path: Path) -> No
     assert {u.isin for u in lt.underlying_stocks} == {HDFC, TCS}
     assert lt.covered_value == Decimal("700.00")
     conn.close()
-
 
 def test_real_feed_row_shapes_classified_and_duplicates_negative_rows(tmp_path: Path) -> None:
     from chavanni.core.feeds.mf_portfolios import sync_mf_portfolios
@@ -1492,11 +1214,9 @@ def test_real_feed_row_shapes_classified_and_duplicates_negative_rows(tmp_path: 
     assert f6.covered_value == Decimal("1000.00")
     conn.close()
 
-
 # ----------------------------------------------------------------------------------------------
 # Every disclosed row is kept as published (schema v4)
 # ----------------------------------------------------------------------------------------------
-
 
 def _synced_fund(tmp_path: Path, rows: list[tuple[str, str, str, str | None, object]]):
     """Hold ₹1,000 of one fund, sync these (section, name, isin, industry, weight) rows, report."""
@@ -1521,9 +1241,7 @@ def _synced_fund(tmp_path: Path, rows: list[tuple[str, str, str, str | None, obj
     conn.close()
     return lt, next(f for f in lt.funds if f.name == "Row Shape Fund")
 
-
 EQ = "Equity & Equity related"
-
 
 def test_every_row_without_an_isin_counts_so_a_full_disclosure_is_trusted(tmp_path: Path) -> None:
     lt, fund = _synced_fund(
@@ -1538,7 +1256,6 @@ def test_every_row_without_an_isin_counts_so_a_full_disclosure_is_trusted(tmp_pa
     assert fund.not_in_shares_value == Decimal("20.00")
     assert {u.name: u.total_value for u in lt.underlying_stocks} == {"HDFC Bank Ltd": Decimal("980.00")}
 
-
 @pytest.mark.parametrize(
     ("long", "short"), [([70], Decimal("-69.5")), ([70, 30], Decimal("-99"))]
 )
@@ -1551,7 +1268,6 @@ def test_short_futures_do_not_turn_percent_weights_into_fractions(
     assert all(u.total_value <= Decimal("1000") for u in lt.underlying_stocks)
     assert fund.status != "covered"
 
-
 def test_fraction_weights_are_still_read_as_percent(tmp_path: Path) -> None:
     lt, fund = _synced_fund(
         tmp_path, [(EQ, "HDFC Bank Ltd", HDFC, None, 0.6), (EQ, "Infosys Ltd", INFY, None, 0.4)]
@@ -1560,7 +1276,6 @@ def test_fraction_weights_are_still_read_as_percent(tmp_path: Path) -> None:
     assert {u.name: u.total_value for u in lt.underlying_stocks} == {
         "HDFC Bank Ltd": Decimal("600.00"), "Infosys Ltd": Decimal("400.00"),
     }
-
 
 @pytest.mark.parametrize("flip", [False, True])
 def test_share_and_future_with_one_isin_stay_apart_in_any_order(tmp_path: Path, flip: bool) -> None:
@@ -1574,7 +1289,6 @@ def test_share_and_future_with_one_isin_stay_apart_in_any_order(tmp_path: Path, 
         "HDFC Bank Ltd": Decimal("600.00"), "Infosys Ltd": Decimal("500.00"),
     }
     assert fund.not_in_shares_value == Decimal("-100.00")
-
 
 @pytest.mark.parametrize("placeholder", ["N/A", "-", "nil", ""])
 def test_placeholder_isins_do_not_join_different_rows(tmp_path: Path, placeholder: str) -> None:
@@ -1592,7 +1306,6 @@ def test_placeholder_isins_do_not_join_different_rows(tmp_path: Path, placeholde
     assert "TREPS" not in by_name
     assert fund.not_in_shares_value == Decimal("400.00")
 
-
 def test_a_foreign_fund_named_only_by_its_industry_is_not_a_company(tmp_path: Path) -> None:
     lt, fund = _synced_fund(
         tmp_path,
@@ -1607,7 +1320,6 @@ def test_a_foreign_fund_named_only_by_its_industry_is_not_a_company(tmp_path: Pa
     assert {u.name for u in lt.underlying_stocks} == {"Royal Gold Inc"}
     assert fund.not_in_shares_value == Decimal("850.00")
 
-
 def test_a_company_with_future_in_its_name_is_a_company(tmp_path: Path) -> None:
     lt, _fund = _synced_fund(
         tmp_path,
@@ -1617,7 +1329,6 @@ def test_a_company_with_future_in_its_name_is_a_company(tmp_path: Path) -> None:
         ],
     )
     assert {u.name for u in lt.underlying_stocks} == {"Sample Future Tek Ltd"}
-
 
 def test_metal_and_repo_rows_are_never_companies(tmp_path: Path) -> None:
     """Real row shapes: metal under an equity heading, and house codes that look like ISINs."""

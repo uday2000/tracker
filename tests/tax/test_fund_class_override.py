@@ -23,7 +23,6 @@ from chavanni.core.ledger.engine import automatic_fund_class, load_ledger
 from chavanni.core.ledger.isin_history import valid_isin_check_digit
 from chavanni.core.tax.fund_class import SOURCE_GUESS
 from chavanni.core.tax.gains import export_schedule_112a_csv, realized_gains
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -31,7 +30,6 @@ PAN = "AAAPZ9999Q"
 PAN_2 = "BBBBB2222B"
 ORIGIN = {"Origin": "https://localhost"}
 _n = count(1)
-
 
 def _nav(heading: str, code: str, isin: str, name: str) -> str:
     return (
@@ -41,12 +39,10 @@ def _nav(heading: str, code: str, isin: str, name: str) -> str:
         f"{code};{isin};-;{name};Direct;Growth;10.0000;17-Dec-2026\n"
     )
 
-
 BOND_NAME = "Test Corporate Bond Fund - Direct Growth"
 BOND_ISIN = "INF000A00001"
 BOND_DEBT_HEADING = "Open Ended Schemes(Debt Scheme - Corporate Bond Fund)"
 BOND_EQUITY_HEADING = "Open Ended Schemes(Equity Scheme - Large Cap Fund)"
-
 
 class Env:
     def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -123,11 +119,9 @@ class Env:
     def classification_rows(self) -> list[tuple]:
         return [tuple(r) for r in self.conn.execute("SELECT * FROM scheme_classification ORDER BY 1, 2, 3")]
 
-
 @pytest.fixture
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
     return Env(tmp_path, monkeypatch)
-
 
 def _bond(env: Env) -> int:
     """A corporate bond fund as a CAS import leaves it: only a coarse type, no AMFI category yet."""
@@ -135,9 +129,7 @@ def _bond(env: Env) -> int:
         kind="mutual_fund", isin=BOND_ISIN, amfi_code="900001", name=BOND_NAME, category="DEBT"
     )
 
-
 # --- The override: preview, save, survive a sync, go back ----------------------------------------
-
 
 def test_override_preview_save_and_back_to_automatic(env: Env) -> None:
     inst = _bond(env)
@@ -189,7 +181,6 @@ def test_override_preview_save_and_back_to_automatic(env: Env) -> None:
     assert env.gains()["rows"][0]["section"] == "50AA"
     assert env.classification_rows() == []
 
-
 def test_override_is_per_period_and_sale_date_picks_the_period(env: Env) -> None:
     inst = _bond(env)
     sync_amfi_nav(env.conn, raw_text=_nav(BOND_DEBT_HEADING, "900001", BOND_ISIN, BOND_NAME))
@@ -205,7 +196,6 @@ def test_override_is_per_period_and_sale_date_picks_the_period(env: Env) -> None
     new = env.gains("2025-26")["rows"][0]
     assert (old["scheme_basis"], old["section"]) == ("equity_oriented", "112A")
     assert (new["scheme_basis"], new["section"]) == ("other", "112")
-
 
 def test_override_survives_an_amfi_sync_and_automatic_class_does_not(env: Env) -> None:
     inst = _bond(env)
@@ -234,7 +224,6 @@ def test_override_survives_an_amfi_sync_and_automatic_class_does_not(env: Env) -
     env.client.delete(url)
     assert env.gains()["rows"][0]["scheme_basis"] == "equity_oriented"
 
-
 def test_refused_requests_leave_the_database_unchanged(env: Env) -> None:
     inst = _bond(env)
     share = env.instrument(kind="equity", isin="INE000A01011", ticker="TESTCO", name="Test Company Ltd")
@@ -259,7 +248,6 @@ def test_refused_requests_leave_the_database_unchanged(env: Env) -> None:
     assert env.client.put(f"/api/instruments/{inst}/classification", json={"before_fy2025_26": "other"}).status_code == 422
     assert env.classification_rows() == rows
 
-
 def test_override_needs_a_full_session(env: Env) -> None:
     inst = _bond(env)
     anon = TestClient(env.client.app, base_url="https://localhost", headers=ORIGIN)
@@ -272,7 +260,6 @@ def test_override_needs_a_full_session(env: Env) -> None:
     ):
         assert res.status_code in (401, 403)
     assert env.classification_rows() == []
-
 
 def test_preview_covers_every_pan_and_year_of_the_fund(env: Env) -> None:
     inst = _bond(env)
@@ -293,9 +280,7 @@ def test_preview_covers_every_pan_and_year_of_the_fund(env: Env) -> None:
     for s in pv["sales"]:
         assert (s["before_section"], s["after_section"]) == ("50AA", "112")
 
-
 # --- One classifier whatever route a fund came in by ---------------------------------------------
-
 
 FUNDS = [
     # (name, AMFI heading, isin, expected before, expected from)
@@ -304,13 +289,11 @@ FUNDS = [
     ("Test Gold Fund of Fund - Direct Growth", "Open Ended Schemes(Other Scheme - FoF Domestic)", "INF000B00003", "specified_mf", "other"),
 ]
 
-
 def _nav_many(heading: str, rows: list[tuple[str, str, str]]) -> str:
     head = _nav(heading, *rows[0])
     return head + "".join(
         f"{code};{isin};-;{name};Direct;Growth;10.0000;17-Dec-2026\n" for code, isin, name in rows[1:]
     )
-
 
 def _manual_buy(env: Env, name: str, isin: str | None) -> None:
     body = {
@@ -322,14 +305,12 @@ def _manual_buy(env: Env, name: str, isin: str | None) -> None:
     res = env.client.post("/api/manual-events", json=body)
     assert res.status_code == 200, res.text
 
-
 def _class_of_isin(env: Env, isin: str) -> tuple[str, str, str, str]:
     ids = [int(r[0]) for r in env.conn.execute("SELECT id FROM instruments")]
     ledger = load_ledger(env.conn, as_of=date(2026, 12, 18), instrument_ids=ids)
     inst = next(i for i in ledger.instruments.values() if i.isin == isin)
     found = automatic_fund_class(ledger, inst.id)
     return found.before, found.from_fy2025, found.before_source, found.from_fy2025_source
-
 
 @pytest.mark.parametrize("amfi_first", [True, False])
 def test_same_fund_same_class_from_cas_amfi_feed_and_manual_entry(env: Env, amfi_first: bool) -> None:
@@ -367,7 +348,6 @@ def test_same_fund_same_class_from_cas_amfi_feed_and_manual_entry(env: Env, amfi
     found = automatic_fund_class(ledger, inst.id)
     assert (found.before_source, found.from_fy2025_source) == (SOURCE_GUESS, SOURCE_GUESS)
 
-
 def test_sync_corrects_the_automatic_category_of_a_cas_fund(env: Env) -> None:
     inst = _bond(env)
     assert env.conn.execute("SELECT category FROM instruments WHERE id = ?", (inst,)).fetchone()[0] == "DEBT"
@@ -376,9 +356,7 @@ def test_sync_corrects_the_automatic_category_of_a_cas_fund(env: Env) -> None:
     assert tuple(row) == ("Equity Scheme", "Large Cap Fund")
     assert env.conn.execute("SELECT count(*) FROM scheme_classification").fetchone()[0] == 0
 
-
 # --- Debt ETFs from 1 Apr 2023 --------------------------------------------------------------------
-
 
 @pytest.mark.parametrize(
     ("name", "ticker"),
@@ -407,9 +385,7 @@ def test_debt_etf_bought_after_april_2023_is_specified_and_slab_rate_in_every_ye
         assert r.scheme_basis == "specified_mf", r.sell_date
         assert (r.term, r.section, r.tax_rate_pct) == ("STCG", "50AA", None), r.sell_date
 
-
 # --- A guess is shown as not verified, everywhere its tax is shown --------------------------------
-
 
 def _guessed_setup(env: Env) -> tuple[int, int]:
     """One fund the name settles only as a guess, one a verified equity fund."""
@@ -423,77 +399,6 @@ def _guessed_setup(env: Env) -> tuple[int, int]:
     env.round_trip(PAN_2, guess, "2023-06-01", "2025-09-01")
     env.trade(PAN, guess, "BUY", "2025-10-01", "50000", "50")  # still held
     return guess, verified
-
-
-def test_a_guess_is_labelled_in_api_holdings_csv_and_mcp(env: Env) -> None:
-    guess, verified = _guessed_setup(env)
-    g = env.gains()
-    by_inst = {r["instrument_id"]: r for r in g["rows"]}
-    assert by_inst[guess]["scheme_basis_source"] == "guess"
-    assert "not verified" in (by_inst[guess]["rule_note"] or "").lower()
-    assert by_inst[verified]["scheme_basis_source"] == "amfi" and by_inst[verified]["rule_note"] is None
-    assert g["guessed_class_count"] == 1
-    # A guess never understates tax: the balanced-advantage guess is the specified class.
-    assert by_inst[guess]["scheme_basis"] == "specified_mf" and by_inst[guess]["section"] == "50AA"
-
-    holdings = {h["instrument_id"]: h for h in env.client.get("/api/holdings").json()}
-    detail = env.client.get(f"/api/holdings/{guess}").json()["holding"]
-    assert detail["scheme_basis_source"] == "guess"
-    assert holdings[guess]["scheme_basis_source"] == "guess"
-
-    # Schedule 112A CSV: the verified equity row is listed as such.
-    csv_text = export_schedule_112a_csv(realized_gains(env.ledger(), "2025-26", PAN))
-    header = csv_text.splitlines()[0]
-    assert header.endswith(",Status")
-    assert csv_text.splitlines()[1].endswith(",Complete")
-    # A domestic fund of funds holding one equity ETF is settled from 1 Apr 2025, so a sale after
-    # that date is an ordinary Complete 112A row, not a guessed one.
-    fof = env.instrument(
-        kind="mutual_fund", isin="INF000C00003", name="Test Nifty 50 ETF Fund of Fund - Direct Growth",
-        category="Other Scheme", sub_category="FoF Domestic",
-    )
-    env.round_trip(PAN, fof, "2023-06-01", "2025-08-01")
-    rep = realized_gains(env.ledger(), "2025-26", PAN)
-    csv_lines = export_schedule_112a_csv(rep).splitlines()
-    mine = [line for line in csv_lines if "Test Nifty 50 ETF Fund of Fund" in line][0]
-    assert mine.endswith(",Complete")
-    fof_row = next(r for r in rep.rows if r.instrument_id == fof)
-    assert (fof_row.basis_source, fof_row.rule_note) == ("amfi", None)
-
-    mcp = create_mcp_server(env.cfg)
-
-    def call(name: str, args: dict) -> dict | list:
-        res = asyncio.run(mcp.call_tool(name, args))
-        return res.structured_content if hasattr(res, "structured_content") else res
-
-    one = call("get_realized_gains", {"pan": PAN, "fy": "2025-26", "include_rows": True})
-    assert one["guessed_class_count"] >= 1 and "not verified" in one["guessed_class_note"].lower()
-    assert {r["scheme_basis_source"] for r in one["rows"]} == {"guess", "amfi"}
-    family = call("get_realized_gains", {"fy": "2025-26"})  # pan=None: the household
-    assert family["guessed_class_count"] >= 2
-
-
-def test_a_category_that_arrives_later_settles_the_guess_on_the_next_request(env: Env) -> None:
-    """A fund imported with no AMFI category is a guess; the list fetched later settles it, no restart."""
-    inst = env.instrument(kind="mutual_fund", isin=BOND_ISIN, amfi_code="900001", name=BOND_NAME, category="DEBT")
-    env.round_trip(PAN, inst, "2023-06-01", "2025-08-01")
-    first = env.gains()
-    row = first["rows"][0]
-    assert (row["scheme_basis"], row["scheme_basis_source"], row["section"]) == ("specified_mf", "guess", "50AA")
-    assert first["guessed_class_count"] == 1 and "not verified" in row["rule_note"].lower()
-    assert "next time the fund list is fetched" in env.client.get(f"/api/instruments/{inst}/classification").json()["automatic_note"]
-    # The AMFI list is read in the same running app (here a sync that puts the fund under an equity category).
-    sync_amfi_nav(env.conn, raw_text=_nav(BOND_EQUITY_HEADING, "900001", BOND_ISIN, BOND_NAME))
-    second = env.gains()
-    row = second["rows"][0]
-    assert (row["scheme_basis"], row["scheme_basis_source"], row["section"]) == ("equity_oriented", "amfi", "112A")
-    assert second["guessed_class_count"] == 0 and row["rule_note"] is None
-    assert env.client.get("/api/holdings").status_code == 200
-    mcp = create_mcp_server(env.cfg)
-    res = asyncio.run(mcp.call_tool("get_realized_gains", {"pan": PAN, "fy": "2025-26", "include_rows": True}))
-    assert res.structured_content["guessed_class_count"] == 0
-
-
 def test_user_choice_replaces_the_guess_label(env: Env) -> None:
     guess, _verified = _guessed_setup(env)
     r = env.client.put(
@@ -507,7 +412,6 @@ def test_user_choice_replaces_the_guess_label(env: Env) -> None:
     assert (row["scheme_basis_source"], row["scheme_basis"], row["section"]) == ("user", "other", "112")
     assert row["rule_note"] is None
 
-
 def test_asset_allocation_never_calls_a_guessed_fund_debt(env: Env) -> None:
     guess = env.instrument(kind="mutual_fund", isin="INF000C00001", name="Test Balanced Advantage Fund - Direct Growth")
     env.trade(PAN, guess, "BUY", "2025-01-02", "100000")
@@ -515,7 +419,6 @@ def test_asset_allocation_never_calls_a_guessed_fund_debt(env: Env) -> None:
     assert res.status_code == 200, res.text
     labels = {r["label"] for r in res.json()["allocation_rows"]}
     assert labels and "Debt & Liquid MFs" not in labels
-
 
 def test_demo_data_funds_all_have_a_real_amfi_category(env: Env, tmp_path: Path) -> None:
     from chavanni.core.seed_demo import seed_demo_data
@@ -542,9 +445,7 @@ def test_demo_data_funds_all_have_a_real_amfi_category(env: Env, tmp_path: Path)
     assert classes["HDFC Liquid Fund - Direct Growth"].before == "specified_mf"
     assert classes["UTI Nifty 50 Index Fund - Direct Growth"].from_fy2025 == "equity_oriented"
 
-
 # --- Review A fixes: guessed-class losses and per-period sources (issue #21) --------------------
-
 
 def _guessed_fund(env: Env, isin: str = "INF000C00010") -> int:
     return env.instrument(
@@ -555,14 +456,12 @@ def _guessed_fund(env: Env, isin: str = "INF000C00010") -> int:
         sub_category="Dynamic Asset Allocation or Balanced Advantage",
     )
 
-
 def _price(env: Env, inst: int, day: str, price: str) -> None:
     with write_tx(env.conn):
         env.conn.execute(
             "INSERT INTO prices (instrument_id, as_of, source, price) VALUES (?, ?, 'manual', ?)",
             (inst, day, price),
         )
-
 
 def test_guessed_loss_held_over_a_year_is_long_term_and_cannot_offset_stcg(env: Env) -> None:
     """Review A finding 2: a guessed class sold at a loss must not lower the tax because of the guess."""
@@ -591,7 +490,6 @@ def test_guessed_loss_held_over_a_year_is_long_term_and_cannot_offset_stcg(env: 
     assert g["estimate_note"] and g["estimate_note"].startswith("Not verified")
     assert "guess" in g["estimate_note"].lower()
 
-
 def test_guessed_loss_held_twelve_months_or_less_stays_short_term(env: Env) -> None:
     guess = _guessed_fund(env)
     env.trade(PAN, guess, "BUY", "2025-04-01", "100000")
@@ -602,7 +500,6 @@ def test_guessed_loss_held_twelve_months_or_less_stays_short_term(env: Env) -> N
     note = (row["rule_note"] or "").lower()
     assert "guess" in note and "12 months" in note and "short-term" in note
 
-
 def test_guessed_break_even_held_over_a_year_is_counted_long_term_and_says_so(env: Env) -> None:
     guess = _guessed_fund(env)
     env.trade(PAN, guess, "BUY", "2023-06-01", "100000")
@@ -611,7 +508,6 @@ def test_guessed_break_even_held_over_a_year_is_counted_long_term_and_says_so(en
     assert (row["gain"], row["term"], row["section"]) == ("0.00", "LTCG", "112")
     note = (row["rule_note"] or "").lower()
     assert "guess" in note and "break-even" in note and "long-term" in note
-
 
 def test_guessed_gain_keeps_the_provisional_class(env: Env) -> None:
     guess = _guessed_fund(env)
@@ -622,7 +518,6 @@ def test_guessed_gain_keeps_the_provisional_class(env: Env) -> None:
     assert row["scheme_basis_source"] == "guess"
     assert "guess" in (row["rule_note"] or "").lower()
 
-
 @pytest.mark.parametrize(
     ("price", "term", "section", "note_bits"),
     [
@@ -630,54 +525,6 @@ def test_guessed_gain_keeps_the_provisional_class(env: Env) -> None:
         pytest.param("1500", "STCG", "50AA", ("guess",), id="at-a-gain"),
     ],
 )
-def test_guessed_open_lot_shows_the_same_term_a_sale_would_get(
-    env: Env, monkeypatch: pytest.MonkeyPatch, price: str, term: str, section: str, note_bits: tuple[str, ...]
-) -> None:
-    guess = _guessed_fund(env)
-    env.trade(PAN, guess, "BUY", "2023-06-01", "100000")
-    _price(env, guess, "2026-12-01", price)
-    shown = env.client.get("/api/lots").json()
-    lot = next(x for x in shown if x["instrument_id"] == guess)
-    detail_lot = next(
-        x for x in env.client.get(f"/api/holdings/{guess}").json()["lots"] if x["instrument_id"] == guess
-    )
-    for x in (lot, detail_lot):
-        assert x["term_status"] == term
-        assert x["holding_days"] is not None
-        assert x["holding_from"] == "2023-06-01"
-        if term == "LTCG" or "guess" in note_bits:
-            assert x["rule_note"] and x["rule_note"].startswith("Not verified")
-        for bit in note_bits:
-            assert bit in x["rule_note"].lower()
-    mcp = create_mcp_server(env.cfg)
-    res = asyncio.run(mcp.call_tool("get_lots", {"instrument_id": guess}))
-    mcp_lot = res.structured_content["result"][0]
-    assert (mcp_lot["tax_term"], mcp_lot["tax_section"]) == (term, section)
-    assert mcp_lot["holding_from"] == "2023-06-01"
-    for bit in note_bits:
-        assert bit in (mcp_lot["rule_note"] or "").lower()
-    # Selling at that price gives the open lot's term.
-    env.trade(PAN, guess, "SELL", "2026-12-18", str(Decimal(price) * 100))
-    rows = [r for r in env.client.get(
-        f"/api/gains?fy=2026-27&pan_id={env.pan_id()}"
-    ).json()["rows"] if r["instrument_id"] == guess]
-    assert (rows[0]["term"], rows[0]["section"]) == (term, section)
-
-
-def test_guessed_open_lot_without_a_price_has_an_unknown_term(env: Env) -> None:
-    guess = _guessed_fund(env)
-    env.trade(PAN, guess, "BUY", "2023-06-01", "100000")
-    lot = next(x for x in env.client.get("/api/lots").json() if x["instrument_id"] == guess)
-    assert lot["term_status"] is None and lot["holding_days"] is None
-    assert lot["rule_note"] and lot["rule_note"].startswith("Not verified")
-    assert "price" in lot["rule_note"].lower()
-    mcp = create_mcp_server(env.cfg)
-    res = asyncio.run(mcp.call_tool("get_lots", {"instrument_id": guess}))
-    mcp_lot = res.structured_content["result"][0]
-    assert mcp_lot["tax_term"] is None and mcp_lot["holding_days"] is None
-    assert mcp_lot["rule_note"] and mcp_lot["rule_note"].startswith("Not verified")
-
-
 def test_single_etf_fof_sale_from_april_2025_is_settled_and_not_guessed(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -709,9 +556,7 @@ def test_single_etf_fof_sale_from_april_2025_is_settled_and_not_guessed(
     harvest = env.client.get(f"/api/gains/harvest?fy=2025-26&pan_id={env.pan_id()}").json()
     assert any(c["instrument_id"] == fof for c in harvest["gain_suggestions"])
 
-
 # --- Review B fixes -----------------------------------------------------------------------------
-
 
 def test_preview_is_scoped_to_one_pan_and_counts_other_family_sales(env: Env) -> None:
     inst = _bond(env)
@@ -732,7 +577,6 @@ def test_preview_is_scoped_to_one_pan_and_counts_other_family_sales(env: Env) ->
     # Without pan_id the family view still shows both PANs and no "other" count.
     family = env.client.post(f"/api/instruments/{inst}/classification/preview", json=choice).json()
     assert len(family["sales"]) == 2 and family["other_changed_sales"] == 0
-
 
 def test_saving_override_deletes_stale_non_user_rows(env: Env) -> None:
     inst = _bond(env)
@@ -758,7 +602,6 @@ def test_saving_override_deletes_stale_non_user_rows(env: Env) -> None:
         ("2025-04-01", "other", "user"),
     ]
 
-
 def test_preview_shows_gain_before_and_after_grandfathering(env: Env) -> None:
     inst = _bond(env)
     sync_amfi_nav(env.conn, raw_text=_nav(BOND_DEBT_HEADING, "900001", BOND_ISIN, BOND_NAME))
@@ -781,7 +624,6 @@ def test_preview_shows_gain_before_and_after_grandfathering(env: Env) -> None:
     assert row["gain"] == sale["after_gain"] == "50000.00"
     assert row["grandfathered"] is True
 
-
 def test_a_fully_sold_fund_can_be_opened_and_overridden(env: Env) -> None:
     guess = _guessed_fund(env, "INF000C00030")
     env.round_trip(PAN, guess, "2023-06-01", "2025-08-01")
@@ -799,7 +641,6 @@ def test_a_fully_sold_fund_can_be_opened_and_overridden(env: Env) -> None:
     assert res.status_code == 200
     row = env.gains()["rows"][0]
     assert (row["scheme_basis"], row["scheme_basis_source"], row["section"]) == ("other", "user", "112")
-
 
 def test_preview_does_not_report_a_class_only_change_as_a_tax_change(env: Env) -> None:
     guess = _guessed_fund(env, "INF000C00031")

@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 
 from chavanni.core.db.connect import write_tx
 from chavanni.core.feeds.lookups import PER_HOLDING_LOOKUPS_KEY
-from chavanni.core.ingest.accounts import normalize_account_name
 from chavanni.core.ledger.mutations import IGNORED_INSTRUMENTS_KEY
 from chavanni.core.scheduler import SCHEDULED_JOBS, scheduler_setting_keys, validate_cron
 

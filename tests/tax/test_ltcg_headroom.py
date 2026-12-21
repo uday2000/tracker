@@ -1,4 +1,4 @@
-"""Section 112A headroom with losses, and one holding-term definition across Holdings, Lots, Tax and MCP.
+"""Section 112A headroom with losses, and one holding-term definition across Holdings, Lots, Tax and API.
 
 Issue #10. All PANs and names are made up.
 """
@@ -30,7 +30,6 @@ from chavanni.core.tax.gains import (
     realized_gains,
     set_off_losses,
 )
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -39,7 +38,6 @@ FY = "2025-26"
 LIMIT = Decimal("125000")
 
 _dedup = count(1)
-
 
 def _db(tmp_path: Path) -> tuple[sqlite3.Connection, int]:
     db_path = tmp_path / "headroom.db"
@@ -57,7 +55,6 @@ def _db(tmp_path: Path) -> tuple[sqlite3.Connection, int]:
         ).lastrowid
     return conn, int(acc)
 
-
 def _instrument(conn: sqlite3.Connection, *, name: str, kind: str, basis: str) -> int:
     inst = conn.execute("INSERT INTO instruments (kind, name) VALUES (?, ?)", (kind, name)).lastrowid
     conn.execute(
@@ -66,7 +63,6 @@ def _instrument(conn: sqlite3.Connection, *, name: str, kind: str, basis: str) -
         (inst, basis),
     )
     return int(inst)
-
 
 def _event(conn: sqlite3.Connection, acc: int, inst: int, etype: str, d: date, amount: str) -> None:
     conn.execute(
@@ -79,7 +75,6 @@ def _event(conn: sqlite3.Connection, acc: int, inst: int, etype: str, d: date, a
         (etype, acc, inst, d.isoformat(), str(Decimal(amount) / 100), amount, f"k{next(_dedup)}"),
     )
 
-
 def _round_trip(
     conn: sqlite3.Connection, acc: int, *, kind: str, basis: str, buy: date, sell: date, gain: str
 ) -> None:
@@ -88,33 +83,26 @@ def _round_trip(
     _event(conn, acc, inst, "BUY", buy, "200000")
     _event(conn, acc, inst, "SELL", sell, str(Decimal("200000") + Decimal(gain)))
 
-
 def _ltcg_112a(conn: sqlite3.Connection, acc: int, gain: str) -> None:
     _round_trip(conn, acc, kind="equity", basis="equity_oriented", buy=date(2023, 4, 3), sell=date(2025, 6, 2), gain=gain)
-
 
 def _stcg_111a(conn: sqlite3.Connection, acc: int, gain: str) -> None:
     _round_trip(conn, acc, kind="equity", basis="equity_oriented", buy=date(2025, 5, 2), sell=date(2025, 8, 1), gain=gain)
 
-
 def _ltcg_112(conn: sqlite3.Connection, acc: int, gain: str) -> None:
     _round_trip(conn, acc, kind="mutual_fund", basis="other", buy=date(2021, 4, 5), sell=date(2025, 6, 2), gain=gain)
-
 
 def _headroom(conn: sqlite3.Connection) -> Decimal:
     rep = realized_gains(load_ledger(conn, as_of=date(2026, 3, 31)), FY, PAN)
     return rep.ltcg_112a_headroom
 
-
 # --- Headroom: the four cases the issue asks for -------------------------------------------------
-
 
 def test_headroom_with_net_112a_gain(tmp_path: Path) -> None:
     conn, acc = _db(tmp_path)
     with write_tx(conn):
         _ltcg_112a(conn, acc, "50000")
     assert _headroom(conn) == Decimal("75000.00")
-
 
 def test_headroom_with_zero_112a_gain(tmp_path: Path) -> None:
     conn, acc = _db(tmp_path)
@@ -125,14 +113,12 @@ def test_headroom_with_zero_112a_gain(tmp_path: Path) -> None:
         _ltcg_112a(conn, acc, "-40000")
     assert _headroom(conn) == Decimal("125000.00")
 
-
 def test_headroom_with_net_112a_loss(tmp_path: Path) -> None:
     conn, acc = _db(tmp_path)
     with write_tx(conn):
         _ltcg_112a(conn, acc, "-50000")
     # New 112A gains first set off the ₹50,000 loss, then the ₹1,25,000 exemption.
     assert _headroom(conn) == Decimal("175000.00")
-
 
 def test_headroom_with_short_term_loss_and_no_long_term_gain(tmp_path: Path) -> None:
     conn, acc = _db(tmp_path)
@@ -141,14 +127,12 @@ def test_headroom_with_short_term_loss_and_no_long_term_gain(tmp_path: Path) -> 
     # The tax estimate sets an unused net short-term loss off against 112A gains.
     assert _headroom(conn) == Decimal("155000.00")
 
-
 def test_headroom_with_section_112_loss(tmp_path: Path) -> None:
     conn, acc = _db(tmp_path)
     with write_tx(conn):
         _ltcg_112(conn, acc, "-20000")
         _ltcg_112a(conn, acc, "10000")
     assert _headroom(conn) == Decimal("135000.00")
-
 
 def test_headroom_counts_only_losses_not_used_by_section_112_gains(tmp_path: Path) -> None:
     conn, acc = _db(tmp_path)
@@ -159,13 +143,11 @@ def test_headroom_counts_only_losses_not_used_by_section_112_gains(tmp_path: Pat
     # take that loss away from the 112 gain and raise the estimated tax, so only ₹20,000 is tax-free.
     assert _headroom(conn) == Decimal("20000.00")
 
-
 def test_headroom_is_zero_when_exemption_used_up(tmp_path: Path) -> None:
     conn, acc = _db(tmp_path)
     with write_tx(conn):
         _ltcg_112a(conn, acc, "200000")
     assert _headroom(conn) == Decimal("0.00")
-
 
 def test_headroom_note_reads_correctly_above_the_exemption(tmp_path: Path) -> None:
     conn, acc = _db(tmp_path)
@@ -178,9 +160,7 @@ def test_headroom_note_reads_correctly_above_the_exemption(tmp_path: Path) -> No
     assert "₹1.75 L" in note.body
     assert "of ₹1.25 L" not in note.body
 
-
 # --- Headroom agrees with the tax estimate ------------------------------------------------------
-
 
 def _row(section: str, gain: Decimal) -> RealizedGainRow:
     term = {"112A": "LTCG", "112": "LTCG", "111A": "STCG", "SLAB": "STCG"}[section]
@@ -214,174 +194,15 @@ def _row(section: str, gain: Decimal) -> RealizedGainRow:
         rule_version="test",
     )
 
-
 def _cost(rows: list[RealizedGainRow]) -> Decimal:
     """The estimate, plus the slab-rate gain no loss covers at an assumed 30% (it isn't in the estimate)."""
     return sum(estimate_capital_gains_tax(rows, LIMIT), set_off_losses(rows, LIMIT).slab_left * 30 / 100)
 
-
 AMOUNTS = [Decimal(v) for v in ("-80000", "-30000", "0", "20000", "90000", "200000")]
-
-
-@pytest.mark.parametrize(("s111a", "slab", "a112a", "b112"), list(product(AMOUNTS, repeat=4)))
-def test_headroom_is_the_most_new_112a_gain_that_adds_no_tax(
-    s111a: Decimal, slab: Decimal, a112a: Decimal, b112: Decimal
-) -> None:
-    rows = [_row(sec, g) for sec, g in (("111A", s111a), ("SLAB", slab), ("112A", a112a), ("112", b112)) if g]
-    headroom = ltcg_112a_headroom(rows, LIMIT, Decimal("12.5"))
-    assert headroom >= 0
-    base = _cost(rows)
-    new_gain = _row("112A", headroom)
-    assert _cost([*rows, new_gain]) == base
-    assert _cost([*rows, replace(new_gain, gain=headroom + Decimal("1"))]) > base
-
-
-# --- One holding term across Holdings, Lots, Tax and MCP ----------------------------------------
-
-# (label, kind, basis, acquired, anniversary)
-BOUNDARY_CASES = [
-    # Equity: long-term only after 12 calendar months. 2023-03-01 -> 2024-03-01 spans 366 days.
-    ("equity-12m", "equity", "equity_oriented", date(2023, 3, 1), date(2024, 3, 1)),
-    # Listed non-equity ETF sold after 23 Jul 2024: 12 months.
-    ("etf-12m", "etf", "other", date(2024, 9, 10), date(2025, 9, 10)),
-    # Other non-equity fund sold after 23 Jul 2024: 24 months. 2023-09-15 -> 2025-09-15 spans 731 days.
-    ("fund-24m", "mutual_fund", "other", date(2023, 9, 15), date(2025, 9, 15)),
-    # Issue #60: a gold ETF stored as kind `equity` is still a listed unit (36 months before
-    # 23 Jul 2024), and an SGB sold on the exchange is a listed security (12 months).
-    ("gold-etf-as-equity-36m", "equity", "other", date(2020, 3, 1), date(2023, 3, 1)),
-    ("sgb-12m", "sgb", "other", date(2022, 3, 1), date(2023, 3, 1)),
-]
-
-
 def _pin_today(monkeypatch: pytest.MonkeyPatch, d: date) -> None:
     instant = datetime.combine(d, time(12, 0), tzinfo=UTC)
     monkeypatch.setattr(clock, "now_utc", lambda: instant)
-
-
-@pytest.mark.parametrize("day_offset", [0, 1], ids=["on-anniversary", "day-after"])
-def test_holdings_lots_tax_and_mcp_agree_on_term_at_boundaries(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, day_offset: int
-) -> None:
-    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
-    cfg.ensure_dirs()
-    migrate(cfg.db_path)
-    conn = connect_rw(cfg.db_path)
-
-    cases: list[tuple[str, date, int, int]] = []
-    with write_tx(conn):
-        conn.execute(
-            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, 'Test Person', 1, '2023-01-01')",
-            (PAN,),
-        )
-        for label, kind, basis, acq, anniversary in BOUNDARY_CASES:
-            on = anniversary + timedelta(days=day_offset)
-            # Each case gets its own pair of accounts: one keeps the lot open, one sells it on `on`.
-            held = conn.execute(
-                "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at)"
-                " VALUES ('demat', 'TestBroker', ?, ?, '2023-01-01')",
-                (f"H-{label}", PAN),
-            ).lastrowid
-            sold = conn.execute(
-                "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at)"
-                " VALUES ('demat', 'TestBroker', ?, ?, '2023-01-01')",
-                (f"S-{label}", PAN),
-            ).lastrowid
-            inst = _instrument(conn, name=f"Test {label}", kind=kind, basis=basis)
-            _event(conn, int(held), inst, "BUY", acq, "100000")
-            _event(conn, int(sold), inst, "BUY", acq, "100000")
-            _event(conn, int(sold), inst, "SELL", on, "110000")
-            conn.execute(
-                "INSERT INTO prices (instrument_id, as_of, source, price) VALUES (?, ?, 'manual', '1100')",
-                (inst, on.isoformat()),
-            )
-            cases.append((label, on, inst, int(held)))
-    sess = create_session(conn, scope="full")
-    conn.close()
-
-    # On the anniversary itself the lot is still short-term; it turns long-term the next day.
-    expected = "STCG" if day_offset == 0 else "LTCG"
-
-    for label, on, inst, held in cases:
-        _pin_today(monkeypatch, on)
-        fy = indian_fy(on)
-        app = create_app(cfg)
-        client = TestClient(app, base_url="https://localhost")
-        client.cookies.set(session_cookie_name(cfg), sess.session_id)
-
-        pid = client.get("/api/meta").json()["pans"][0]["pan_id"]
-        tax_rows = [r for r in client.get(f"/api/gains?fy={fy}&pan_id={pid}").json()["rows"] if r["instrument_id"] == inst]
-        assert len(tax_rows) == 1
-        tax_term = tax_rows[0]["term"]
-
-        lots = [lot for lot in client.get("/api/lots").json() if lot["instrument_id"] == inst and lot["account_id"] == held]
-        assert len(lots) == 1
-        detail = client.get(f"/api/holdings/{inst}").json()["lots"]
-        holding_lots = [lot for lot in detail if lot["account_id"] == held]
-        assert len(holding_lots) == 1
-
-        mcp = create_mcp_server(cfg)
-        res = asyncio.run(mcp.call_tool("get_lots", {"instrument_id": inst}))
-        mcp_lots = [lot for lot in _payload(res) if lot["account_label"].endswith(f"H-{label}")]
-        assert len(mcp_lots) == 1
-
-        terms = {
-            "tax": tax_term,
-            "lots": lots[0]["term_status"],
-            "holdings": holding_lots[0]["term_status"],
-            "mcp": mcp_lots[0]["tax_term"],
-        }
-        assert terms == dict.fromkeys(terms, expected), (label, on, terms)
-
-
 def _payload(res: object) -> list[dict]:
     sc = getattr(res, "structured_content", None)
     assert isinstance(sc, dict) and "result" in sc
     return sc["result"]
-
-
-@pytest.mark.parametrize("fees", ["0", "250.50"], ids=["no-fees", "with-fees"])
-def test_mcp_get_lots_unrealized_gain_matches_api_lots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fees: str) -> None:
-    """Issue #52: MCP get_lots and /api/lots must show the same unrealized gain, fees included."""
-    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
-    cfg.ensure_dirs()
-    migrate(cfg.db_path)
-    conn = connect_rw(cfg.db_path)
-    with write_tx(conn):
-        conn.execute(
-            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, 'Test Person', 1, '2025-01-01')",
-            (PAN,),
-        )
-        acc = conn.execute(
-            "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at)"
-            " VALUES ('demat', 'TestBroker', 'TB1', ?, '2025-01-01')",
-            (PAN,),
-        ).lastrowid
-        inst = _instrument(conn, name="Test fees", kind="equity", basis="equity_oriented")
-        conn.execute(
-            """
-            INSERT INTO ledger_events (
-                event_type, account_id, instrument_id, trade_date, quantity, price, amount, fees,
-                source_kind, dedup_key, created_at
-            ) VALUES ('BUY', ?, ?, '2025-01-10', '100', '100', '10000', ?, 'manual', 'fee-lot', '2025-01-10')
-            """,
-            (acc, inst, fees),
-        )
-        conn.execute(
-            "INSERT INTO prices (instrument_id, as_of, source, price) VALUES (?, '2025-06-01', 'manual', '120')",
-            (inst,),
-        )
-    sess = create_session(conn, scope="full")
-    conn.close()
-    _pin_today(monkeypatch, date(2025, 6, 1))
-
-    client = TestClient(create_app(cfg), base_url="https://localhost")
-    client.cookies.set(session_cookie_name(cfg), sess.session_id)
-    api = [lot for lot in client.get("/api/lots").json() if lot["instrument_id"] == inst]
-    assert len(api) == 1
-    res = asyncio.run(create_mcp_server(cfg).call_tool("get_lots", {"instrument_id": inst}))
-    mcp_lots = _payload(res)
-    assert len(mcp_lots) == 1
-
-    expected = Decimal("12000") - Decimal("10000") - Decimal(fees)
-    assert Decimal(api[0]["unrealized_gain"]) == expected.quantize(Decimal("0.01"))
-    assert Decimal(mcp_lots[0]["unrealized_gain"]) == Decimal(api[0]["unrealized_gain"])

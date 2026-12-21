@@ -45,7 +45,6 @@ from chavanni.core.tax.gains import (
     set_off_losses,
     tax_harvesting,
 )
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 from tests.support.speed import fastest
@@ -56,12 +55,10 @@ PAN2 = "BBBBB2222B"
 FY = "2026-27"
 TODAY = date(2026, 12, 18)
 
-
 @pytest.fixture(autouse=True)
 def _pin_today(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed = datetime(2026, 12, 18, 6, 0, tzinfo=UTC)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
-
 
 class Book:
     """A small direct Ledger builder for harvesting cases."""
@@ -266,7 +263,6 @@ class Book:
             settlement_remainders={},
         )
 
-
 def _metrics(ledger: Ledger, fy: str = FY, pan: str = PAN):
     rep = replay_lots(ledger, as_of=ledger.as_of)
     report = realized_gains(ledger, fy, pan, replay=rep)
@@ -277,7 +273,6 @@ def _metrics(ledger: Ledger, fy: str = FY, pan: str = PAN):
     )
     slab = set_off_losses(report.rows, report.ltcg_112a_exemption_limit).slab_left
     return tax, slab, report
-
 
 def _sale_event(suggestion, event_id: int) -> LedgerEvent:
     return LedgerEvent(
@@ -300,12 +295,10 @@ def _sale_event(suggestion, event_id: int) -> LedgerEvent:
         detail={},
     )
 
-
 def _record(ledger: Ledger, suggestion, *, event_id: int | None = None) -> tuple[Ledger, int]:
     ev_id = event_id or max((e.id for e in ledger.events), default=0) + 1
     ev = _sale_event(suggestion, ev_id)
     return replace(ledger, events=[*ledger.events, ev], memo={}), ev_id
-
 
 def _recorded_rows(ledger: Ledger, suggestion, pan: str = PAN, fy: str = FY):
     draft, ev_id = _record(ledger, suggestion)
@@ -314,7 +307,6 @@ def _recorded_rows(ledger: Ledger, suggestion, pan: str = PAN, fy: str = FY):
     rows = [r for r in report.rows if r.sell_event_id == ev_id]
     assert sum((r.units for r in rows), ZERO) == suggestion.units
     return rows
-
 
 def _assert_recorded_matches(ledger: Ledger, suggestion, pan: str = PAN, fy: str = FY) -> None:
     rows = _recorded_rows(ledger, suggestion, pan, fy)
@@ -326,7 +318,6 @@ def _assert_recorded_matches(ledger: Ledger, suggestion, pan: str = PAN, fy: str
         suggestion.total_gain,
     ), suggestion
 
-
 def _record_all(ledger: Ledger, suggestions: list, pan: str = PAN):
     events = list(ledger.events)
     next_id = max((e.id for e in events), default=0) + 1
@@ -334,7 +325,6 @@ def _record_all(ledger: Ledger, suggestions: list, pan: str = PAN):
         events.append(_sale_event(s, next_id))
         next_id += 1
     return replace(ledger, events=events, memo={})
-
 
 def _existing_gain(
     b, acc: int, amount: str, *, day: str = "2026-06-01", short_term: bool = False
@@ -346,7 +336,6 @@ def _existing_gain(
     b.sell(acc, inst, day, "100", amount)
     return inst
 
-
 def _simple_case(b: Book, lots: list[tuple[str, str, str]], price: str) -> int:
     acc = b.account()
     inst = b.instrument("Sample Ltd")
@@ -355,27 +344,21 @@ def _simple_case(b: Book, lots: list[tuple[str, str, str]], price: str) -> int:
     b.price(inst, TODAY.isoformat(), price)
     return inst
 
-
 def _result(b: Book, **kwargs):
     ledger = b.ledger()
     return ledger, tax_harvesting(ledger, FY, PAN, **kwargs)
 
-
 def _result_from_ledger(ledger: Ledger):
     return ledger, tax_harvesting(ledger, FY, PAN)
-
 
 def _only_units_gain(report):
     (s,) = report.gain_suggestions
     return s.units, s.short_term_gain, s.long_term_gain, s.total_gain
 
-
 def _left_reasons(entry) -> set[str]:
     return {r.code for r in entry.reasons}
 
-
 # --- Review A's hand table -----------------------------------------------------------------------
-
 
 def test_table_1_gain_before_newer_loss_lot():
     b = Book()
@@ -388,7 +371,6 @@ def test_table_1_gain_before_newer_loss_lot():
     assert _only_units_gain(r) == (D("100"), D("0.00"), D("10000.00"), D("10000.00"))
     assert r.loss_suggestions == []
 
-
 def test_table_1b_gain_before_newer_loss_lot_worth_more():
     b = Book()
     _simple_case(
@@ -400,7 +382,6 @@ def test_table_1b_gain_before_newer_loss_lot_worth_more():
     assert _only_units_gain(r) == (D("100"), D("0.00"), D("10000.00"), D("10000.00"))
     assert r.loss_suggestions == []
 
-
 def test_table_2_loss_before_newer_gain_nothing_realised():
     b = Book()
     _simple_case(
@@ -410,7 +391,6 @@ def test_table_2_loss_before_newer_gain_nothing_realised():
     )
     _, r = _result(b)
     assert r.gain_suggestions == [] and r.loss_suggestions == []
-
 
 def test_table_2b_loss_before_newer_gain_with_realised_gain():
     b2 = Book()
@@ -430,7 +410,6 @@ def test_table_2b_loss_before_newer_gain_with_realised_gain():
     )
     assert r2.gain_suggestions == []
 
-
 def test_table_2d_loss_saves_nothing_when_gain_already_exempt():
     b = Book()
     acc = b.account()
@@ -445,7 +424,6 @@ def test_table_2d_loss_saves_nothing_when_gain_already_exempt():
     assert "loss_saves_no_tax" in _left_reasons(entry)
     assert r.loss_offset_note is not None
 
-
 def test_table_3_sized_to_remaining_tax_free_limit():
     b = Book()
     acc = b.account()
@@ -455,7 +433,6 @@ def test_table_3_sized_to_remaining_tax_free_limit():
     b.price(inst, TODAY.isoformat(), "150")
     _, r = _result(b)
     assert _only_units_gain(r) == (D("500"), D("0.00"), D("25000.00"), D("25000.00"))
-
 
 def test_table_4_no_room_left():
     b = Book()
@@ -467,7 +444,6 @@ def test_table_4_no_room_left():
     _, r = _result(b)
     assert r.gain_suggestions == [] and r.loss_suggestions == []
     assert "tax_free_limit_used" in _left_reasons(r.left_out[0])
-
 
 def test_table_5a_realised_112a_loss_gives_room():
     b = Book()
@@ -481,7 +457,6 @@ def test_table_5a_realised_112a_loss_gives_room():
     _, r = _result(b)
     assert _only_units_gain(r) == (D("8250"), D("0.00"), D("165000.00"), D("165000.00"))
 
-
 def test_table_5b_realised_111a_loss_gives_room():
     b = Book()
     acc = b.account()
@@ -493,7 +468,6 @@ def test_table_5b_realised_111a_loss_gives_room():
     b.price(inst, TODAY.isoformat(), "120")
     _, r = _result(b)
     assert _only_units_gain(r) == (D("7750"), D("0.00"), D("155000.00"), D("155000.00"))
-
 
 def test_table_6_two_options_share_headroom():
     b = Book()
@@ -510,7 +484,6 @@ def test_table_6_two_options_share_headroom():
     assert (by[y].units, by[y].total_gain) == (D("312"), D("24960.00"))
     assert sum(s.total_gain for s in r.gain_suggestions) <= D("125000.00")
 
-
 @pytest.mark.parametrize("day", ["2024-01-10", "2026-06-01"])
 def test_table_7a_7b_loss_limited_to_taxed_part(day: str):
     b = Book()
@@ -523,7 +496,6 @@ def test_table_7a_7b_loss_limited_to_taxed_part(day: str):
     (loss,) = r.loss_suggestions
     assert loss.units == D("500") and loss.total_gain == D("-50000.00")
     assert loss.short_term_gain == (D("-50000.00") if day == "2026-06-01" else D("0.00"))
-
 
 def test_table_8a_8b_long_term_loss_only_against_long_term_gain():
     b = Book()
@@ -550,7 +522,6 @@ def test_table_8a_8b_long_term_loss_only_against_long_term_gain():
         D("-60000.00"),
     )
 
-
 def test_table_9_st_loss_nothing_or_only_exempt_gain():
     b = Book()
     acc = b.account()
@@ -570,7 +541,6 @@ def test_table_9_st_loss_nothing_or_only_exempt_gain():
     _, r2 = _result(b2)
     assert r2.loss_suggestions == []
     assert "loss_saves_no_tax" in _left_reasons(r2.left_out[0])
-
 
 def test_table_10_10b_elss_locked_lot_behind_unlocked_and_exact_anniversary():
     b = Book()
@@ -607,7 +577,6 @@ def test_table_10_10b_elss_locked_lot_behind_unlocked_and_exact_anniversary():
     (entry2,) = r2.left_out
     assert entry2.unlocks_on == date(2026, 12, 19)
 
-
 def test_table_11_elss_only_locked():
     b = Book()
     acc = b.account()
@@ -623,7 +592,6 @@ def test_table_11_elss_only_locked():
     assert r.gain_suggestions == [] and r.loss_suggestions == []
     (entry,) = r.left_out
     assert entry.unlocks_on == date(2027, 3, 1) and "elss_locked" in _left_reasons(entry)
-
 
 def test_table_11b_older_unlocked_transfer_comes_first():
     b = Book()
@@ -652,7 +620,6 @@ def test_table_11b_older_unlocked_transfer_comes_first():
     (entry,) = r.left_out
     assert entry.units == D("200") and "elss_locked" in _left_reasons(entry)
 
-
 def test_table_12_12a_12b_long_term_boundary_and_no_st_gain():
     b = Book()
     _simple_case(b, [("2025-12-18", "100", "10000")], "150")
@@ -672,7 +639,6 @@ def test_table_12_12a_12b_long_term_boundary_and_no_st_gain():
     )
     _, r3 = _result(b3)
     assert _only_units_gain(r3) == (D("100"), D("0.00"), D("5000.00"), D("5000.00"))
-
 
 def test_table_13_grandfathering_values():
     def make(price: str, *, realised: bool) -> object:
@@ -700,7 +666,6 @@ def test_table_13_grandfathering_values():
     assert (loss.units, loss.total_gain) == (D("100"), D("-1000.00"))
     assert loss.long_term_gain == D("-1000.00")
 
-
 def test_table_14_whole_units_vs_fund_decimals_with_room():
     b = Book()
     acc = b.account()
@@ -724,7 +689,6 @@ def test_table_14_whole_units_vs_fund_decimals_with_room():
     b2.price(fund, TODAY.isoformat(), "133.33")
     _, r2 = _result(b2)
     assert _only_units_gain(r2) == (D("750.075"), D("0.00"), D("25000.00"), D("25000.00"))
-
 
 def test_table_15_unknown_front_and_behind():
     b = Book()
@@ -750,7 +714,6 @@ def test_table_15_unknown_front_and_behind():
     (entry2,) = r2.left_out
     assert entry2.units == D("200") and "purchase_date_unknown" in _left_reasons(entry2)
 
-
 def test_table_16_net_total_across_long_term_lots():
     b = Book()
     _simple_case(
@@ -760,7 +723,6 @@ def test_table_16_net_total_across_long_term_lots():
     )
     _, r = _result(b)
     assert _only_units_gain(r) == (D("200"), D("0.00"), D("10000.00"), D("10000.00"))
-
 
 def test_table_17_18_only_short_term_gain_and_shared_loss_budget():
     b = Book()
@@ -783,7 +745,6 @@ def test_table_17_18_only_short_term_gain_and_shared_loss_budget():
     assert (loss.units, loss.total_gain) == (D("600"), D("-60000.00"))
     assert any(e.instrument_id == loser2 for e in r2.left_out)
 
-
 def test_table_19_two_pans_have_separate_rooms():
     b = Book()
     acc1 = b.account(pan=PAN)
@@ -798,9 +759,7 @@ def test_table_19_two_pans_have_separate_rooms():
     assert r1.gain_suggestions[0].units == D("1000")
     assert r2.gain_suggestions[0].units == D("1000")
 
-
 # --- ELSS / uncertainty / warnings / closed years -------------------------------------------------
-
 
 def test_elss_category_decides_whatever_kind_is_stored_and_inf_without_category_is_unknown():
     b = Book()
@@ -834,7 +793,6 @@ def test_elss_category_decides_whatever_kind_is_stored_and_inf_without_category_
     assert r2.gain_suggestions == [] and r2.loss_suggestions == []
     (entry2,) = r2.left_out
     assert "elss_unknown" in _left_reasons(entry2)
-
 
 def test_unknown_price_stale_guessed_and_current_sale_date():
     b = Book()
@@ -873,7 +831,6 @@ def test_unknown_price_stale_guessed_and_current_sale_date():
     assert "tax_class_guessed" in reasons[guessed]
     assert len(r.left_out) == 2
 
-
 def test_guessed_short_term_loss_is_allowed_when_class_does_not_matter():
     b = Book()
     acc = b.account()
@@ -889,7 +846,6 @@ def test_guessed_short_term_loss_is_allowed_when_class_does_not_matter():
     _, r = _result(b)
     (loss,) = r.loss_suggestions
     assert loss.instrument_id == guessed and loss.total_gain < ZERO
-
 
 def test_warnings_no_exit_load_on_shares_short_term_and_bonus_pending_ignored():
     b = Book()
@@ -932,7 +888,6 @@ def test_warnings_no_exit_load_on_shares_short_term_and_bonus_pending_ignored():
         for s in r2.gain_suggestions + r2.loss_suggestions
         for w in s.warnings
     )
-
 
 def test_statement_bonus_credit_without_saved_action_leaves_the_loss_out():
     b = Book()
@@ -998,7 +953,6 @@ def test_statement_bonus_credit_held_in_another_account_leaves_the_loss_out():
         for x in entry.reasons
     )
 
-
 def test_statement_bonus_credit_outside_nine_months_or_with_saved_action_is_not_the_unknown_case():
     # Credit older than nine months is not the unknown statement-credit case.
     b = Book()
@@ -1048,7 +1002,6 @@ def test_statement_bonus_credit_outside_nine_months_or_with_saved_action_is_not_
     msg = " ".join(x.message for x in entry.reasons)
     assert "credited by a statement" not in msg
 
-
 def test_gain_suggestion_includes_bonus_stripping_cost_adjustment_and_quality_note_once():
     b = Book()
     acc = b.account()
@@ -1074,7 +1027,6 @@ def test_gain_suggestion_includes_bonus_stripping_cost_adjustment_and_quality_no
     assert quality["note"].count(s.bonus_stripping_note) == 1
     _assert_recorded_matches(ledger, s)
 
-
 def test_recording_matches_with_bonus_units_due_before_credit():
     b = Book()
     acc = b.account()
@@ -1095,7 +1047,6 @@ def test_recording_matches_with_bonus_units_due_before_credit():
     assert [x["code"] for x in quality["reasons"]] == ["bonus_stripping"]
     assert quality["note"].count(s.bonus_stripping_note) == 1
     _assert_recorded_matches(ledger, s)
-
 
 def test_two_accounts_share_the_ignored_loss_and_each_records_exactly():
     b = Book()
@@ -1121,7 +1072,6 @@ def test_two_accounts_share_the_ignored_loss_and_each_records_exactly():
         assert [x["code"] for x in quality["reasons"]] == ["bonus_stripping"]
         assert quality["note"].count(suggestion.bonus_stripping_note) == 1
         _assert_recorded_matches(ledger, suggestion)
-
 
 def test_recording_matches_with_bonus_adjustment_and_split():
     b = Book()
@@ -1165,7 +1115,6 @@ def test_recording_matches_with_bonus_adjustment_and_split():
         assert note not in s.bonus_stripping_note
     _assert_recorded_matches(ledger, s)
 
-
 def test_closed_year_has_no_options_and_says_so():
     b = Book(as_of=date(2026, 12, 18))
     acc = b.account()
@@ -1177,7 +1126,6 @@ def test_closed_year_has_no_options_and_says_so():
     r = tax_harvesting(ledger, "2024-25", PAN)
     assert r.gain_suggestions == [] and r.loss_suggestions == [] and r.left_out == []
     assert r.year_note is not None and "ended" in r.year_note.lower()
-
 
 def test_only_short_term_gain_warning_does_not_mention_docs_and_fund_exit_load():
     b = Book()
@@ -1196,7 +1144,6 @@ def test_only_short_term_gain_warning_does_not_mention_docs_and_fund_exit_load()
     for w in s.warnings:
         assert "docs/" not in w.message and "FIFO" not in w.message
     assert "docs/" not in r.option_note and "FIFO" not in r.option_note
-
 
 def test_left_out_one_row_per_holding_with_all_reasons_and_elss_dates_range():
     b = Book()
@@ -1234,7 +1181,6 @@ def test_left_out_one_row_per_holding_with_all_reasons_and_elss_dates_range():
     assert elss_entry.unlocks_last_on == date(2029, 12, 1)
     assert len(elss_entry.reasons) == 1 and elss_entry.reasons[0].code == "elss_locked"
 
-
 def test_non_equity_gain_is_held_out_with_reason():
     b = Book()
     acc = b.account()
@@ -1250,7 +1196,6 @@ def test_non_equity_gain_is_held_out_with_reason():
     assert r.gain_suggestions == []
     (entry,) = r.left_out
     assert "gain_not_tax_free_equity" in _left_reasons(entry)
-
 
 def test_a_long_term_loss_that_lowers_slab_gain_is_suggested():
     b = Book()
@@ -1289,7 +1234,6 @@ def test_a_long_term_loss_that_lowers_slab_gain_is_suggested():
     (loss2,) = r2.loss_suggestions
     assert (loss2.units, loss2.total_gain) == (D("60"), D("-30000.00"))
 
-
 def test_a_second_option_changing_the_first_is_dropped():
     b = Book()
     a1 = b.account("TestBroker · A1")
@@ -1326,7 +1270,6 @@ def test_a_second_option_changing_the_first_is_dropped():
         assert sum((x.gain for x in rows), ZERO) == s.total_gain
         eid += 1
 
-
 def test_left_out_reason_one_unit_gain_above_room():
     b = Book()
     acc = b.account()
@@ -1341,7 +1284,6 @@ def test_left_out_reason_one_unit_gain_above_room():
     assert "gain_above_room" in by_code
     msg = by_code["gain_above_room"].message.replace(",", "")
     assert "125000" in msg and "150000" in msg and "room" in msg.lower()
-
 
 def test_left_out_reasons_not_tax_free_for_non_equity_and_short_term():
     b = Book()
@@ -1359,7 +1301,6 @@ def test_left_out_reasons_not_tax_free_for_non_equity_and_short_term():
     assert "only_short_term_gains" in by_inst[short]
     for codes in by_inst.values():
         assert "tax_free_limit_used" not in codes
-
 
 def test_loss_touching_tax_free_room_says_so_on_the_option():
     b = Book()
@@ -1394,7 +1335,6 @@ def test_loss_touching_tax_free_room_says_so_on_the_option():
     assert room_before == D("125000.00")
     assert room_after == D("0.00")
 
-
 def test_loss_only_reducing_exempt_covered_gain_is_not_suggested():
     b = Book()
     acc = b.account()
@@ -1406,7 +1346,6 @@ def test_loss_only_reducing_exempt_covered_gain_is_not_suggested():
     b.price(loser, TODAY.isoformat(), "800")  # LT loss 20,000, still under room
     _, r = _result(b)
     assert r.loss_suggestions == []
-
 
 def test_etf_without_amfi_category_is_not_elss():
     assert elss_status(kind="etf", isin="INF000T03ETF") is False
@@ -1421,7 +1360,6 @@ def test_etf_without_amfi_category_is_not_elss():
         is True
     )
 
-
 def test_short_term_warning_does_not_say_part_when_all_short():
     b = Book()
     acc = b.account()
@@ -1435,9 +1373,7 @@ def test_short_term_warning_does_not_say_part_when_all_short():
     assert "part of" not in warn.message.lower()
     assert "this sale is short term" in warn.message.lower()
 
-
 # --- Recording, sequential lists, limits, random and slow checks --------------------------------
-
 
 def _assert_sequential_and_record(ledger: Ledger, fy: str, pan: str) -> None:
     report = tax_harvesting(ledger, fy, pan)
@@ -1484,7 +1420,6 @@ def _assert_sequential_and_record(ledger: Ledger, fy: str, pan: str) -> None:
         after_tax, after_slab, _ = _metrics(draft, fy, pan)
         assert after_tax <= initial_tax and after_slab <= initial_slab
 
-
 def test_demo_data_record_every_suggestion_and_limits(tmp_path: Path) -> None:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
     cfg.ensure_dirs()
@@ -1523,7 +1458,6 @@ def test_demo_data_record_every_suggestion_and_limits(tmp_path: Path) -> None:
         and "elss_locked" in _left_reasons(e)
         for e in report.left_out
     )
-
 
 def _random_book(seed: int) -> tuple[Book, str]:
     import random
@@ -1654,7 +1588,6 @@ def _random_book(seed: int) -> tuple[Book, str]:
     b.price(bpending, TODAY.isoformat(), rng.choice(["100", "150"]))
     return b, PAN
 
-
 @pytest.mark.parametrize("seed", range(12))
 def test_random_portfolios_record_every_suggestion_and_keep_total_tax(seed: int) -> None:
     b, pan = _random_book(seed)
@@ -1670,7 +1603,6 @@ def test_random_portfolios_record_every_suggestion_and_keep_total_tax(seed: int)
         any(r.code == "bonus_stripping" for r in e.reasons)
         for e in report.left_out
     )
-
 
 def test_random_bonus_cases_include_adjusted_suggestions_and_ignore_due_bonus_losses() -> None:
     seen_adjusted = 0
@@ -1694,7 +1626,6 @@ def test_random_bonus_cases_include_adjusted_suggestions_and_ignore_due_bonus_lo
         )
     assert seen_adjusted > 0
     assert len(adjusted_accounts) > 1
-
 
 def test_slow_try_every_n_confirms_choice_on_small_portfolios() -> None:
     import random
@@ -1791,7 +1722,6 @@ def test_slow_try_every_n_confirms_choice_on_small_portfolios() -> None:
                 draft = replace(draft, events=[*draft.events, _sale_event(s, eid)], memo={})
                 eid += 1
 
-
 @pytest.mark.speed
 def test_harvesting_performance_targets() -> None:
     def book_ledger(holdings: int, lots: int, bonuses: int = 0):
@@ -1843,7 +1773,6 @@ def test_harvesting_performance_targets() -> None:
     for label, ledger, limit in cases:
         elapsed = fastest(lambda ledger=ledger: tax_harvesting(ledger, FY, PAN), limit)
         assert elapsed < limit, f"{label}: {elapsed:.3f}s (target < {limit}s)"
-
 
 def test_seeded_random_against_plain_brute_force() -> None:
     import random
@@ -2000,7 +1929,6 @@ def test_seeded_random_against_plain_brute_force() -> None:
             if suggestion is not None:
                 _assert_recorded_matches(ledger, suggestion)
 
-
 def test_seeded_random_fractional_funds_against_plain_brute_force() -> None:
     import random
 
@@ -2120,244 +2048,6 @@ def test_seeded_random_fractional_funds_against_plain_brute_force() -> None:
         for suggestion in (actual_loss, actual_gain):
             if suggestion is not None:
                 _assert_recorded_matches(ledger, suggestion)
-
-
-def test_api_and_mcp_get_tax_harvesting_show_the_same_fields(tmp_path: Path) -> None:
-    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
-    cfg.ensure_dirs()
-    migrate(cfg.db_path)
-    conn = connect_rw(cfg.db_path)
-    with write_tx(conn):
-        conn.execute(
-            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, 'Test One', 1, '2026-01-01')",
-            (PAN,),
-        )
-        conn.execute(
-            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, 'Test Two', 0, '2026-01-01')",
-            (PAN2,),
-        )
-        acc = int(
-            conn.execute(
-                "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at)"
-                " VALUES ('demat', 'TestBroker', 'T1', ?, '2026-01-01')",
-                (PAN,),
-            ).lastrowid
-        )
-        inst = int(
-            conn.execute(
-                "INSERT INTO instruments (kind, isin, name, category, sub_category)"
-                " VALUES ('equity', 'INE990T01A01', 'Test Tech Ltd', 'Equity', 'IT')"
-            ).lastrowid
-        )
-        conn.execute(
-            """
-            INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity,
-                price, amount, fees, source_kind, dedup_key, detail, created_at)
-            VALUES ('BUY', ?, ?, '2021-01-10', '100', '1000', '100000', '0', 'manual', 'b1', '{}', '2026-01-01')
-            """,
-            (acc, inst),
-        )
-        inst2 = int(
-            conn.execute(
-                "INSERT INTO instruments (kind, isin, name, category, sub_category)"
-                " VALUES ('equity', 'INE990T01A02', 'Test Tech Two Ltd', 'Equity', 'IT')"
-            ).lastrowid
-        )
-        conn.execute(
-            """
-            INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity,
-                price, amount, fees, source_kind, dedup_key, detail, created_at)
-            VALUES ('BUY', ?, ?, '2021-01-10', '100', '1000', '100000', '0', 'manual', 'b2', '{}', '2026-01-01')
-            """,
-            (acc, inst2),
-        )
-        conn.execute(
-            "INSERT INTO prices (instrument_id, as_of, source, price) VALUES (?, '2026-12-15', 'nse_bhavcopy', '1500')",
-            (inst,),
-        )
-        conn.execute(
-            "INSERT INTO prices (instrument_id, as_of, source, price) VALUES (?, '2026-12-15', 'nse_bhavcopy', '1400')",
-            (inst2,),
-        )
-    sess = create_session(conn, scope="full")
-    conn.close()
-    client = TestClient(create_app(cfg), base_url="https://localhost")
-    client.cookies.set(session_cookie_name(cfg), sess.session_id)
-    meta = client.get("/api/meta").json()
-    pid = next(p["pan_id"] for p in meta["pans"] if p["pan"] == PAN)
-    fy = meta["current_fy"]
-    api = client.get(f"/api/gains/harvest?fy={fy}&pan_id={pid}").json()
-    res = asyncio.run(
-        create_mcp_server(cfg).call_tool("get_tax_harvesting", {"pan": PAN, "fy": fy})
-    )
-    sc = getattr(res, "structured_content", None)
-    payload = sc.get("result", sc) if isinstance(sc, dict) else res
-    for key in (
-        "fy",
-        "ltcg_112a_realized",
-        "ltcg_112a_limit",
-        "ltcg_112a_headroom",
-        "estimate_note",
-        "stcg_realized",
-        "excluded_sales_count",
-        "totals_complete",
-        "headroom_note",
-        "loss_offset_note",
-        "option_note",
-        "separate_lists_note",
-        "year_note",
-        "rows_filter",
-        "quality",
-    ):
-        assert api[key] == payload[key], key
-
-    def strip_owner(items: list[dict]) -> list[dict]:
-        return [{k: v for k, v in item.items() if k != "owner_pan"} for item in items]
-
-    assert api["gain_suggestions"] == strip_owner(payload["gain_suggestions"])
-    assert api["loss_suggestions"] == strip_owner(payload["loss_suggestions"])
-    assert api["left_out"] == strip_owner(payload["left_out"])
-    assert len(api["gain_suggestions"]) == 2
-    sug = next(s for s in api["gain_suggestions"] if s["instrument_name"] == "Test Tech Ltd")
-    assert sug["units"] == "100.0000" and sug["total_gain"] == "50000.00"
-    assert sug["bonus_stripping_adjustment"] == "0.00"
-    assert sug["bonus_stripping_note"] is None
-    assert sug["quality"]["state"] == "exact"
-    for old in (
-        "lot_id",
-        "acq_date",
-        "holding_days",
-        "holding_from",
-        "cost_basis",
-        "market_value",
-        "unrealized_gain",
-        "term",
-        "eligible_for",
-        "rule_note",
-    ):
-        assert old not in sug
-    assert "gain_candidates" not in payload and "loss_candidates" not in payload
-    assert "gain_harvest_candidates" not in api and "loss_harvest_candidates" not in api
-    assert "not advice" in payload["option_note"].lower()
-
-    # Bucket filter is the same in both.
-    api_bucket = client.get(f"/api/gains/harvest?fy={fy}&pan_id={pid}&bucket=stocks").json()
-    res_bucket = asyncio.run(
-        create_mcp_server(cfg).call_tool(
-            "get_tax_harvesting", {"pan": PAN, "fy": fy, "bucket": "stocks"}
-        )
-    )
-    sc_bucket = getattr(res_bucket, "structured_content", None)
-    payload_bucket = sc_bucket.get("result", sc_bucket) if isinstance(sc_bucket, dict) else res_bucket
-    assert api_bucket["rows_filter"] == payload_bucket["rows_filter"] == "stocks"
-    assert api_bucket["gain_suggestions"] == strip_owner(payload_bucket["gain_suggestions"])
-
-    # MCP says when a list was cut and how many rows exist.
-    res_cut = asyncio.run(
-        create_mcp_server(cfg).call_tool("get_tax_harvesting", {"pan": PAN, "fy": fy, "limit": 1})
-    )
-    sc_cut = getattr(res_cut, "structured_content", None)
-    payload_cut = sc_cut.get("result", sc_cut) if isinstance(sc_cut, dict) else res_cut
-    assert len(payload_cut["gain_suggestions"]) == 1
-    assert payload_cut["gain_suggestions_total"] == 2
-    assert payload_cut["gain_suggestions_truncated"] is True
-    assert "limit" in (payload_cut.get("limit_note") or "").lower()
-
-    # Household MCP leaves out loss_offset_note at the top (each by_pan has its own).
-    fam_res = asyncio.run(
-        create_mcp_server(cfg).call_tool("get_tax_harvesting", {"fy": fy})
-    )
-    sc_fam = getattr(fam_res, "structured_content", None)
-    fam = sc_fam.get("result", sc_fam) if isinstance(sc_fam, dict) else fam_res
-    assert "loss_offset_note" not in fam
-    assert all("loss_offset_note" in one for one in fam["by_pan"])
-
-    # Reading harvesting options writes nothing to the ledger.
-    with sqlite3.connect(cfg.db_path) as raw:
-        events_after = raw.execute("SELECT * FROM ledger_events ORDER BY id").fetchall()
-    assert len(events_after) == 2
-
-def test_api_and_mcp_bonus_stripping_suggestion_quality_notes_once(tmp_path: Path) -> None:
-    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
-    cfg.ensure_dirs()
-    migrate(cfg.db_path)
-    conn = connect_rw(cfg.db_path)
-    with write_tx(conn):
-        conn.execute(
-            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, 'Test One', 1, '2026-01-01')",
-            (PAN,),
-        )
-        acc = int(
-            conn.execute(
-                "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at)"
-                " VALUES ('demat', 'TestBroker', 'T1', ?, '2026-01-01')",
-                (PAN,),
-            ).lastrowid
-        )
-        inst = int(
-            conn.execute(
-                "INSERT INTO instruments (kind, isin, name, category, sub_category)"
-                " VALUES ('equity', 'INE990T01B01', 'Bonus Test Ltd', 'Equity', 'IT')"
-            ).lastrowid
-        )
-        conn.execute(
-            "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity,"
-            " price, amount, fees, source_kind, dedup_key, detail, created_at)"
-            " VALUES ('BUY', ?, ?, '2025-11-10', '100', '200', '20000', '0', 'manual', 'b1', '{}', '2026-01-01')",
-            (acc, inst),
-        )
-        conn.execute(
-            "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity,"
-            " price, amount, fees, source_kind, dedup_key, detail, created_at)"
-            " VALUES ('SELL', ?, ?, '2026-05-01', '100', '100', '10000', '0', 'manual', 's1', '{}', '2026-01-01')",
-            (acc, inst),
-        )
-        conn.execute(
-            "INSERT INTO corporate_actions (instrument_id, action_kind, ex_date, record_date,"
-            " allotment_date, ratio_num, ratio_den, source, created_at)"
-            " VALUES (?, 'BONUS', '2025-12-01', '2025-12-01', '2025-12-10', '1', '1', 'manual', '2026-01-01')",
-            (inst,),
-        )
-        conn.execute(
-            "INSERT INTO prices (instrument_id, as_of, source, price)"
-            " VALUES (?, '2026-12-15', 'nse_bhavcopy', '200')",
-            (inst,),
-        )
-    sess = create_session(conn, scope="full")
-    conn.close()
-    client = TestClient(create_app(cfg), base_url="https://localhost")
-    client.cookies.set(session_cookie_name(cfg), sess.session_id)
-    meta = client.get("/api/meta").json()
-    pid = next(p["pan_id"] for p in meta["pans"] if p["pan"] == PAN)
-    fy = meta["current_fy"]
-    api = client.get(f"/api/gains/harvest?fy={fy}&pan_id={pid}").json()
-    res = asyncio.run(
-        create_mcp_server(cfg).call_tool("get_tax_harvesting", {"pan": PAN, "fy": fy})
-    )
-    sc = getattr(res, "structured_content", None)
-    payload = sc.get("result", sc) if isinstance(sc, dict) else res
-    assert len(api["gain_suggestions"]) == 1
-    sug = api["gain_suggestions"][0]
-    assert sug["units"] == "100.0000" and sug["total_gain"] == "10000.00"
-    assert sug["bonus_stripping_adjustment"] == "10000.00"
-    note = sug["bonus_stripping_note"]
-    assert note is not None and "10,000.00" in note and "bonus-stripping" in note
-    assert sug["rule_notes"] == []
-    reasons = [r for r in sug["quality"]["reasons"] if r["code"] == "bonus_stripping"]
-    assert len(reasons) == 1 and reasons[0]["label"] == "Bonus stripping"
-    assert sug["quality"]["state"] == "estimated"
-    assert sug["quality"]["note"].count(note) == 1
-    assert reasons[0]["note"].count(note) == 1
-    mcp_sug = payload["gain_suggestions"][0]
-    assert {k: v for k, v in mcp_sug.items() if k != "owner_pan"} == sug
-
-
-
-# ----------------------------------------------------------------------------------------------
-# Gains larger than the tax-free room, where neither end of a lot may be sold
-# ----------------------------------------------------------------------------------------------
-
-
 def test_gain_found_when_only_the_middle_of_a_lot_fits() -> None:
     """A small old loss lot, then a lot whose whole gain is far above the room."""
     b = Book()
@@ -2365,7 +2055,6 @@ def test_gain_found_when_only_the_middle_of_a_lot_fits() -> None:
     ledger, report = _result(b)
     assert _only_units_gain(report) == (D(167), D(0), D("124600.00"), D("124600.00"))
     _assert_recorded_matches(ledger, report.gain_suggestions[0])
-
 
 def test_gain_found_for_a_recent_bonus_share_with_a_first_lot_above_the_room() -> None:
     b = Book()
@@ -2375,14 +2064,12 @@ def test_gain_found_for_a_recent_bonus_share_with_a_first_lot_above_the_room() -
     assert _only_units_gain(report) == (D(26), D(0), D("124800.00"), D("124800.00"))
     _assert_recorded_matches(ledger, report.gain_suggestions[0])
 
-
 def test_gain_may_take_part_of_a_loss_lot_to_fit_the_room() -> None:
     """4 units gain ₹1,27,200 (too much); one unit of the loss lot behind brings it under."""
     b = Book()
     _simple_case(b, [("2021-01-01", "4", "12800"), ("2021-06-01", "6", "336000")], "35000")
     _ledger, report = _result(b)
     assert _only_units_gain(report) == (D(5), D(0), D("106200.00"), D("106200.00"))
-
 
 def _big_gain_book(seed: int) -> tuple[Ledger, int, int, Decimal]:
     import random
@@ -2405,7 +2092,6 @@ def _big_gain_book(seed: int) -> tuple[Ledger, int, int, Decimal]:
         held *= 2
     b.price(inst, TODAY.isoformat(), str(price))
     return b.ledger(), acc, inst, D(price)
-
 
 def _check_big_gain(seed: int) -> bool:
     """Sell every quantity through the whole ledger and compare the best gain. True if one exists."""
@@ -2439,12 +2125,10 @@ def _check_big_gain(seed: int) -> bool:
     assert (found.units if found else None) == (D(best[1]) if best else None), (seed, best, found)
     return best is not None
 
-
 @pytest.mark.parametrize("shard", range(4))
 def test_gains_above_the_room_against_plain_brute_force(shard: int) -> None:
     with_gain = sum(_check_big_gain(seed) for seed in range(shard * 30, shard * 30 + 30))
     assert with_gain >= 8  # the portfolios do exercise the search
-
 
 def test_harvesting_uses_the_statement_credit_link_not_any_earlier_bonus_action():
     """An unrelated earlier bonus of the same share must not hide a statement bonus credit (#125)."""
@@ -2485,7 +2169,6 @@ def test_harvesting_uses_the_statement_credit_link_not_any_earlier_bonus_action(
         x.code == "bonus_stripping" and "credited by a statement" in x.message
         for x in entry.reasons
     )
-
 
 def test_harvesting_uses_the_link_for_a_saved_bonus_action_matching_the_statement_credit():
     """A saved bonus linked to the statement credit is handled by the real rule, not the fallback."""

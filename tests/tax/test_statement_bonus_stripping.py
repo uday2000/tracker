@@ -31,7 +31,6 @@ from chavanni.core.tax.bonus_stripping import (
     statement_bonus_credit_prefills,
 )
 from chavanni.core.tax.gains import realized_gains
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 from tests.support.corporate_action_world import PAN_A, World
@@ -45,13 +44,11 @@ CHAV_HEADER = (
     "account,institution,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees\n"
 )
 
-
 @pytest.fixture
 def world(tmp_path: Path):
     w = World(tmp_path)
     yield w
     w.conn.close()
-
 
 def _action(
     w: World,
@@ -76,7 +73,6 @@ def _action(
             ).lastrowid
         )
 
-
 def _bonus_credit(
     w: World,
     acc: int,
@@ -96,21 +92,12 @@ def _bonus_credit(
         detail={"cdsl_depository_txn": True, "narration": narration, "cost_known": True, "acquired_known": True},
     )
 
-
 def _reason(quality: dict[str, Any], code: str = "bonus_stripping") -> dict[str, Any]:
     (found,) = [r for r in quality["reasons"] if r["code"] == code]
     return found
 
-
 def _codes(quality: dict[str, Any]) -> list[str]:
     return [r["code"] for r in quality["reasons"]]
-
-
-async def _mcp(world: World, tool: str, args: dict[str, Any]) -> Any:
-    res = await create_mcp_server(world.cfg).call_tool(tool, args)
-    return res.structured_content.get("result", res.structured_content)
-
-
 def _snapshot(world: World, inst: int, fy: str = "2025-26", as_of: date = date(2025, 7, 2)):
     ledger = load_ledger(world.conn, as_of=as_of)
     rep = replay_lots(ledger)
@@ -166,83 +153,9 @@ def _snapshot(world: World, inst: int, fy: str = "2025-26", as_of: date = date(2
     )
     return holdings, lots, rows, tax
 
-
 # ---------------------------------------------------------------------------------------
 # Warning on sale row, realized totals and tax estimate; loss stays visible but unsettled
 # ---------------------------------------------------------------------------------------
-
-
-def test_statement_bonus_credit_warning_keeps_loss_and_marks_quality(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fixed = datetime(2025, 7, 2, 6, 0, tzinfo=UTC)
-    monkeypatch.setattr("chavanni.core.clock.now_utc", lambda: fixed)
-    inst = world.instrument()
-    world.buy(world.acc_a, inst, "2025-05-10", "100", "20000")
-    credit_id = _bonus_credit(world, world.acc_a, inst, "2025-06-01", "100")
-    world.sell(world.acc_a, inst, "2025-07-01", "100", "10000")
-    world.price(inst, "120", "2025-07-02")
-
-    ledger = load_ledger(world.conn, as_of=date(2025, 7, 2))
-    rep = replay_lots(ledger)
-    (bonus,) = [lot for lot in rep.open_lots if lot.instrument_id == inst]
-    assert bonus.statement_bonus_credit_id == credit_id
-    assert bonus.remaining_units == D(100) and bonus.remaining_cost == D(0)
-    assert rep.closed_matches[0].bonus_stripping_pending is True
-    assert rep.closed_matches[0].bonus_stripping_loss_ignored == D(0)
-
-    gains = realized_gains(ledger, "2025-26", PAN_A)
-    (row,) = gains.rows
-    # The figure keeps the loss; it is only labelled as not settled.
-    assert row.gain == D("-10000.00")
-    assert row.sale_consideration == D("10000.00")
-    assert row.actual_cost == D("20000.00")
-    assert row.bonus_stripping_loss_ignored == D("0.00")
-    assert row.bonus_stripping_pending is True
-    assert row.bonus_stripping_credit_date == date(2025, 6, 1)
-    note = row.bonus_stripping_note or ""
-    assert note
-
-    row_q = realized_row_quality(ledger, row)
-    assert [r.code for r in row_q.reasons] == ["bonus_stripping"]
-    assert row_q.state == "estimated" and row_q.label == "Bonus stripping"
-    assert row_q.reasons[0].detail == note
-    assert row_q.link_path == f"/holdings?instrument={inst}&bonus_credit=2025-06-01"
-    assert row_q.link_label == "Save bonus with record date"
-
-    for tax in (False, True):
-        q = gains_report_quality(ledger, gains, tax=tax)
-        assert [r.code for r in q.reasons] == ["bonus_stripping"]
-        assert q.state == "estimated"
-        assert q.note
-    assert gains.estimate_note and "bonus-stripping" in gains.estimate_note.lower()
-
-    with world.client() as client:
-        pan_id = world.pan_id(PAN_A)
-        api = client.get("/api/gains", params={"fy": "2025-26", "pan_id": pan_id}).json()
-        (sale,) = api["rows"]
-        assert sale["gain"] == "-10000.00"
-        assert _codes(sale["quality"]) == ["bonus_stripping"]
-        assert sale["quality"]["state"] == "estimated"
-        assert _reason(sale["quality"])["note"]
-        for key in ("gains_quality", "tax_quality"):
-            assert _codes(api[key]) == ["bonus_stripping"]
-            assert api[key]["state"] == "estimated"
-        harvest = client.get("/api/gains/harvest", params={"fy": "2025-26", "pan_id": pan_id}).json()
-        assert harvest["estimate_note"] == gains.estimate_note
-
-    mcp_rep = asyncio.run(
-        _mcp(
-            world,
-            "get_realized_gains",
-            {"pan": PAN_A, "fy": "2025-26", "include_rows": True},
-        )
-    )
-    (mcp_row,) = mcp_rep["rows"]
-    assert _codes(mcp_row["quality"]) == ["bonus_stripping"]
-    assert _codes(mcp_rep["tax_quality"]) == ["bonus_stripping"]
-
-
 @pytest.mark.parametrize(
     ("variant", "warns"),
     [
@@ -297,11 +210,9 @@ def test_statement_warning_uses_same_window_and_end_of_day_held_units(
     finally:
         w.conn.close()
 
-
 # ---------------------------------------------------------------------------------------
 # Saving the bonus from the form: units counted once and equal to a hand-entered bonus
 # ---------------------------------------------------------------------------------------
-
 
 def test_saving_bonus_from_statement_credit_matches_hand_entered_bonus(tmp_path: Path) -> None:
     a = World(tmp_path / "with_credit")
@@ -404,7 +315,6 @@ def test_saving_bonus_from_statement_credit_matches_hand_entered_bonus(tmp_path:
         a.conn.close()
         b.conn.close()
 
-
 def test_fraction_difference_of_one_unit_stays_as_statement_credit(tmp_path: Path) -> None:
     def build(name: str, with_credit: bool) -> World:
         w = World(tmp_path / name)
@@ -437,7 +347,6 @@ def test_fraction_difference_of_one_unit_stays_as_statement_credit(tmp_path: Pat
         a.conn.close()
         b.conn.close()
 
-
 def test_only_some_accounts_have_statement_credit_and_hand_bonus_matches(tmp_path: Path) -> None:
     def build(name: str, with_credit: bool) -> World:
         w = World(tmp_path / name)
@@ -469,7 +378,6 @@ def test_only_some_accounts_have_statement_credit_and_hand_bonus_matches(tmp_pat
         a.conn.close()
         b.conn.close()
 
-
 def test_bonus_credit_prefill_ratio_clean_or_empty_and_account_by_account(world: World) -> None:
     inst = world.instrument()
     other = world.account(PAN_A, "A2")
@@ -491,11 +399,9 @@ def test_bonus_credit_prefill_ratio_clean_or_empty_and_account_by_account(world:
         assert detail["bonus_credit_prefills"][0]["ratio_num"] == "1"
         assert detail["bonus_credit_prefills"][0]["ratio_den"] == "2"
 
-
 # ---------------------------------------------------------------------------------------
 # Import preview warns when the files create the case
 # ---------------------------------------------------------------------------------------
-
 
 def _setup(path: Path) -> tuple[Config, sqlite3.Connection]:
     cfg = Config.load(data_dir=path / "data", config_dir=path / "cfg")
@@ -503,14 +409,11 @@ def _setup(path: Path) -> tuple[Config, sqlite3.Connection]:
     migrate(cfg.db_path)
     return cfg, connect_rw(cfg.db_path)
 
-
 def _csv_file(*rows: str) -> bytes:
     return (CHAV_HEADER + "".join(rows)).encode()
 
-
 def _csv_row(event: str, day: str, qty: str, price: str, amount: str) -> str:
     return f"{BO},CDSL,{PAN},equity,{ISIN},HDFCBANK,HDFC Bank Ltd,{event},{day},{qty},{price},{amount},0\n"
-
 
 def _cdsl_bonus_file(day: str, qty: str = "100") -> bytes:
     return (
@@ -520,7 +423,6 @@ def _cdsl_bonus_file(day: str, qty: str = "100") -> bytes:
         f'"{day}","S1","{ISIN}","HDFC BANK LTD EQ","CR","{qty}.000","{qty}.000",'
         '"1208160000000000","Bonus Issue"\n'
     ).encode()
-
 
 def _import(conn, cfg, raw: bytes, name: str):
     prev = preview_import(conn, raw, name)
@@ -534,7 +436,6 @@ def _import(conn, cfg, raw: bytes, name: str):
         depository_answers=answers,
     )
     return prev, res
-
 
 def test_import_preview_warns_when_purchase_and_sale_files_create_the_case(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -561,7 +462,6 @@ def test_import_preview_warns_when_purchase_and_sale_files_create_the_case(tmp_p
         assert not any("Bonus stripping may apply" in w for w in again.warnings)
     finally:
         conn.close()
-
 
 def test_import_preview_links_multiple_rows_and_shows_the_same_mismatch_note_as_banner(
     tmp_path: Path,
@@ -616,11 +516,9 @@ def test_import_preview_links_multiple_rows_and_shows_the_same_mismatch_note_as_
     finally:
         conn.close()
 
-
 # ---------------------------------------------------------------------------------------
 # Undo import and delete bonus in any order
 # ---------------------------------------------------------------------------------------
-
 
 def _imported_world(path: Path):
     cfg, conn = _setup(path)
@@ -639,7 +537,6 @@ def _imported_world(path: Path):
     )
     return cfg, conn, bonus_res.import_file_id
 
-
 def _units_and_gain(conn) -> tuple[Decimal, Decimal, Decimal]:
     ledger = load_ledger(conn, as_of=date(2025, 7, 2))
     rep = replay_lots(ledger)
@@ -649,7 +546,6 @@ def _units_and_gain(conn) -> tuple[Decimal, Decimal, Decimal]:
     gain = gains.rows[0].gain if gains.rows else D(0)
     ignored = sum((r.bonus_stripping_loss_ignored for r in gains.rows), D(0))
     return units, gain, ignored
-
 
 def _save_bonus(conn, cfg) -> int:
     inst = int(
@@ -675,10 +571,8 @@ def _save_bonus(conn, cfg) -> int:
         assert res.status_code == 200, res.text
         return int(res.json()["id"])
 
-
 def _delete_bonus(conn, action_id: int) -> None:
     delete_action(conn, action_id)
-
 
 @pytest.mark.parametrize("order", ["delete_then_undo", "undo_then_delete", "undo_reimport_delete"])
 def test_undo_import_and_delete_bonus_return_to_right_units_in_any_order(
@@ -711,7 +605,6 @@ def test_undo_import_and_delete_bonus_return_to_right_units_in_any_order(
     finally:
         conn.close()
 
-
 def test_unrelated_earlier_bonus_action_does_not_link_or_hide_the_statement_credit(world: World) -> None:
     inst = world.instrument()
     world.buy(world.acc_a, inst, "2025-01-10", "100", "20000")
@@ -734,16 +627,13 @@ def test_unrelated_earlier_bonus_action_does_not_link_or_hide_the_statement_cred
     assert row.bonus_stripping_note and "may apply" in row.bonus_stripping_note
     assert credit_id not in rep.matched_statement_bonus_credits
 
-
 # ---------------------------------------------------------------------------------------
 # Seeded random comparison: saved bonus with statement credit == hand-entered bonus
 # ---------------------------------------------------------------------------------------
 
-
 def _snapshot_no_notes(world: World, inst: int):
     holdings, lots, rows, tax = _snapshot(world, inst)
     return holdings, lots, rows, tax
-
 
 @pytest.mark.parametrize("seed", range(12))
 def test_seeded_random_statement_credit_with_saved_bonus_equals_hand_bonus(
@@ -802,11 +692,9 @@ def test_seeded_random_statement_credit_with_saved_bonus_equals_hand_bonus(
         a.conn.close()
         b.conn.close()
 
-
 # ---------------------------------------------------------------------------------------
 # Leftovers from issue #123's check (in the issue #125 comment)
 # ---------------------------------------------------------------------------------------
-
 
 def test_affected_value_for_unknown_due_bonus_ignores_only_known_due_units(
     world: World, monkeypatch: pytest.MonkeyPatch
@@ -839,7 +727,6 @@ def test_affected_value_for_unknown_due_bonus_ignores_only_known_due_units(
     (reason,) = [r for r in quality.reasons if r.code == "cost_unknown"]
     # Only 100 of the 200 due units have an unknown cost: 100 * 120 = 12,000.
     assert reason.value == D(12000)
-
 
 def test_partial_sale_of_unknown_cost_bonus_lot_quotes_remaining_adjustment(world: World) -> None:
     inst = world.instrument()

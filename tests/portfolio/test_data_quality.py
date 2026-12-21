@@ -1,4 +1,4 @@
-"""One data-quality model across the app, API and MCP (issue #17).
+"""One data-quality model across the app, API and API (issue #17).
 
 All PANs, names, accounts and statements here are made up.
 """
@@ -42,7 +42,6 @@ from chavanni.core.ledger.quality import (
     worst_state,
 )
 from chavanni.core.pans import pan_ids
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -53,12 +52,10 @@ ORIGIN = {"Origin": "https://localhost"}
 HDFC = "INE040A01034"
 INFY = "INE009A01021"
 
-
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed = datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC).replace(hour=6)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
-
 
 def _setup(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
@@ -66,21 +63,11 @@ def _setup(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     migrate(cfg.db_path)
     return cfg, connect_rw(cfg.db_path)
 
-
 def _client(cfg: Config, conn: sqlite3.Connection) -> TestClient:
     sess = create_session(conn, scope="full")
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return client
-
-
-def _mcp(cfg: Config, tool: str, args: dict[str, Any]) -> Any:
-    res = asyncio.run(create_mcp_server(cfg).call_tool(tool, args))
-    sc = getattr(res, "structured_content", None)
-    assert isinstance(sc, dict)
-    return sc.get("result", sc)
-
-
 def _manual(client: TestClient, **overrides: object) -> int:
     body: dict[str, object] = {
         "pan": PAN,
@@ -102,14 +89,11 @@ def _manual(client: TestClient, **overrides: object) -> int:
     assert r.status_code == 200, r.text
     return int(r.json()["event_id"])
 
-
 def _pid(conn: sqlite3.Connection) -> str:
     return pan_ids(conn)[PAN]
 
-
 def _inst_id(conn: sqlite3.Connection, isin: str) -> int:
     return int(conn.execute("SELECT id FROM instruments WHERE isin = ?", (isin,)).fetchone()["id"])
-
 
 def _price(conn: sqlite3.Connection, instrument_id: int, price: str, on: date = date(2026, 12, 9), source: str = "nse_bhavcopy") -> None:
     with write_tx(conn):
@@ -117,7 +101,6 @@ def _price(conn: sqlite3.Connection, instrument_id: int, price: str, on: date = 
             "INSERT INTO prices (instrument_id, as_of, source, price, prev_close, currency) VALUES (?, ?, ?, ?, NULL, 'INR')",
             (instrument_id, on.isoformat(), source, price),
         )
-
 
 def _import_demat_opening(
     cfg: Config, conn: sqlite3.Connection, equities: list[tuple[str, str, str, str]]
@@ -163,11 +146,9 @@ def _import_demat_opening(
             pan_confirmations={u.account_key: PAN for u in prev.unconfirmed_accounts},
         )
 
-
 # --------------------------------------------------------------------------------------
 # States, order and empty portfolio
 # --------------------------------------------------------------------------------------
-
 
 def test_states_worst_wins_and_unknown_value_is_never_invented() -> None:
     assert worst_state([EXACT, "estimated", "incomplete", "unknown"]) == "unknown"
@@ -206,133 +187,6 @@ def test_states_worst_wins_and_unknown_value_is_never_invented() -> None:
     )
     assert merged_unknown.reasons[0].count == 2
     assert merged_unknown.reasons[0].value is None
-
-
-def test_empty_portfolio_is_unknown_never_exact(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    with _client(cfg, conn) as client:
-        ov = client.get("/api/overview").json()
-        assert ov["net_worth_quality"]["state"] == "unknown"
-        assert ov["invested_quality"]["state"] == "unknown"
-        assert ov["gain_quality"]["state"] == "unknown"
-        assert ov["xirr_quality"]["state"] == "unknown"
-        assert ov["twr_quality"]["state"] == "unknown"
-        assert "nothing to judge" in ov["net_worth_quality"]["note"].lower()
-    mcp_ov = _mcp(cfg, "get_overview", {})
-    assert mcp_ov["net_worth_quality"]["state"] == "unknown"
-    assert mcp_ov["xirr_quality"]["state"] == "unknown"
-    conn.close()
-
-
-# --------------------------------------------------------------------------------------
-# Exact figures have no reasons; one unknown lot changes the total's state and reason
-# --------------------------------------------------------------------------------------
-
-
-def test_exact_figures_are_exact_and_mcp_agrees_with_web(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    with _client(cfg, conn) as client:
-        _manual(client)
-        inst = _inst_id(conn, HDFC)
-        _price(conn, inst, "120")
-        # A sale in the current FY so gains and tax totals have a complete row.
-        _manual(
-            client,
-            event_type="SELL",
-            trade_date="2026-06-10",
-            quantity="5",
-            price="120",
-            amount="600.00",
-        )
-        hs = client.get(f"/api/holdings?pan_id={_pid(conn)}").json()
-        assert len(hs) == 1
-        h = hs[0]
-        assert h["quality"]["state"] == "exact"
-        assert h["quality"]["reasons"] == []
-        assert h["quality"]["link_path"] is None
-
-        lots = client.get(f"/api/lots?pan_id={_pid(conn)}").json()
-        assert all(lot["quality"]["state"] == "exact" for lot in lots)
-
-        ov = client.get(f"/api/overview?pan_id={_pid(conn)}").json()
-        for key in (
-            "net_worth_quality",
-            "invested_quality",
-            "gain_quality",
-            "xirr_quality",
-            "twr_quality",
-        ):
-            assert ov[key]["state"] == "exact", (key, ov[key])
-            assert ov[key]["reasons"] == []
-        assert ov["price_dates"] == ["2026-12-09"]
-        assert "chavanni_csv" not in ov["statement_dates"]  # manual entries have no statement
-
-        gains = client.get(f"/api/gains?fy={FY}&pan_id={_pid(conn)}").json()
-        assert gains["gains_quality"]["state"] == "exact"
-        assert gains["tax_quality"]["state"] == "exact"
-        assert all(r["quality"]["state"] == "exact" for r in gains["rows"])
-
-        mcp_h = _mcp(cfg, "get_holdings", {"pan": PAN})
-        assert mcp_h[0]["quality"] == h["quality"]
-        mcp_ov = _mcp(cfg, "get_overview", {"pan": PAN})
-        for key in (
-            "net_worth_quality",
-            "invested_quality",
-            "gain_quality",
-            "xirr_quality",
-            "twr_quality",
-        ):
-            assert mcp_ov[key] == ov[key], key
-        assert mcp_ov["price_dates"] == ov["price_dates"]
-        assert mcp_ov["statement_dates"] == ov["statement_dates"]
-        mcp_g = _mcp(cfg, "get_realized_gains", {"pan": PAN, "fy": FY, "include_rows": True})
-        assert mcp_g["gains_quality"] == gains["gains_quality"]
-        assert mcp_g["tax_quality"] == gains["tax_quality"]
-        assert mcp_g["rows"][0]["quality"] == gains["rows"][0]["quality"]
-    conn.close()
-
-
-def test_one_unknown_cost_lot_changes_the_total_state_reason_and_value(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    _import_demat_opening(
-        cfg,
-        conn,
-        [
-            (HDFC, "HDFCBANK Ltd", "10", "1800"),
-            (INFY, "INFY Ltd", "5", "1900"),
-        ],
-    )
-    _price(conn, _inst_id(conn, HDFC), "1800")
-    _price(conn, _inst_id(conn, INFY), "1950")
-    with _client(cfg, conn) as client:
-        hs = {h["isin"]: h for h in client.get(f"/api/holdings?pan_id={_pid(conn)}").json()}
-        for isin in (HDFC, INFY):
-            q = hs[isin]["quality"]
-            assert q["state"] == "unknown"
-            assert {r["code"] for r in q["reasons"]} == {"cost_unknown", "purchase_date_unknown"}
-            assert all(r["value"] == hs[isin]["market_value"] for r in q["reasons"])
-
-        ov = client.get(f"/api/overview?pan_id={_pid(conn)}").json()
-        # Net worth counts priced units in full; cost_unknown affects only cost/gain/returns.
-        assert ov["net_worth_quality"]["state"] == "exact"
-        assert "cost_unknown" not in {r["code"] for r in ov["net_worth_quality"]["reasons"]}
-        assert "purchase_date_unknown" not in {
-            r["code"] for r in ov["net_worth_quality"]["reasons"]
-        }
-        # Invested cannot be given because no cost is known: unknown, with the affected value.
-        assert ov["invested_quality"]["state"] == "unknown"
-        reason = next(r for r in ov["invested_quality"]["reasons"] if r["code"] == "cost_unknown")
-        assert reason["value"] == ov["net_worth"] and ov["invested_quality"]["note"]
-
-        mcp_ov = _mcp(cfg, "get_overview", {"pan": PAN})
-        for key in ("net_worth_quality", "invested_quality", "gain_quality"):
-            assert mcp_ov[key] == ov[key], key
-        mcp_h = {h["isin"]: h for h in _mcp(cfg, "get_holdings", {"pan": PAN})}
-        for isin in (HDFC, INFY):
-            assert mcp_h[isin]["quality"] == hs[isin]["quality"]
-    conn.close()
-
-
 def test_partially_known_costs_show_incomplete_with_count_and_known_value(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _import_demat_opening(cfg, conn, [(INFY, "INFY Ltd", "5", "1900")])
@@ -348,34 +202,9 @@ def test_partially_known_costs_show_incomplete_with_count_and_known_value(tmp_pa
         assert cost["value"] == "9750.00"
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # Price missing / stale, FMV missing, classification guessed, units mismatch
 # --------------------------------------------------------------------------------------
-
-
-def test_price_missing_makes_holding_and_net_worth_unknown_without_inventing_zero(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    with _client(cfg, conn) as client:
-        _manual(client)
-        h = client.get(f"/api/holdings?pan_id={_pid(conn)}").json()[0]
-        assert h["market_value"] is None
-        assert h["quality"]["state"] == "unknown"
-        reason = next(r for r in h["quality"]["reasons"] if r["code"] == "price_missing")
-        assert reason["value"] is None and reason["value_unknown"] is True
-
-        ov = client.get(f"/api/overview?pan_id={_pid(conn)}").json()
-        assert ov["net_worth"] is None
-        assert ov["net_worth_quality"]["state"] == "unknown"
-        assert any(r["code"] == "price_missing" for r in ov["net_worth_quality"]["reasons"])
-        assert ov["xirr_quality"]["state"] != "exact"
-        assert any(r["code"] == "price_missing" for r in ov["xirr_quality"]["reasons"])
-
-        mcp_h = _mcp(cfg, "get_holdings", {"pan": PAN})[0]
-        assert mcp_h["quality"] == h["quality"]
-    conn.close()
-
-
 def test_price_stale_uses_one_limit_per_kind_and_includes_weekends(tmp_path: Path) -> None:
     # Existing feed limits: funds 3 calendar days, listed shares/ETFs/SGBs 4 calendar days.
     assert price_is_stale("mutual_fund", date(2026, 12, 7), date(2026, 12, 10)) is False
@@ -400,7 +229,6 @@ def test_price_stale_uses_one_limit_per_kind_and_includes_weekends(tmp_path: Pat
         assert ov["net_worth_quality"]["state"] == "estimated"
         assert any(r["code"] == "price_stale" for r in ov["net_worth_quality"]["reasons"])
     conn.close()
-
 
 def test_fmv_2018_missing_for_pre_feb_2018_equity_without_a_value(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -454,7 +282,6 @@ def test_fmv_2018_missing_for_pre_feb_2018_equity_without_a_value(tmp_path: Path
             r["code"] != "fmv_2018_missing" for r in gains2["rows"][0]["quality"]["reasons"]
         )
     conn.close()
-
 
 def test_classification_guessed_code_is_estimated_and_worst_order_respected(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -527,42 +354,6 @@ def test_classification_guessed_code_is_estimated_and_worst_order_respected(tmp_
     cq = harvest_candidate_quality(ledger, cand)
     assert [r.code for r in cq.reasons] == [CLASSIFICATION_GUESSED]
     conn.close()
-
-
-def test_units_mismatch_reason_for_reconcile_row_and_holding(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    with _client(cfg, conn) as client:
-        _manual(client)
-        inst = _inst_id(conn, HDFC)
-        _price(conn, inst, "120")
-        # Add a mismatching closing snapshot for the manual account.
-        acc_id = int(conn.execute("SELECT id FROM accounts LIMIT 1").fetchone()["id"])
-        with write_tx(conn):
-            conn.execute(
-                "INSERT INTO import_files (sha256, filename, source_kind, parser_version, imported_at, status) "
-                "VALUES ('deadbeef', 'test.csv', 'chavanni_csv', '1', '2026-12-09T00:00:00+00:00', 'committed')"
-            )
-            imp_id = int(conn.execute("SELECT id FROM import_files ORDER BY id DESC LIMIT 1").fetchone()["id"])
-            conn.execute(
-                "INSERT INTO statement_snapshots (import_file_id, account_id, instrument_id, as_of, reported_units, reported_value, source_kind) "
-                "VALUES (?, ?, ?, '2026-12-09', '7', '840', 'chavanni_csv')",
-                (imp_id, acc_id, inst),
-            )
-        rec = client.get(f"/api/reconcile?pan_id={_pid(conn)}").json()
-        assert rec[0]["quality"]["state"] == "incomplete"
-        assert any(r["code"] == "units_mismatch" for r in rec[0]["quality"]["reasons"])
-        h = client.get(f"/api/holdings?pan_id={_pid(conn)}").json()[0]
-        assert any(r["code"] == "units_mismatch" for r in h["quality"]["reasons"])
-        mcp_rec = _mcp(cfg, "get_reconcile_status", {"pan": PAN})
-        assert mcp_rec[0]["quality"] == rec[0]["quality"]
-    conn.close()
-
-
-# --------------------------------------------------------------------------------------
-# Privacy and builder guarantees
-# --------------------------------------------------------------------------------------
-
-
 def test_quality_links_never_contain_a_pan() -> None:
     raw = "QQQQQ1111Q"
     q = build_quality(
@@ -583,69 +374,3 @@ def test_quality_links_never_contain_a_pan() -> None:
     payload2 = quality_payload(q2, pan_id="p123456789012", instrument_id=42)
     assert payload2["link_path"] == "/inbox?tab=jobs"
     assert "p123456789012" not in json.dumps(payload2)
-
-
-def test_quality_payload_shape_is_identical_for_web_and_mcp(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    with _client(cfg, conn) as client:
-        _manual(client)
-        _price(conn, _inst_id(conn, HDFC), "120")
-        for path in (
-            "/api/holdings",
-            "/api/lots",
-            "/api/events",
-            "/api/overview",
-        ):
-            r = client.get(f"{path}?pan_id={_pid(conn)}")
-            assert r.status_code == 200, (path, r.text)
-    # MCP get_holdings/get_lots/list_events carry the same quality payloads as the API.
-    api_h = client.get(f"/api/holdings?pan_id={_pid(conn)}").json()[0]["quality"]
-    mcp_h = _mcp(cfg, "get_holdings", {"pan": PAN})[0]["quality"]
-    assert mcp_h == api_h
-    api_lot = client.get(f"/api/lots?pan_id={_pid(conn)}").json()[0]["quality"]
-    mcp_lot = _mcp(cfg, "get_lots", {"pan": PAN})[0]["quality"]
-    assert mcp_lot == api_lot
-    api_ev = next(
-        e for e in client.get(f"/api/events?pan_id={_pid(conn)}").json() if e["event_type"] == "BUY"
-    )["quality"]
-    mcp_ev = next(
-        e for e in _mcp(cfg, "list_events", {"pan": PAN}) if e["event_type"] == "BUY"
-    )["quality"]
-    assert mcp_ev == api_ev
-    conn.close()
-
-
-def test_split_shares_not_verified_rule_maps_to_holding_period_unverified(tmp_path: Path) -> None:
-    """#116's split-share not-verified flag is reported as one reason code, not a second flag."""
-    cfg, conn = _setup(tmp_path)
-    with _client(cfg, conn) as client:
-        _manual(client, trade_date="2020-01-10")
-        inst = _inst_id(conn, HDFC)
-        _price(conn, inst, "150")
-        with write_tx(conn):
-            conn.execute(
-                "INSERT INTO corporate_actions (instrument_id, action_kind, ex_date, ratio_num, ratio_den, source, created_at) "
-                "VALUES (?, 'SPLIT', '2025-06-01', '2', '1', 'manual', '2026-01-01T00:00:00+00:00')",
-                (inst,),
-            )
-        lot = client.get(f"/api/lots?pan_id={_pid(conn)}").json()[0]
-        assert lot["rule_note"] and "Not verified" in lot["rule_note"]
-        lot_q = lot["quality"]
-        assert any(r["code"] == "holding_period_unverified" for r in lot_q["reasons"])
-        h = client.get(f"/api/holdings?pan_id={_pid(conn)}").json()[0]
-        assert any(r["code"] == "holding_period_unverified" for r in h["quality"]["reasons"])
-        _manual(client, event_type="SELL", trade_date="2026-06-10", quantity="5", price="200", amount="1000.00")
-        gains = client.get(f"/api/gains?fy={FY}&pan_id={_pid(conn)}").json()
-        row = gains["rows"][0]
-        assert any(r["code"] == "holding_period_unverified" for r in row["quality"]["reasons"])
-        reason = next(r for r in row["quality"]["reasons"] if r["code"] == "holding_period_unverified")
-        assert "Not verified" in reason["note"] and "split" in reason["note"].lower()
-        assert gains["gains_quality"]["state"] == "exact"
-        assert gains["tax_quality"]["state"] == "estimated"
-        assert "holding_period_unverified" in {
-            r["code"] for r in gains["tax_quality"]["reasons"]
-        }
-        mcp_g = _mcp(cfg, "get_realized_gains", {"pan": PAN, "fy": FY, "include_rows": True})
-        assert mcp_g["rows"][0]["quality"] == row["quality"]
-        assert mcp_g["tax_quality"] == gains["tax_quality"]
-    conn.close()

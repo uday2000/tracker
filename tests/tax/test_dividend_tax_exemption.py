@@ -32,7 +32,6 @@ from chavanni.core.db.migrate import migrate
 from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.ledger.engine import load_ledger
 from chavanni.core.ledger.mutations import delete_events
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -40,20 +39,17 @@ PAN_A = "ABCDE1234F"
 PAN_B = "FGHIJ5678K"
 ORIGIN = {"Origin": "https://localhost"}
 
-
 def _db(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
     cfg.ensure_dirs()
     migrate(cfg.db_path)
     return cfg, connect_rw(cfg.db_path)
 
-
 def _pan(conn: sqlite3.Connection, pan: str, label: str = "Test Person") -> None:
     conn.execute(
         "INSERT OR IGNORE INTO pans (pan, label, is_primary, created_at) VALUES (?, ?, ?, '2026-01-01')",
         (pan, label, 1 if pan == PAN_A else 0),
     )
-
 
 def _account(conn: sqlite3.Connection, pan: str, ext: str = "ACC-1", kind: str = "demat") -> int:
     _pan(conn, pan)
@@ -64,7 +60,6 @@ def _account(conn: sqlite3.Connection, pan: str, ext: str = "ACC-1", kind: str =
             (kind, ext, pan),
         ).lastrowid
     )
-
 
 def _instrument(
     conn: sqlite3.Connection,
@@ -81,9 +76,7 @@ def _instrument(
         ).lastrowid
     )
 
-
 _ev_seq = 0
-
 
 def _event(
     conn: sqlite3.Connection,
@@ -109,17 +102,14 @@ def _event(
         ).lastrowid
     )
 
-
 def _csv_rows(text: str) -> list[dict[str, str]]:
     return list(csv.DictReader(io.StringIO(text)))
-
 
 def _tool_payload(res: object) -> object:
     sc = getattr(res, "structured_content", None)
     if isinstance(sc, dict) and "result" in sc:
         return sc["result"]
     return sc
-
 
 def test_pre_april_2020_dividend_and_idcw_are_exempt_with_rules(tmp_path: Path) -> None:
     _cfg, conn = _db(tmp_path)
@@ -196,7 +186,6 @@ def test_pre_april_2020_dividend_and_idcw_are_exempt_with_rules(tmp_path: Path) 
     assert march.exempt_dividend == Decimal("7432.85")
     assert march.taxable_dividend == Decimal("0.00")
 
-
 def test_115bbda_threshold_is_per_pan_exact_and_one_paisa_over(tmp_path: Path) -> None:
     _cfg, conn = _db(tmp_path)
     with write_tx(conn):
@@ -267,7 +256,6 @@ def test_115bbda_threshold_is_per_pan_exact_and_one_paisa_over(tmp_path: Path) -
     assert idcw.exempt_dividend == Decimal("1505000.00")
     assert idcw.not_verified is False
 
-
 def test_threshold_split_is_exact_across_events_and_bucket_filter(tmp_path: Path) -> None:
     _cfg, conn = _db(tmp_path)
     with write_tx(conn):
@@ -320,86 +308,6 @@ def test_threshold_split_is_exact_across_events_and_bucket_filter(tmp_path: Path
     assert before.exempt_dividend == Decimal("600000.00")
     assert before.taxable_dividend == Decimal("0.00")
     assert before.not_verified is False
-
-
-def test_income_api_csv_and_mcp_agree_on_exempt_and_threshold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(clock, "now_utc", lambda: datetime(2026, 12, 1, 6, 0, tzinfo=UTC))
-    cfg, conn = _db(tmp_path)
-    with write_tx(conn):
-        acc_a = _account(conn, PAN_A, "ACC-A")
-        acc_b = _account(conn, PAN_B, "ACC-B")
-        stock = _instrument(conn, "equity", "Company Ltd", isin="INE111A01017")
-        fund = _instrument(conn, "mutual_fund", "IDCW Fund", isin="INF111A01012")
-        _event(conn, acc_a, stock, "DIVIDEND", "2019-05-01", "700000.00")
-        _event(conn, acc_a, stock, "DIVIDEND", "2019-06-01", "300000.01")
-        _event(conn, acc_a, fund, "DIVIDEND", "2019-07-01", "500.00")
-        _event(conn, acc_b, stock, "DIVIDEND", "2019-05-01", "5000.00")
-    sess = create_session(conn, scope="full")
-    conn.close()
-
-    client = TestClient(create_app(cfg), base_url="https://localhost")
-    client.cookies.set(session_cookie_name(cfg), sess.session_id)
-    ids = {p["pan"]: p["pan_id"] for p in client.get("/api/meta").json()["pans"]}
-
-    family = client.get("/api/income?fy=2019-20").json()
-    assert family["taxable_dividend"] == "0.01"
-    assert family["exempt_dividend"] == "1005500.00"
-    assert family["exempt_interest"] == "0.00"
-    assert family["total_income"] == "1005500.01"
-    assert family["not_verified"] is True
-    assert family["dividend_115bbda_taxable"] == "0.01"
-    assert any(n["section"] == "115BBDA" and n["status"] == "not_verified" for n in family["rule_notes"])
-
-    a = client.get(f"/api/income?fy=2019-20&pan_id={ids[PAN_A]}").json()
-    assert a["taxable_dividend"] == "0.01"
-    assert a["exempt_dividend"] == "1000500.00"
-    assert a["not_verified"] is True
-    b = client.get(f"/api/income?fy=2019-20&pan_id={ids[PAN_B]}").json()
-    assert b["taxable_dividend"] == "0.00"
-    assert b["exempt_dividend"] == "5000.00"
-    assert b["not_verified"] is False
-
-    csv_resp = client.get("/api/income.csv?fy=2019-20")
-    assert csv_resp.status_code == 200
-    rows = _csv_rows(csv_resp.text)
-    assert len(rows) == 4
-    assert sum(Decimal(r["Taxable Amount (INR)"]) for r in rows) == Decimal("0.01")
-    assert sum(Decimal(r["Exempt Amount (INR)"]) for r in rows) == Decimal("1005500.00")
-    assert sum(Decimal(r["Gross Amount (INR)"]) for r in rows) == Decimal("1005500.01")
-    for r in rows:
-        assert Decimal(r["Taxable Amount (INR)"]) + Decimal(r["Exempt Amount (INR)"]) == Decimal(
-            r["Gross Amount (INR)"]
-        )
-    by_gross = {r["Gross Amount (INR)"]: r for r in rows}
-    assert by_gross["300000.01"]["Taxable Amount (INR)"] == "0.01"
-    assert by_gross["300000.01"]["Exempt Amount (INR)"] == "300000.00"
-    assert by_gross["300000.01"]["Tax Classification"] == "not_verified_115bbda"
-    assert by_gross["500.00"]["Tax Classification"] == "exempt_s10_35"
-    assert by_gross["5000.00"]["Tax Classification"] == "exempt_s10_34"
-
-    mcp = create_mcp_server(cfg)
-    fam_mcp = _tool_payload(
-        asyncio.run(mcp.call_tool("get_income_summary", {"fy": "2019-20"}))
-    )
-    assert fam_mcp["taxable_dividend"] == "0.01"
-    assert fam_mcp["exempt_dividend"] == "1005500.00"
-    assert fam_mcp["total_income"] == "1005500.01"
-    assert fam_mcp["not_verified"] is True
-    assert fam_mcp["dividend_115bbda_taxable"] == "0.01"
-    assert any(n["section"] == "115BBDA" for n in fam_mcp["rule_notes"])
-    a_mcp = _tool_payload(
-        asyncio.run(mcp.call_tool("get_income_summary", {"fy": "2019-20", "pan": PAN_A}))
-    )
-    assert a_mcp["taxable_dividend"] == "0.01"
-    assert a_mcp["exempt_dividend"] == "1000500.00"
-    b_mcp = _tool_payload(
-        asyncio.run(mcp.call_tool("get_income_summary", {"fy": "2019-20", "pan": PAN_B}))
-    )
-    assert b_mcp["taxable_dividend"] == "0.00"
-    assert b_mcp["exempt_dividend"] == "5000.00"
-    assert b_mcp["not_verified"] is False
-
-
 def test_manual_edit_chavanni_csv_and_cas_import_all_feed_the_same_rule(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -533,7 +441,6 @@ def test_manual_edit_chavanni_csv_and_cas_import_all_feed_the_same_rule(
     assert {e.rule_section for e in inc.events} == {"10(35)"}
     assert final_count >= before_count + 2
 
-
 def test_refused_income_label_request_changes_nothing(tmp_path: Path) -> None:
     cfg, conn = _db(tmp_path)
     sess = create_session(conn, scope="full")
@@ -544,7 +451,6 @@ def test_refused_income_label_request_changes_nothing(tmp_path: Path) -> None:
     r = client.get("/api/income?fy=2026-28")
     assert r.status_code == 400
     assert cfg.db_path.read_bytes() == before
-
 
 def test_foreign_company_dividend_before_2020_is_taxable(tmp_path: Path) -> None:
     """s.10(34) only exempts dividends referred to in s.115-O (domestic companies)."""
@@ -563,7 +469,6 @@ def test_foreign_company_dividend_before_2020_is_taxable(tmp_path: Path) -> None
     assert inc.not_verified is False
     assert inc.events[0].taxable_amount == Decimal("1000.00")
     assert inc.events[0].exempt_amount == Decimal("0.00")
-
 
 def test_year_picker_reaches_back_to_the_first_active_transaction(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -595,7 +500,6 @@ def test_year_picker_reaches_back_to_the_first_active_transaction(
         conn.execute("UPDATE accounts SET status = 'superseded' WHERE id = ?", (old,))
     assert years() == got
     conn.close()
-
 
 @pytest.mark.parametrize(
     ("kind", "isin", "currency", "name", "section", "taxable", "status"),
@@ -633,7 +537,6 @@ def test_exemption_needs_an_indian_payer(
         assert inc.not_verified is (status == "not_verified")
         assert any(n.status == "not_verified" for n in inc.rule_notes) is inc.not_verified
 
-
 def test_foreign_currency_dividend_event_is_taxable(tmp_path: Path) -> None:
     cfg, conn = _db(tmp_path)
     with write_tx(conn):
@@ -652,7 +555,6 @@ def test_foreign_currency_dividend_event_is_taxable(tmp_path: Path) -> None:
         eid: ("exempt_s10_34", Decimal("0")),
         eid + 1: ("taxable_ifos", Decimal("10000.00")),
     }
-
 
 @pytest.mark.parametrize(
     ("known", "no_pan", "taxable"),

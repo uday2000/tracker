@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from mcp.server.mcpserver.exceptions import ToolError
 
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw
@@ -19,8 +18,7 @@ from chavanni.core.ingest.parsers import cas_pdf, mapped_columns
 from chavanni.core.ingest.parsers.cas_pdf import parse_cas_pdf
 from chavanni.core.ingest.parsers.zerodha import parse_zerodha_tradebook
 from chavanni.core.seed_demo import seed_demo_data
-from chavanni.core.settings import create_mcp_token
-from chavanni.mcp.server import create_mcp_server
+
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 from chavanni.web.request_limits import JSON_REQUEST_LIMIT, request_limit
@@ -29,7 +27,6 @@ ORIGIN = {"Origin": "https://localhost"}
 ACCEPT = {"Accept": "application/json, text/event-stream"}
 PAN_A = "ABCDE1234F"
 PAN_B = "FGHIJ5678K"
-
 
 def _setup(tmp_path: Path) -> tuple[Config, Any, TestClient, str, str]:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
@@ -42,7 +39,6 @@ def _setup(tmp_path: Path) -> tuple[Config, Any, TestClient, str, str]:
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return cfg, conn, client, sess.session_id, ids[PAN_A]
-
 
 async def _raw_http(
     app: Any,
@@ -85,11 +81,9 @@ async def _raw_http(
     status = next(m["status"] for m in messages if m["type"] == "http.response.start")
     return status, calls
 
-
 # ---------------------------------------------------------------------------
 # Finding 4: every method / path authenticated before body, small GET/HEAD bodies
 # ---------------------------------------------------------------------------
-
 
 def test_head_get_delete_options_are_authenticated_and_small_bodies(tmp_path: Path) -> None:
     cfg, conn, _client, session, _pid = _setup(tmp_path)
@@ -167,107 +161,9 @@ def test_head_get_delete_options_are_authenticated_and_small_bodies(tmp_path: Pa
 
     asyncio.run(run())
 
-
 # ---------------------------------------------------------------------------
 # Finding 5: limited token gives the exact same error for hidden and missing
 # ---------------------------------------------------------------------------
-
-
-def _tool_text(client: TestClient, token: str, tool: str, args: dict | None = None) -> str:
-    r = client.post(
-        "/mcp",
-        json={
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": tool, "arguments": args or {}},
-        },
-        headers={"Authorization": f"Bearer {token}", **ACCEPT},
-    )
-    assert r.status_code == 200, r.text
-    res = (r.json().get("result") or {})
-    if not res.get("isError"):
-        return ""
-    return " ".join(str(c.get("text") or "") for c in res.get("content", []))
-
-
-def test_limited_mcp_token_cannot_tell_hidden_from_missing(tmp_path: Path) -> None:
-    cfg, conn, client, _session, pan_a_id = _setup(tmp_path)
-    _, _, full = create_mcp_token(conn, "full")
-    _, _, limited = create_mcp_token(conn, "A only", allowed_pan_ids=[pan_a_id])
-    ids = {r["pan"]: r["pan_id"] for r in conn.execute("SELECT pan, pan_id FROM pans")}
-    a_inst = {
-        int(r[0])
-        for r in conn.execute(
-            "SELECT DISTINCT e.instrument_id FROM ledger_events e JOIN accounts a ON a.id=e.account_id "
-            "WHERE a.owner_pan = ?",
-            (PAN_A,),
-        )
-    }
-    b_inst = {
-        int(r[0])
-        for r in conn.execute(
-            "SELECT DISTINCT e.instrument_id FROM ledger_events e JOIN accounts a ON a.id=e.account_id "
-            "WHERE a.owner_pan = ?",
-            (PAN_B,),
-        )
-    }
-    hidden_inst = sorted(b_inst - a_inst)
-    assert hidden_inst, "seed data should have a Meera-only instrument"
-    mcp = create_mcp_server(cfg)
-    with client:
-        # Every tool taking a person gives the same error for the hidden person and a missing one.
-        pan_tools = [
-            "get_overview",
-            "get_data_health",
-            "get_holdings",
-            "get_unmatched_sales",
-            "get_lots",
-            "list_events",
-            "get_reconcile_status",
-            "get_realized_gains",
-            "get_tax_harvesting",
-            "get_look_through",
-            "get_income_summary",
-        ]
-        for tool in pan_tools:
-            hidden = [
-                _tool_text(client, limited, tool, {"pan": PAN_B}),
-                _tool_text(client, limited, tool, {"pan": ids[PAN_B]}),
-            ]
-            missing = [
-                _tool_text(client, limited, tool, {"pan": "ZZZZZ9999Z"}),
-                _tool_text(client, limited, tool, {"pan": "p000000000000"}),
-            ]
-            assert hidden[0] and hidden[0] == hidden[1] == missing[0] == missing[1], (
-                tool,
-                hidden,
-                missing,
-            )
-        # A hidden instrument id and a missing one give the same error.
-        for tool in ("get_lots", "list_events"):
-            hidden = _tool_text(client, limited, tool, {"instrument_id": hidden_inst[0]})
-            missing = _tool_text(client, limited, tool, {"instrument_id": 99999999})
-            assert hidden and hidden == missing, (tool, hidden, missing)
-            assert "Unknown instrument_id" in hidden
-        # Unknown argument names are errors rather than silently ignored.
-        for tool in ("get_realized_gains", "list_events", "get_overview"):
-            args = {"pan_id": "nobody"} if tool != "get_overview" else {"unexpected": 1}
-            text = _tool_text(client, full, tool, args)
-            assert text and ("Unknown argument" in text or "Valid arguments:" in text), (tool, text)
-            with pytest.raises(ToolError):
-                asyncio.run(mcp.call_tool(tool, args))
-        # An unknown event_type is an error that names the valid ones.
-        text = _tool_text(client, full, "list_events", {"event_type": "SALE"})
-        assert "Unknown event_type" in text and "Valid event types" in text and "BUY" in text
-    conn.close()
-
-
-# ---------------------------------------------------------------------------
-# Finding 1/2/3: all PDFs in a limited child; no in-process preflight
-# ---------------------------------------------------------------------------
-
-
 def test_corrupt_pdf_is_parsed_only_in_child(monkeypatch: pytest.MonkeyPatch) -> None:
     def explode(*_args: object, **_kwargs: object) -> object:
         raise AssertionError("PDF must not be parsed in the parent process")
@@ -275,7 +171,6 @@ def test_corrupt_pdf_is_parsed_only_in_child(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(cas_pdf, "_parse_cas_pdf_local", explode)
     with pytest.raises(IngestionError):
         parse_cas_pdf(b"%PDF-1.4\nnot-actually-valid-xref-trailer")
-
 
 def test_pdf_child_cannot_start_gives_one_plain_message(monkeypatch: pytest.MonkeyPatch) -> None:
     import subprocess
@@ -287,11 +182,9 @@ def test_pdf_child_cannot_start_gives_one_plain_message(monkeypatch: pytest.Monk
     with pytest.raises(IngestionError, match="refused"):
         parse_cas_pdf(b"%PDF-1.4\nnot-actually-valid-xref-trailer")
 
-
 # ---------------------------------------------------------------------------
 # Finding 6: workbooks are parsed in the limited child too
 # ---------------------------------------------------------------------------
-
 
 def _tradebook_xlsx() -> bytes:
     import openpyxl
@@ -305,7 +198,6 @@ def _tradebook_xlsx() -> bytes:
     wb.save(buf)
     wb.close()
     return buf.getvalue()
-
 
 def test_excel_workbooks_open_only_in_child(monkeypatch: pytest.MonkeyPatch) -> None:
     import openpyxl
@@ -321,12 +213,10 @@ def test_excel_workbooks_open_only_in_child(monkeypatch: pytest.MonkeyPatch) -> 
     table = mapped_columns._read_xlsx(raw, None)
     assert table.header_row is not None and table.rows
 
-
 # ---------------------------------------------------------------------------
 # Second review: confirmations in save keys, imported holdings, leap-day schedules,
 # file names inside longer words and undo text
 # ---------------------------------------------------------------------------
-
 
 def _manual(pan: str, **overrides: object) -> dict[str, object]:
     body: dict[str, object] = {
@@ -346,7 +236,6 @@ def _manual(pan: str, **overrides: object) -> dict[str, object]:
     }
     body.update(overrides)
     return body
-
 
 def test_record_anyway_confirmation_is_not_part_of_the_save_key(tmp_path: Path) -> None:
     cfg, conn, client, _session, _pid = _setup(tmp_path)
@@ -385,7 +274,6 @@ def test_record_anyway_confirmation_is_not_part_of_the_save_key(tmp_path: Path) 
         detail = other.json()["detail"]
         assert "first entry was saved" in detail and "save key" not in detail.lower()
 
-
 def test_manual_add_to_existing_imported_holding_keeps_its_long_name_and_isin(tmp_path: Path) -> None:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
     cfg.ensure_dirs()
@@ -422,7 +310,6 @@ def test_manual_add_to_existing_imported_holding_keeps_its_long_name_and_isin(tm
         assert conn.execute("SELECT count(*) FROM instruments").fetchone()[0] == 1
     conn.close()
 
-
 def test_leap_day_schedule_is_accepted(tmp_path: Path) -> None:
     cfg, conn, client, _session, _pid = _setup(tmp_path)
     with client:
@@ -435,7 +322,6 @@ def test_leap_day_schedule_is_accepted(tmp_path: Path) -> None:
         next_run = r.json().get("next_run_at") or ""
         assert "2028-02-29" in next_run, r.json()
     conn.close()
-
 
 def test_file_names_mask_pans_inside_longer_words_and_known_pans(tmp_path: Path) -> None:
     from chavanni.core.log_redaction import mask_pans_in_filename
@@ -466,7 +352,6 @@ def test_file_names_mask_pans_inside_longer_words_and_known_pans(tmp_path: Path)
         names = [r["filename"] for r in rows]
         assert all("ABCDE" not in n for n in names), names
     conn.close()
-
 
 def test_pdf_child_keeps_password_out_of_argv_and_env_and_treats_nul_as_wrong(
     monkeypatch: pytest.MonkeyPatch,

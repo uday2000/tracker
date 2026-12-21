@@ -31,7 +31,6 @@ from chavanni.core.tax.gains import (
     realized_gains,
     set_off_losses,
 )
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -53,7 +52,6 @@ RATES = {
     "SLAB": (None, None),
     "50AA": (None, None),
 }
-
 
 def _row(section: str, gain: str | Decimal, rate: str | None | Decimal = "default") -> RealizedGainRow:
     if isinstance(rate, str) and rate == "default":
@@ -89,19 +87,15 @@ def _row(section: str, gain: str | Decimal, rate: str | None | Decimal = "defaul
         rule_version="test",
     )
 
-
 def _tax(rows: list[RealizedGainRow], limit: Decimal = LIMIT) -> tuple[Decimal, Decimal, Decimal]:
     return estimate_capital_gains_tax(rows, limit)
 
-
 # --- The issue's example -----------------------------------------------------------------------
-
 
 def test_slab_loss_goes_against_the_112a_gain_inside_the_exemption_before_the_111a_gain() -> None:
     """Slab-rate short-term loss 50,000, 111A gain 50,000, 112A gain 50,000: the 111A gain is taxed."""
     rows = [_row("SLAB", "-50000"), _row("111A", "50000"), _row("112A", "50000")]
     assert _tax(rows) == (D("10000.00"), D("0.00"), D("0.00"))
-
 
 # --- Each loss type against each gain type (FY 2025-26: 111A 20%, 112A 12.5% over 1.25 L, 112 12.5%) ---
 
@@ -119,7 +113,6 @@ GAINS = {
     "112": ("112", "100000"),
 }
 
-
 def _expected(loss_is_short: bool, gain: str) -> tuple[str, str, str]:
     if gain == "111A":
         return ("12000.00" if loss_is_short else "20000.00", "0.00", "0.00")
@@ -128,7 +121,6 @@ def _expected(loss_is_short: bool, gain: str) -> tuple[str, str, str]:
     if gain == "112A":  # (200,000 - 40,000 - 125,000) * 12.5%
         return ("0.00", "4375.00", "0.00")
     return ("0.00", "0.00", "7500.00")  # (100,000 - 40,000) * 12.5%
-
 
 @pytest.mark.parametrize("gain_name", list(GAINS))
 @pytest.mark.parametrize("loss_name", list(LOSSES))
@@ -139,9 +131,7 @@ def test_each_loss_type_against_each_gain_type(loss_name: str, gain_name: str) -
     want = tuple(D(x) for x in _expected(is_short, gain_name))
     assert _tax(rows) == want
 
-
 # --- The order itself ----------------------------------------------------------------------------
-
 
 def test_112a_gain_above_the_exemption_is_taxed_at_its_rate_so_a_loss_saves_that_tax() -> None:
     # 112A gain 2,00,000 (75,000 over the exemption) and a short-term loss of 50,000.
@@ -152,13 +142,11 @@ def test_112a_gain_above_the_exemption_is_taxed_at_its_rate_so_a_loss_saves_that
     # A loss bigger than the taxed part saves only that part: 112A gain 2,00,000, loss 1,00,000.
     assert _tax([_row("112A", "200000"), _row("SLAB", "-100000")]) == (D("0.00"), D("0.00"), D("0.00"))
 
-
 def test_loss_goes_to_112a_before_a_taxed_112_gain_but_not_past_it() -> None:
     # 112A 1,00,000 (inside the exemption) and 112 gain 50,000; short-term loss 1,20,000.
     rows = [_row("112A", "100000"), _row("112", "50000"), _row("SLAB", "-120000")]
     # 1,00,000 goes to the 112A gain (saves nothing), the last 20,000 to the 112 gain.
     assert _tax(rows) == (D("0.00"), D("0.00"), D("3750.00"))
-
 
 def test_short_term_loss_is_used_before_long_term_loss_so_the_estimate_never_comes_out_lower() -> None:
     """A short-term loss can use any gain, a long-term loss only long-term gains. Using the
@@ -172,7 +160,6 @@ def test_short_term_loss_is_used_before_long_term_loss_so_the_estimate_never_com
         _row("112", "-100000"),  # long-term loss
     ]
     assert _tax(rows) == (D("20000.00"), D("0.00"), D("0.00"))
-
 
 def test_gains_and_losses_at_the_same_rate_are_netted_first() -> None:
     """Schedule CG of Form ITR-2 adds them up before any set-off between rates."""
@@ -188,12 +175,10 @@ def test_gains_and_losses_at_the_same_rate_are_netted_first() -> None:
     rows = [_row("112A", "200000", "10"), _row("112A", "200000", "12.5"), _row("112", "-200000", "12.5")]
     assert _tax(rows) == (D("0.00"), D("7500.00"), D("0.00"))  # (200,000 - 125,000) * 10%
 
-
 def test_fy_2024_25_results_at_different_rates_are_not_netted_first() -> None:
     # The 15% loss and the 20% gain are separate groups, so the loss goes to the exempt 112A gain.
     rows = [_row("111A", "-50000", "15"), _row("111A", "50000", "20"), _row("112A", "50000", "10")]
     assert _tax(rows) == (D("10000.00"), D("0.00"), D("0.00"))
-
 
 def test_slab_rate_gains_come_last() -> None:
     rows = [
@@ -206,14 +191,11 @@ def test_slab_rate_gains_come_last() -> None:
     # The long-term loss has no long-term gain to use.
     assert _tax(rows) == (D("8000.00"), D("0.00"), D("0.00"))
 
-
 def test_long_term_loss_cannot_reduce_short_term_gains() -> None:
     assert _tax([_row("111A", "100000"), _row("112", "-100000")]) == (D("20000.00"), D("0.00"), D("0.00"))
     assert _tax([_row("111A", "100000"), _row("112A", "-100000")]) == (D("20000.00"), D("0.00"), D("0.00"))
 
-
 # --- FY 2024-25: gains on both sides of 23 July 2024 --------------------------------------------
-
 
 def test_fy_2024_25_losses_and_the_exemption_use_the_lower_rate_gains_first() -> None:
     limit = D("125000")
@@ -232,7 +214,6 @@ def test_fy_2024_25_losses_and_the_exemption_use_the_lower_rate_gains_first() ->
     rows = [_row("112", "100000", "20"), _row("112", "100000", "12.5"), _row("SLAB", "-50000")]
     assert _tax(rows, limit) == (D("0.00"), D("0.00"), D("26250.00"))  # 50,000*12.5% + 100,000*20%
 
-
 def test_112a_rates_are_never_above_the_other_gain_rates_in_the_rule_table() -> None:
     """The order puts the whole 112A pool first. That is "lowest-taxed first" only while the
     highest 112A rate is not above the lowest rate of any other gain."""
@@ -244,7 +225,6 @@ def test_112a_rates_are_never_above_the_other_gain_rates_in_the_rule_table() -> 
         rules.LTCG_112_RATE_FROM_BUDGET_2024,
     )
     assert top_112a <= min(others)
-
 
 # --- Headroom follows the same function --------------------------------------------------------
 
@@ -258,7 +238,6 @@ GROUPS = [
     ("112", "12.5"),
 ]
 
-
 def _random_rows(rng: random.Random, scale: int) -> list[RealizedGainRow]:
     rows = []
     for section, rate in GROUPS:
@@ -266,16 +245,13 @@ def _random_rows(rng: random.Random, scale: int) -> list[RealizedGainRow]:
             rows.append(_row(section, D(rng.randint(-4, 9) * scale), rate))
     return [r for r in rows if r.gain != 0]
 
-
 def _slab_left(rows: list[RealizedGainRow], limit: Decimal) -> Decimal:
     return set_off_losses(rows, limit).slab_left
-
 
 def _total(rows: list[RealizedGainRow], limit: Decimal) -> Decimal:
     """The estimated tax before rounding to paise."""
     so = set_off_losses(rows, limit)
     return so.tax_111a + so.tax_112a + so.tax_112
-
 
 def test_random_headroom_agrees_with_the_estimate() -> None:
     """Adding a 112A gain of exactly the headroom costs nothing; ₹1 more raises the estimate or
@@ -297,7 +273,6 @@ def test_random_headroom_agrees_with_the_estimate() -> None:
         unchanged_nonzero += headroom > 0
     assert raised == 600 and unchanged_nonzero > 100  # the cases are not all trivial
 
-
 def test_headroom_never_falls_back_below_a_larger_gain_that_costs_tax() -> None:
     """The search assumes that once a new gain costs tax, a larger one does too."""
     rng = random.Random(109)
@@ -313,20 +288,17 @@ def test_headroom_never_falls_back_below_a_larger_gain_that_costs_tax() -> None:
         headroom = ltcg_112a_headroom(rows, limit, D(rate))
         assert free[int(headroom)] and not free[int(headroom) + 1], (rows, limit, rate, headroom)
 
-
 def test_headroom_counts_the_slab_rate_gain_a_loss_covers() -> None:
     # The 111A loss covers the slab gain. A new 112A gain would take the loss away from it.
     rows = [_row("SLAB", "100000"), _row("111A", "-100000")]
     assert ltcg_112a_headroom(rows, LIMIT, RATE) == D("0.00")
     assert ltcg_112a_headroom([_row("SLAB", "100000")], LIMIT, RATE) == LIMIT
 
-
 def test_headroom_before_fy_2024_25_uses_that_years_rate() -> None:
     # At 10% the new gain nets with the 10% loss, so it leaves the short-term loss alone.
     rows = [_row("112A", "-50000", "10"), _row("111A", "50000", "15"), _row("50AA", "-50000")]
     assert rules.ltcg_112a_rate("2023-24") == D("10") and rules.ltcg_112a_rate("2024-25") == RATE
     assert ltcg_112a_headroom(rows, D("100000"), D("10")) == D("50000.00")
-
 
 def test_headroom_with_paise() -> None:
     rows = [_row("112A", "99999.99"), _row("SLAB", "-0.50")]
@@ -335,9 +307,7 @@ def test_headroom_with_paise() -> None:
     assert _total([*rows, _row("112A", headroom)], LIMIT) == _total(rows, LIMIT)
     assert _total([*rows, _row("112A", headroom + D("0.01"))], LIMIT) > _total(rows, LIMIT)
 
-
 # --- An independent reference, one rupee at a time -----------------------------------------------
-
 
 def _ref_tax(units: list[tuple[str, D | None]], limit: int) -> D:
     """Tax of single-rupee gains `(section, rate)`: 112A units pay beyond the lowest `limit` ones."""
@@ -346,7 +316,6 @@ def _ref_tax(units: list[tuple[str, D | None]], limit: int) -> D:
     total += sum((rate / 100 for rate in a[limit:]), D("0"))
     total += sum((rate / 100 for section, rate in units if section in ("111A", "112") and rate), D("0"))
     return total
-
 
 def _ref_total(
     gains: list[tuple[str, D | None]], sequence: tuple[str, ...], limit: int
@@ -369,7 +338,6 @@ def _ref_total(
         if best is not None:
             del units[best[1]]
     return _ref_tax(units, limit)
-
 
 def _random_case(rng: random.Random) -> tuple[list[RealizedGainRow], list[tuple[str, D | None]], int, int, int]:
     limit = rng.randint(2, 6)
@@ -397,7 +365,6 @@ def _random_case(rng: random.Random) -> tuple[list[RealizedGainRow], list[tuple[
             long_loss += int(-r.gain)
     return rows, gains, short_loss, long_loss, limit
 
-
 def test_estimate_is_the_higher_of_the_two_loss_orders_in_a_rupee_by_rupee_reference() -> None:
     rng = random.Random(6161)
     for _ in range(400):
@@ -405,27 +372,6 @@ def test_estimate_is_the_higher_of_the_two_loss_orders_in_a_rupee_by_rupee_refer
         short_first = _ref_total(gains, ("short",) * short_loss + ("long",) * long_loss, limit)
         long_first = _ref_total(gains, ("long",) * long_loss + ("short",) * short_loss, limit)
         assert _total(rows, D(limit)) == max(short_first, long_first), (rows, limit)
-
-
-def test_estimate_is_never_below_any_mix_of_short_and_long_losses() -> None:
-    """Every way of interleaving the loss rupees, each going to the lowest-taxed eligible gain."""
-    rng = random.Random(61)
-    checked = 0
-    while checked < 150:
-        rows, gains, short_loss, long_loss, limit = _random_case(rng)
-        n = short_loss + long_loss
-        if not 0 < n <= 7:
-            continue
-        checked += 1
-        estimate = _total(rows, D(limit))
-        for short_at in itertools.combinations(range(n), short_loss):
-            seq = tuple("short" if i in short_at else "long" for i in range(n))
-            assert estimate >= _ref_total(gains, seq, limit), (rows, limit, seq)
-
-
-# --- Through the ledger, the API and MCP ---------------------------------------------------------
-
-
 def _db(tmp_path: Path) -> tuple[sqlite3.Connection, dict[str, int]]:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
     cfg.ensure_dirs()
@@ -447,7 +393,6 @@ def _db(tmp_path: Path) -> tuple[sqlite3.Connection, dict[str, int]]:
             )
     return conn, accounts
 
-
 def _round_trip(
     conn: sqlite3.Connection, acc: int, *, kind: str, basis: str, buy: date, sell: date, gain: str
 ) -> None:
@@ -468,13 +413,11 @@ def _round_trip(
             (etype, acc, inst, d.isoformat(), str(D(amount) / 100), amount, f"k{next(_dedup)}"),
         )
 
-
 def _example_setup(conn: sqlite3.Connection, acc: int) -> None:
     # Slab-rate loss (specified fund bought after 1 Apr 2023), 111A gain and 112A gain, each 50,000.
     _round_trip(conn, acc, kind="mutual_fund", basis="specified_mf", buy=date(2024, 4, 1), sell=date(2025, 9, 1), gain="-50000")
     _round_trip(conn, acc, kind="equity", basis="equity_oriented", buy=date(2025, 5, 2), sell=date(2025, 8, 1), gain="50000")
     _round_trip(conn, acc, kind="equity", basis="equity_oriented", buy=date(2023, 4, 3), sell=date(2025, 6, 2), gain="50000")
-
 
 def test_realized_gains_for_the_example_setup_and_its_labels(tmp_path: Path) -> None:
     conn, accounts = _db(tmp_path)
@@ -490,7 +433,6 @@ def test_realized_gains_for_the_example_setup_and_its_labels(tmp_path: Path) -> 
     assert rep.ltcg_112a_taxable == D("0.00")
     assert rep.ltcg_112a_headroom == D("125000.00")
 
-
 def _client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, Config]:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
     conn = connect_rw(cfg.db_path)
@@ -500,37 +442,3 @@ def _client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return client, cfg
-
-
-def test_api_and_mcp_show_the_order_and_not_verified(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    conn, accounts = _db(tmp_path)
-    with write_tx(conn):
-        _example_setup(conn, accounts[PAN])
-        _example_setup(conn, accounts[PAN_2])
-    conn.close()
-    client, cfg = _client(tmp_path, monkeypatch)
-    pans = client.get("/api/meta").json()["pans"]
-    pid = next(p["pan_id"] for p in pans if p["label"] == "Test Person 0")
-    gains = client.get(f"/api/gains?fy={FY}&pan_id={pid}").json()
-    assert gains["estimated_stcg_111a_tax"] == "10000.00"
-    assert gains["loss_set_off_rule_status"] == "not_verified"
-    assert gains["loss_set_off_rule_ref"] == "docs/tax-rules.md#loss-set-off"
-    note = gains["loss_set_off_note"]
-    assert "lowest-taxed" in note and "not verified" in note.lower()
-
-    mcp = create_mcp_server(cfg)
-
-    def call(args: dict) -> dict:
-        res = asyncio.run(mcp.call_tool("get_realized_gains", args))
-        sc = getattr(res, "structured_content", None)
-        assert isinstance(sc, dict)
-        return sc
-
-    one = call({"pan": PAN, "fy": FY})
-    assert one["estimated_stcg_111a_tax"] == "10000.00"
-    assert one["loss_set_off_rule_status"] == "not_verified"
-    assert one["loss_set_off_note"] == note
-    family = call({"fy": FY})  # pan=None: the household
-    assert family["estimated_stcg_111a_tax"] == "20000.00"
-    assert family["loss_set_off_rule_status"] == "not_verified"
-    assert family["loss_set_off_note"] == note

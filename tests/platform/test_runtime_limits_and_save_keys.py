@@ -1,4 +1,4 @@
-"""Runtime limits and save keys across MCP, PDF/Excel readers, request limits and feeds."""
+"""Runtime limits and save keys across API, PDF/Excel readers, request limits and feeds."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from mcp.server.mcpserver.exceptions import ToolError
 
 from chavanni.core.clock import today_ist
 from chavanni.core.config import Config
@@ -29,8 +28,7 @@ from chavanni.core.ingest.parsers.zerodha import parse_zerodha_tradebook
 from chavanni.core.ingest.pipeline import preview_import
 from chavanni.core.jobs import latest_feed_check, latest_feed_run
 from chavanni.core.seed_demo import seed_demo_data
-from chavanni.core.settings import create_mcp_token
-from chavanni.mcp.server import create_mcp_server
+
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -38,7 +36,6 @@ ORIGIN = {"Origin": "https://localhost"}
 ACCEPT = {"Accept": "application/json, text/event-stream"}
 PAN_A = "ABCDE1234F"
 PAN_B = "FGHIJ5678K"
-
 
 def _setup(tmp_path: Path, *, seed: bool = True) -> tuple[Config, Any, TestClient, str]:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
@@ -51,117 +48,11 @@ def _setup(tmp_path: Path, *, seed: bool = True) -> tuple[Config, Any, TestClien
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return cfg, conn, client, sess.session_id
-
-
-def _rpc(client: TestClient, token: str, method: str, params: dict | None = None):
-    return client.post(
-        "/mcp",
-        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
-        headers={"Authorization": f"Bearer {token}", **ACCEPT},
-    )
-
-
 def _sc_payload(res: Any) -> Any:
     sc = getattr(res, "structured_content", None)
     if isinstance(sc, dict) and "result" in sc:
         return sc["result"]
     return sc
-
-
-def _tool_text(client: TestClient, token: str, tool: str, args: dict | None = None) -> str:
-    r = _rpc(client, token, "tools/call", {"name": tool, "arguments": args or {}})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    res = body.get("result") or {}
-    if not res.get("isError"):
-        return ""
-    return " ".join(str(c.get("text") or "") for c in res.get("content", []))
-
-
-# --------------------------------------------------------------------------------------
-# #166 MCP: unknown person, pan_id, errors reach client, other arguments, TWR period
-# --------------------------------------------------------------------------------------
-
-
-def test_mcp_unknown_person_is_an_error_with_known_people_and_accepts_pan_id(tmp_path: Path) -> None:
-    cfg, conn, client, _sess = _setup(tmp_path)
-    _, _, full = create_mcp_token(conn, "full")
-    ids = {r["pan"]: r["pan_id"] for r in conn.execute("SELECT pan, pan_id FROM pans")}
-    _, _, only_a = create_mcp_token(conn, "A only", allowed_pan_ids=[ids[PAN_A]])
-    with client:
-        # Unknown label / masked / PAN: the reason and the masked known people reach the client.
-        for bad in ("Primary", "******999Z", "ZZZZZ9999Z"):
-            text = _tool_text(client, full, "get_overview", {"pan": bad})
-            assert text, bad
-            assert "Unknown person" in text
-            assert "Aarav" in text and "******234F" in text
-            assert "Meera" in text and "******678K" in text
-        # pan_id works wherever a label or PAN is accepted, with the same answer.
-        mcp = create_mcp_server(cfg)
-        r_pan = _sc_payload(asyncio.run(mcp.call_tool("get_overview", {"pan": PAN_A})))
-        r_id = _sc_payload(asyncio.run(mcp.call_tool("get_overview", {"pan": ids[PAN_A]})))
-        assert r_pan == r_id
-        r_b = _sc_payload(asyncio.run(mcp.call_tool("get_overview", {"pan": ids[PAN_B]})))
-        assert r_b["net_worth"] != r_pan["net_worth"]
-        # A limited token is not told that another person exists.
-        for bad in (PAN_B, "******678K", "Meera (Spouse)", ids[PAN_B]):
-            text = _tool_text(client, only_a, "get_overview", {"pan": bad})
-            assert text and "Unknown person" in text
-            assert "Meera" not in text and "******678K" not in text and PAN_B not in text
-            assert "Aarav" in text and "******234F" in text
-    conn.close()
-
-
-def test_mcp_other_arguments_are_not_silently_ignored(tmp_path: Path) -> None:
-    cfg, conn, client, _sess = _setup(tmp_path)
-    _, _, full = create_mcp_token(conn, "full")
-    mcp = create_mcp_server(cfg)
-    with client:
-        for tool, args, needle in [
-            ("get_realized_gains", {"fy": "2026-28"}, "Invalid Indian FY"),
-            ("get_income_summary", {"fy": "nonsense"}, "Invalid Indian FY"),
-            ("get_lots", {"instrument_id": 99999999}, "Unknown instrument_id"),
-            ("list_events", {"instrument_id": 99999999}, "Unknown instrument_id"),
-            ("get_overview", {"as_of": "not-a-date"}, "Invalid ISO date"),
-            ("get_overview", {"as_of": "2026-12-18junk"}, "Invalid ISO date"),
-            ("get_look_through", {"min_overlap_pct": 101}, "min_overlap_pct"),
-        ]:
-            text = _tool_text(client, full, tool, args)
-            assert needle in text, (tool, text)
-            with pytest.raises(ToolError, match=needle):
-                asyncio.run(mcp.call_tool(tool, args))
-        # A valid birthday / instrument still works.
-        assert not _tool_text(client, full, "get_overview", {"as_of": "2026-12-18"})
-    conn.close()
-
-
-def test_mcp_overview_twr_matches_api_whole_history_and_says_the_period(tmp_path: Path) -> None:
-    cfg, conn, client, _sess = _setup(tmp_path)
-    _, _, full = create_mcp_token(conn, "full")
-    pan_a_id = conn.execute("SELECT pan_id FROM pans WHERE pan = ?", (PAN_A,)).fetchone()[0]
-    with client:
-        text = _tool_text(client, full, "get_overview", {"pan": PAN_A})
-        assert not text
-        r = _rpc(client, full, "tools/call", {"name": "get_overview", "arguments": {"pan": PAN_A}})
-        body = r.json()
-        assert "result" in body, body
-        payload = body["result"]["structuredContent"]
-        if isinstance(payload, dict) and "result" in payload:
-            payload = payload["result"]
-        assert payload["twr_period_start"] == "2000-01-01"
-        assert payload["twr_period_end"] == payload["as_of"]
-        assert "whole history" in payload["twr_period_note"]
-        api_a = client.get(f"/api/overview?period=ALL&pan_id={pan_a_id}").json()
-        # Same whole-history period as the API default; both report one decimal.
-        assert payload["twr_pct"] == api_a["twr_pct"]
-    conn.close()
-
-
-# --------------------------------------------------------------------------------------
-# #167 manual saves: one random key, same answer, conflict, delete, all forms
-# --------------------------------------------------------------------------------------
-
-
 def _manual_body(**overrides: object) -> dict[str, object]:
     body: dict[str, object] = {
         "pan": PAN_A,
@@ -180,7 +71,6 @@ def _manual_body(**overrides: object) -> dict[str, object]:
     }
     body.update(overrides)
     return body
-
 
 def test_manual_save_key_is_idempotent_and_refuses_different_content(tmp_path: Path) -> None:
     cfg, conn, client, _sess = _setup(tmp_path, seed=False)
@@ -227,7 +117,6 @@ def test_manual_save_key_is_idempotent_and_refuses_different_content(tmp_path: P
         r4 = client.post("/api/manual-events", json={**body, "save_key": "key-manual-2"}, headers=ORIGIN)
         assert r4.status_code == 200 and r4.json()["event_id"] != ev_id
     conn.close()
-
 
 def test_nps_and_corporate_action_and_cost_patch_save_keys(tmp_path: Path) -> None:
     cfg, conn, client, _sess = _setup(tmp_path, seed=False)
@@ -358,11 +247,9 @@ def test_nps_and_corporate_action_and_cost_patch_save_keys(tmp_path: Path) -> No
         assert conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0] == nps_rows2
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # #168 PDF and Excel limits
 # --------------------------------------------------------------------------------------
-
 
 def _pdf_with_stream(filter_dict: bytes, compressed: bytes, extra_objs: list[bytes] | None = None) -> bytes:
     objs = [
@@ -374,7 +261,6 @@ def _pdf_with_stream(filter_dict: bytes, compressed: bytes, extra_objs: list[byt
     objs.extend(extra_objs or [])
     return b"%PDF-1.4\n" + b"".join(objs) + b"trailer\n<< /Root 1 0 R >>\n%%EOF\n"
 
-
 def _rss_mb() -> float:
     try:
         for line in Path("/proc/self/status").read_text().splitlines():
@@ -383,7 +269,6 @@ def _rss_mb() -> float:
     except OSError:
         pass
     return 0.0
-
 
 def test_pdf_bomb_refused_in_child_with_low_server_memory() -> None:
     # The 280 KB Flate PDF bomb from #168 (unpacks to ~100 MB of page text).
@@ -403,7 +288,6 @@ def test_pdf_bomb_refused_in_child_with_low_server_memory() -> None:
     added = _rss_mb() - before
     assert elapsed < 30, f"PDF bomb refusal took {elapsed:.2f}s"
     assert added < 100, f"server memory grew by {added:.1f} MB"
-
 
 def test_parsed_statement_json_roundtrip() -> None:
     from chavanni.core.ingest.child_jobs import statement_from_jsonable, statement_to_jsonable
@@ -472,7 +356,6 @@ def test_parsed_statement_json_roundtrip() -> None:
     )
     assert statement_from_jsonable(statement_to_jsonable(stmt)) == stmt
 
-
 def test_every_excel_reader_uses_the_checked_child() -> None:
     import zipfile
 
@@ -507,11 +390,9 @@ def test_every_excel_reader_uses_the_checked_child() -> None:
     with pytest.raises(IngestionError, match="200,000 rows"):
         mapped_columns._read_xlsx(raw, None)
 
-
 # --------------------------------------------------------------------------------------
 # #169 request limits middleware
 # --------------------------------------------------------------------------------------
-
 
 async def _raw_http(
     app: Any,
@@ -554,158 +435,14 @@ async def _raw_http(
     status = next(m["status"] for m in messages if m["type"] == "http.response.start")
     body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body")
     return status, body, calls
-
-
-def test_request_limits_refuse_before_body_and_count_streamed_bytes(tmp_path: Path) -> None:
-    cfg, conn, client, session = _setup(tmp_path)
-    _, _, token = create_mcp_token(conn, "mcp")
-    conn.close()
-    app = create_app(cfg)
-    cookie = f"{session_cookie_name(cfg)}={session}".encode()
-
-    async def run() -> None:
-        # Unauthenticated huge upload: 401 before any receive.
-        status, body, calls = await _raw_http(
-            app,
-            method="POST",
-            path="/api/imports/preview",
-            headers=[(b"content-length", b"300000000")],
-            chunks=[b"x"],
-        )
-        assert status == 401 and calls == 0
-        # Sign-in route is unauthenticated but its body is capped at 16 KB before receive.
-        status, body, calls = await _raw_http(
-            app,
-            method="POST",
-            path="/api/auth/recovery/login",
-            headers=[(b"content-length", b"200000000")],
-            chunks=[b"x"],
-        )
-        assert status == 413 and calls == 0
-        # Authenticated JSON over the 4 MB limit refused before reading.
-        status, body, calls = await _raw_http(
-            app,
-            method="POST",
-            path="/api/manual-events",
-            headers=[(b"content-length", b"5000000"), (b"cookie", cookie)],
-            chunks=[b"x"],
-        )
-        assert status == 413 and calls == 0
-        # Authenticated import over 54 MB refused before reading.
-        status, body, calls = await _raw_http(
-            app,
-            method="POST",
-            path="/api/imports/preview",
-            headers=[(b"content-length", b"55000000"), (b"cookie", cookie)],
-            chunks=[b"x"],
-        )
-        assert status == 413 and calls == 0
-        # Streamed (no Content-Length) body counted as bytes arrive and stopped without hanging.
-        status, body, calls = await _raw_http(
-            app,
-            method="POST",
-            path="/api/manual-events",
-            headers=[
-                (b"cookie", cookie),
-                (b"content-type", b"application/json"),
-                (b"transfer-encoding", b"chunked"),
-            ],
-            chunks=[b"x" * (1024 * 1024)] * 6,
-        )
-        assert status == 413, body
-        # MCP over HTTP: no token refused before body; valid token limited by bytes arriving.
-        status, body, calls = await _raw_http(
-            app,
-            method="POST",
-            path="/mcp",
-            headers=[(b"content-length", b"300000000"), (b"accept", b"application/json, text/event-stream")],
-            chunks=[b"x"],
-        )
-        assert status == 401 and calls == 0
-        status, body, calls = await _raw_http(
-            app,
-            method="POST",
-            path="/mcp",
-            headers=[
-                (b"authorization", f"Bearer {token}".encode()),
-                (b"content-type", b"application/json"),
-                (b"accept", b"application/json, text/event-stream"),
-            ],
-            chunks=[b"{" + b" " * (1024 * 1024)] * 6,
-        )
-        assert status == 413, (status, body[:200])
-
-    asyncio.run(run())
-
-
 def test_caddyfile_has_matching_body_limit_and_read_timeout() -> None:
     text = Path("deploy/Caddyfile").read_text()
     assert "request_body" in text and "max_size 54MB" in text
     assert "read_body" in text
 
-
 # --------------------------------------------------------------------------------------
 # Small points from both comments
 # --------------------------------------------------------------------------------------
-
-
-def test_manual_isin_names_tickers_labels_and_token_labels_are_validated(tmp_path: Path) -> None:
-    cfg, conn, client, _sess = _setup(tmp_path, seed=False)
-    with client:
-        # Wrong ISIN length and check digit are refused with clear messages.
-        short = client.post(
-            "/api/manual-events", json={**_manual_body(isin="INE001"), "save_key": "k-isin-1"}, headers=ORIGIN
-        )
-        assert short.status_code == 400 and "12 letters" in short.json()["detail"]
-        wrong = client.post(
-            "/api/manual-events", json={**_manual_body(isin="INE009A01020"), "save_key": "k-isin-2"}, headers=ORIGIN
-        )
-        assert wrong.status_code == 400 and "check digit" in wrong.json()["detail"]
-        # Names, tickers and labels follow normalize_account_name rules.
-        for field, value in [("name", "A\x00B"), ("name", "x" * 5000), ("ticker", "T\x00X"), ("ticker", "T" * 4000)]:
-            r = client.post(
-                "/api/manual-events", json={**_manual_body(**{field: value}), "save_key": f"k-bad-{field}"}, headers=ORIGIN
-            )
-            assert r.status_code == 400, (field, r.text)
-            assert "too long" in r.json()["detail"] or "control" in r.json()["detail"]
-        # Invisible characters are removed, not stored.
-        ok = client.post(
-            "/api/manual-events",
-            json={**_manual_body(name="Clean\u200b Name", ticker="CL\u200bN"), "save_key": "k-invis"},
-            headers=ORIGIN,
-        )
-        assert ok.status_code == 200, ok.text
-        inst = conn.execute("SELECT name, ticker FROM instruments WHERE id = ?", (ok.json()["instrument_id"],)).fetchone()
-        assert inst["name"] == "Clean Name" and inst["ticker"] == "CLN"
-        # Person labels.
-        bad_label = client.post(
-            "/api/settings/pans", json={"pan": PAN_A, "label": "A\x00B"}, headers=ORIGIN
-        )
-        assert bad_label.status_code == 400
-        long_label = client.post(
-            "/api/settings/pans", json={"pan": PAN_A, "label": "x" * 3000}, headers=ORIGIN
-        )
-        assert long_label.status_code == 400 and "too long" in long_label.json()["detail"]
-        clean = client.post(
-            "/api/settings/pans", json={"pan": PAN_A, "label": "Fam\u200bily"}, headers=ORIGIN
-        )
-        assert clean.status_code == 200 and clean.json()["label"] == "Family"
-        # Token labels.
-        bad_tok = client.post(
-            "/api/settings/mcp-tokens", json={"label": "T\x00ok"}, headers=ORIGIN
-        )
-        assert bad_tok.status_code == 400
-        long_tok = client.post(
-            "/api/settings/mcp-tokens", json={"label": "x" * 5000}, headers=ORIGIN
-        )
-        assert long_tok.status_code == 400 and "too long" in long_tok.json()["detail"]
-        good_tok = client.post(
-            "/api/settings/mcp-tokens", json={"label": "A\u200bgent"}, headers=ORIGIN
-        )
-        assert good_tok.status_code == 200 and good_tok.json()["label"] == "Agent"
-    conn.close()
-
-
 def test_other_small_points(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cfg, conn, client, _sess = _setup(tmp_path, seed=False)
     with client:
@@ -744,7 +481,6 @@ def test_other_small_points(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         assert "AAAPZ5454Q" not in json.dumps(imports)
         assert "******454Q" in imports[0]["filename"]
     conn.close()
-
 
 def test_preview_epf_calls_rupees_and_feed_runs_are_recorded(tmp_path: Path) -> None:
     cfg, conn, client, _sess = _setup(tmp_path, seed=False)

@@ -192,7 +192,7 @@ def main(argv: list[str] | None = None) -> None:
         if args.command == "auth":
             print(
                 "Error: sign-in, sessions and recovery belong to the real installation; "
-                "--sample cannot be used with this command.
+                "--sample cannot be used with this command.",
                 file=sys.stderr,
             )
             raise SystemExit(1)

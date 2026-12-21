@@ -54,20 +54,16 @@ NOW = datetime(2026, 12, 18, 6, 0, tzinfo=UTC).isoformat()
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
 
-
 @pytest.fixture(autouse=True)
 def _pin_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed = datetime(2026, 12, 18, 6, 0, tzinfo=UTC)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
 
-
 def fixture_files() -> list[Path]:
     return sorted(FIXTURES.glob("*.json"))
 
-
 def load_case_file(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
-
 
 # ----------------------------------------------------------------------------------------------
 # Loading a case through the app's entry paths
@@ -103,7 +99,6 @@ APP_EVENT = {
     "WITHDRAWAL": "WITHDRAWAL",
 }
 
-
 @dataclass
 class LoadedCase:
     cfg: Config
@@ -116,7 +111,6 @@ class LoadedCase:
     replay: object
     support_notes: list[str]
 
-
 def _split_amfi_category(text: str | None) -> tuple[str | None, str | None]:
     if not text:
         return None, None
@@ -124,7 +118,6 @@ def _split_amfi_category(text: str | None) -> tuple[str | None, str | None]:
         category, sub = text.split(" - ", 1)
         return category.strip(), sub.strip()
     return text.strip(), None
-
 
 def _fixture_units_before(case: dict, tx: dict[str, object]) -> Decimal:
     """Units the account's own earlier rows explain, for a statement OPENING_BALANCE row."""
@@ -152,7 +145,6 @@ def _fixture_units_before(case: dict, tx: dict[str, object]) -> Decimal:
             own -= qty
     return max(ZERO, own)
 
-
 def _price_for(qty: Decimal, amount: Decimal) -> Decimal:
     if qty <= ZERO or amount <= ZERO:
         return ZERO
@@ -160,7 +152,6 @@ def _price_for(qty: Decimal, amount: Decimal) -> Decimal:
     if value == value.to_integral_value():
         return value
     return value.quantize(Decimal("0.00000001"))
-
 
 def _create_instrument(conn: sqlite3.Connection, inst: dict) -> int:
     facts = inst.get("facts") or {}
@@ -201,7 +192,6 @@ def _create_instrument(conn: sqlite3.Connection, inst: dict) -> int:
         set_user_fmv_2018(conn, inst_id, Decimal(str(facts["fmv_31_jan_2018"])))
     return inst_id
 
-
 def _create_account(
     conn: sqlite3.Connection, acct: dict, people_by_pan: dict[str, str]
 ) -> int:
@@ -237,7 +227,6 @@ def _create_account(
         )
     assert row is not None
     return int(row["id"])
-
 
 def _add_transaction(
     conn: sqlite3.Connection,
@@ -331,7 +320,6 @@ def _add_transaction(
             )
         )
 
-
 def _add_action(
     conn: sqlite3.Connection,
     ca: dict,
@@ -372,7 +360,6 @@ def _add_action(
             kwargs["retained_cost_pct"] = str(HUNDRED - Decimal(str(share)))
     draft = corp_actions.parse_draft(**kwargs)
     return int(corp_actions.create_action(conn, draft))
-
 
 def load_case(case: dict, tmp_path: Path) -> LoadedCase:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
@@ -452,11 +439,9 @@ def load_case(case: dict, tmp_path: Path) -> LoadedCase:
         support_notes=support_notes,
     )
 
-
 # ----------------------------------------------------------------------------------------------
 # Turning the app's reports into the fixture's expected shape
 # ----------------------------------------------------------------------------------------------
-
 
 def _plain_unit(value: Decimal) -> str:
     text = format(value, "f")
@@ -464,15 +449,12 @@ def _plain_unit(value: Decimal) -> str:
         text = text.rstrip("0").rstrip(".")
     return text or "0"
 
-
 def _plain_decimal(value: Decimal) -> str:
     text = format(value.normalize(), "f")
     return "0" if text in ("-0", "") else text
 
-
 def _money(value: Decimal) -> str:
     return f"{value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):.2f}"
-
 
 def _evidence(value: str | None) -> str | None:
     if value is None:
@@ -481,19 +463,16 @@ def _evidence(value: str | None) -> str | None:
         value, value
     )
 
-
 def _section(value: str | None) -> str | None:
     if value == "50AA":
         return "SLAB"
     return value
-
 
 def _match_map(loaded: LoadedCase) -> dict[tuple[int, int], object]:
     out: dict[tuple[int, int], object] = {}
     for m in loaded.replay.closed_matches:
         out.setdefault((m.sell_event_id, m.lot_id), m)
     return out
-
 
 def _bought_by_for_match(
     loaded: LoadedCase, m: object | None, lot_id: int | None
@@ -516,7 +495,6 @@ def _bought_by_for_match(
             action_id = (-lot_id) // 1_000_000
             return loaded.action_to_ca.get(action_id)
     return None
-
 
 def _actual_rows(loaded: LoadedCase, case: dict) -> list[dict]:
     rows: list[dict] = []
@@ -596,13 +574,11 @@ def _actual_rows(loaded: LoadedCase, case: dict) -> list[dict]:
                 )
     return rows
 
-
 def _case_fys(case: dict) -> list[str]:
     raw = str(case["financial_year"])
     if " to " in raw:
         return [part.strip() for part in raw.split(" to ")]
     return [raw]
-
 
 def _carried_forward(rep: object) -> Decimal:
     """Losses left after the documented netting and set-off, from the app's rows."""
@@ -655,7 +631,6 @@ def _carried_forward(rep: object) -> Decimal:
     long_first = leftover([(long_loss, ("112A", "112")), (short_loss, ("111A", "SLAB", "112A", "112"))])
     return max(short_first, long_first)
 
-
 def _income_value(rep: object, key: str) -> Decimal | None:
     mapping = {
         "epf_taxable_interest": rep.taxable_interest,
@@ -664,7 +639,6 @@ def _income_value(rep: object, key: str) -> Decimal | None:
         "taxable_dividend": rep.taxable_dividend,
     }
     return mapping.get(key)  # type: ignore[return-value]
-
 
 def _gain_totals_for_report(rep: object) -> dict[str, object]:
     return {
@@ -683,7 +657,6 @@ def _gain_totals_for_report(rep: object) -> dict[str, object]:
         ),
     }
 
-
 def _units_and_cost_held(loaded: LoadedCase) -> dict[str, str | None]:
     lots = loaded.replay.open_lots
     units = sum((lot.remaining_units for lot in lots), ZERO)
@@ -693,7 +666,6 @@ def _units_and_cost_held(loaded: LoadedCase) -> dict[str, str | None]:
     else:
         cost = _money(sum((lot.cost_with_fees for lot in lots), ZERO))
     return {"units_held": _plain_unit(units), "cost_held": cost}
-
 
 def _income_totals_for_fys(loaded: LoadedCase, case: dict, fys: list[str]) -> dict[str, Decimal]:
     out: dict[str, Decimal] = {}
@@ -709,7 +681,6 @@ def _income_totals_for_fys(loaded: LoadedCase, case: dict, fys: list[str]) -> di
                 if val is not None:
                     out[key] += val
     return out
-
 
 def _actual_totals(
     loaded: LoadedCase, case: dict, keys: list[str], *, pan_filter: str | None = None
@@ -800,7 +771,6 @@ def _actual_totals(
         }
     return result
 
-
 def _all_pan_keys(case: dict) -> list[str]:
     out: set[str] = set()
     by_pan = case.get("expected", {}).get("totals", {}).get("by_pan", {})
@@ -811,13 +781,11 @@ def _all_pan_keys(case: dict) -> list[str]:
             out.add(key)
     return sorted(out)
 
-
 def _expected_by_fy_keys(case: dict) -> list[str]:
     out: set[str] = set()
     for entry in case.get("expected", {}).get("totals", {}).get("by_financial_year", {}).values():
         out.update(entry.keys())
     return sorted(out)
-
 
 def observe_app(case: dict, tmp_path: Path, totals_keys: list[str] | None = None) -> dict:
     loaded = load_case(case, tmp_path)
@@ -830,11 +798,9 @@ def observe_app(case: dict, tmp_path: Path, totals_keys: list[str] | None = None
     finally:
         loaded.conn.close()
 
-
 # ----------------------------------------------------------------------------------------------
 # Comparison helpers
 # ----------------------------------------------------------------------------------------------
-
 
 def _canonical_value(field: str | None, value: object) -> object:
     if value is None:
@@ -849,10 +815,8 @@ def _canonical_value(field: str | None, value: object) -> object:
         return _evidence(str(value))
     return value
 
-
 def _canonical_row(row: dict, fields: list[str]) -> dict:
     return {f: _canonical_value(f, row.get(f)) for f in fields}
-
 
 def _core_fields() -> list[str]:
     return [
@@ -869,11 +833,9 @@ def _core_fields() -> list[str]:
         "evidence",
     ]
 
-
 def _canonical_actual_row(row: dict) -> dict:
     fields = [*_core_fields(), "held_from", "loss_ignored", "cost_adjustment"]
     return _canonical_row(row, fields)
-
 
 def _rows_diff(
     case_id: str, expected_rows: list[dict], actual_rows: list[dict], fields: list[str] | None = None
@@ -936,7 +898,6 @@ def _rows_diff(
         lines.append(f"\nunexpected app row: {a}")
     return "\n".join(lines)
 
-
 def _canonical_totals(totals: dict, expected_totals: dict) -> dict:
     out: dict[str, object] = {}
     for key, expected in expected_totals.items():
@@ -973,7 +934,6 @@ def _canonical_totals(totals: dict, expected_totals: dict) -> dict:
             out[key] = totals.get(key)
     return out
 
-
 def _totals_diff(case_id: str, expected: dict, actual: dict) -> str | None:
     if expected == actual:
         return None
@@ -987,11 +947,9 @@ def _totals_diff(case_id: str, expected: dict, actual: dict) -> str | None:
     walk("", expected, actual)
     return "\n".join(lines)
 
-
 # ----------------------------------------------------------------------------------------------
 # Tests: one per agreed example
 # ----------------------------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize("path", fixture_files(), ids=lambda p: p.stem)
 def test_tax_example(path: Path, tmp_path: Path) -> None:
@@ -1014,7 +972,6 @@ def test_tax_example(path: Path, tmp_path: Path) -> None:
         if observed["support_notes"]
         else ""
     )
-
 
 @pytest.mark.parametrize("path", fixture_files(), ids=lambda p: p.stem)
 def test_unverified_rule_is_listed_beside_each_affected_figure(path: Path, tmp_path: Path) -> None:
@@ -1070,7 +1027,6 @@ def test_unverified_rule_is_listed_beside_each_affected_figure(path: Path, tmp_p
     finally:
         loaded.conn.close()
 
-
 def test_tax_rules_disclaimer_is_the_permanent_footer() -> None:
     """The footer text comes from one constant beside the rule table."""
     from chavanni.core.tax.rules import RULES_CHECKED_ON
@@ -1081,7 +1037,6 @@ def test_tax_rules_disclaimer_is_the_permanent_footer() -> None:
     )
     assert RULES_DISCLAIMER == expected
 
-
 def test_fixtures_match_the_requested_people_and_pans() -> None:
     allowed = {"ABCDE1234F", "FGHIJ5678K", "AAAPZ5454Q", "AAAPZ9999Q"}
     for path in fixture_files():
@@ -1089,7 +1044,6 @@ def test_fixtures_match_the_requested_people_and_pans() -> None:
         assert case["id"] == path.stem
         for person in case["inputs"].get("people", []):
             assert person["pan"] in allowed
-
 
 def test_tax_examples_doc_is_up_to_date() -> None:
     """docs/tax-examples.md is generated; a stale page fails CI."""
@@ -1101,7 +1055,6 @@ def test_tax_examples_doc_is_up_to_date() -> None:
         check=False,
     )
     assert res.returncode == 0, res.stdout + res.stderr
-
 
 def test_fixture_rule_links_exist_in_tax_rules_doc() -> None:
     import importlib.util
@@ -1118,63 +1071,11 @@ def test_fixture_rule_links_exist_in_tax_rules_doc() -> None:
         for rule in case["rules"]:
             target = RULE_ALIASES.get(rule, (rule, ""))[0]
             assert target in anchors, (case["id"], rule, target)
-
-
-def test_permanent_footer_is_shown_in_web_csv_and_mcp(tmp_path: Path) -> None:
-    from fastapi.testclient import TestClient
-
-    from chavanni.core.tax.rules import RULES_CHECKED_ON, RULES_DISCLAIMER
-    from chavanni.mcp.server import create_mcp_server
-    from chavanni.web.app import create_app
-    from chavanni.web.auth import create_session, session_cookie_name
-
-    expected = (
-        "Estimate, not tax advice. Rules checked against published sources on "
-        f"{RULES_CHECKED_ON.isoformat()}. Not reviewed by a tax professional."
-    )
-    assert RULES_DISCLAIMER == expected
-    case = load_case_file(FIXTURES / "listed-share-on-23-july-2024.json")
-    loaded = load_case(case, tmp_path)
-    cfg, conn = loaded.cfg, loaded.conn
-    sess = create_session(conn, scope="full")
-    conn.close()
-    with TestClient(create_app(cfg), base_url="https://localhost") as client:
-        client.cookies.set(session_cookie_name(cfg), sess.session_id)
-        labels = client.get("/api/tax-labels?fy=2024-25").json()
-        assert labels["rules_disclaimer"] == expected
-        pan_id = next(p["pan_id"] for p in client.get("/api/meta").json()["pans"])
-        gains = client.get(f"/api/gains?fy=2024-25&pan_id={pan_id}").json()
-        assert gains["rules_disclaimer"] == expected
-        income = client.get(f"/api/income?fy=2024-25&pan_id={pan_id}").json()
-        assert income["rules_disclaimer"] == expected
-        harvest = client.get(f"/api/gains/harvest?fy=2024-25&pan_id={pan_id}").json()
-        assert harvest["rules_disclaimer"] == expected
-        csv_112a = client.get(f"/api/gains/schedule-112a.csv?fy=2024-25&pan_id={pan_id}").text
-        assert f"# {expected}" in csv_112a
-    mcp = create_mcp_server(cfg)
-    def payload(res):
-        sc = getattr(res, "structured_content", None)
-        return sc.get("result", sc) if isinstance(sc, dict) else res
-    mg = payload(
-        asyncio.run(mcp.call_tool("get_realized_gains", {"pan": "ABCDE1234F", "fy": "2024-25"}))
-    )
-    assert mg["rules_disclaimer"] == expected
-    mi = payload(
-        asyncio.run(mcp.call_tool("get_income_summary", {"pan": "ABCDE1234F", "fy": "2024-25"}))
-    )
-    assert mi["rules_disclaimer"] == expected
-    mh = payload(
-        asyncio.run(mcp.call_tool("get_tax_harvesting", {"pan": "ABCDE1234F", "fy": "2024-25"}))
-    )
-    assert mh["rules_disclaimer"] == expected
-
-
 def test_frontend_footer_has_no_hardcoded_date() -> None:
     source = (ROOT / "frontend" / "src" / "pages" / "TaxPage.tsx").read_text(encoding="utf-8")
     assert "Estimate only. Known gaps" not in source
     assert "2026-12-18" not in source
     assert "rules_disclaimer" in source
-
 
 def test_same_day_and_undated_unverified_rows_show_in_estimate_note_and_csv(tmp_path: Path) -> None:
     cases = [
@@ -1195,7 +1096,6 @@ def test_same_day_and_undated_unverified_rows_show_in_estimate_note_and_csv(tmp_
         finally:
             loaded.conn.close()
 
-
 def test_rules_checked_on_is_the_latest_checked_date_in_the_tax_rules() -> None:
     text = (ROOT / "docs" / "tax-rules.md").read_text(encoding="utf-8")
     dates = [
@@ -1204,7 +1104,6 @@ def test_rules_checked_on_is_the_latest_checked_date_in_the_tax_rules() -> None:
     ]
     assert dates, "no Checked dates found"
     assert RULES_CHECKED_ON == max(dates)
-
 
 def test_rows_diff_fails_when_an_expected_row_is_missing() -> None:
     row = {
@@ -1222,7 +1121,6 @@ def test_rows_diff_fails_when_an_expected_row_is_missing() -> None:
     }
     diff = _rows_diff("x", [row], [])
     assert diff is not None and "missing from app" in diff
-
 
 def test_money_format_rounds_half_paisa_up() -> None:
     assert _money(Decimal("7.675")) == "7.68"

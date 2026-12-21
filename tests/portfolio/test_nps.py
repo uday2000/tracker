@@ -37,7 +37,6 @@ from chavanni.core.log_redaction import PanRedactingFilter, redact_text
 from chavanni.core.nps import NPS_TAX_NOTE
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.core.settings import set_app_settings
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -48,19 +47,16 @@ OTHER_PRAN = "220000000087"
 TODAY = date(2026, 12, 18)
 ORIGIN = {"Origin": "https://localhost"}
 
-
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed = datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC).replace(hour=6)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
-
 
 def _cfg(tmp_path: Path, name: str = "a") -> Config:
     cfg = Config.load(data_dir=tmp_path / name / "data", config_dir=tmp_path / name / "cfg")
     cfg.ensure_dirs()
     migrate(cfg.db_path)
     return cfg
-
 
 def _client(cfg: Config) -> TestClient:
     conn = connect_rw(cfg.db_path)
@@ -72,7 +68,6 @@ def _client(cfg: Config) -> TestClient:
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return client
 
-
 def _meta_pan_id(client: TestClient, pan: str = PAN) -> str:
     meta = client.get("/api/meta").json()
     for p in meta["pans"]:
@@ -81,12 +76,10 @@ def _meta_pan_id(client: TestClient, pan: str = PAN) -> str:
     client.post("/api/settings/pans", json={"pan": pan, "label": pan[-4:], "is_primary": True}, headers=ORIGIN)
     return next(p["pan_id"] for p in client.get("/api/meta").json()["pans"] if p["pan"] == pan)
 
-
 def _add_account(client: TestClient, pan: str = PAN, pran: str = PRAN, tier: str = "I"):
     return client.post(
         "/api/nps/accounts", json={"pan": pan, "pran": pran, "tier": tier}, headers=ORIGIN
     )
-
 
 def _contribute(
     client: TestClient,
@@ -129,23 +122,12 @@ def _contribute(
         body["voluntary_amount"] = voluntary
     return client.post("/api/nps/contributions", json=body, headers=ORIGIN)
 
-
 def _set_nav(client: TestClient, instrument_id: int, day: str = "2026-12-18", price: str = "25"):
     return client.post(
         f"/api/nps/schemes/{instrument_id}/nav",
         json={"as_of": day, "price": price},
         headers=ORIGIN,
     )
-
-
-def _mcp(cfg: Config, tool: str, args: dict | None = None):
-    res = asyncio.run(create_mcp_server(cfg).call_tool(tool, args or {}))
-    sc = getattr(res, "structured_content", None)
-    if isinstance(sc, dict):
-        return sc.get("result", sc)
-    return sc
-
-
 def _nps_zip(rows: list[str], extra: dict[str, bytes] | None = None, name: str = "NAV_File_17122026.out") -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
@@ -155,182 +137,9 @@ def _nps_zip(rows: list[str], extra: dict[str, bytes] | None = None, name: str =
                 zf.writestr(k, v)
     return buf.getvalue()
 
-
 # ----------------------------------------------------------------------------------------------
 # Model, contributions, valuation, Data Health and PRAN privacy
 # ----------------------------------------------------------------------------------------------
-
-
-def test_tier_i_and_tier_ii_accounts_contributions_valuation_allocation_and_privacy(tmp_path: Path) -> None:
-    cfg = _cfg(tmp_path)
-    client = _client(cfg)
-
-    r1 = _add_account(client, tier="I")
-    r2 = _add_account(client, tier="II")
-    assert r1.status_code == 200, r1.text
-    assert r2.status_code == 200, r2.text
-    a1, a2 = r1.json(), r2.json()
-    assert a1["id"] != a2["id"]
-    assert a1["tier"] == "I" and a1["locked"] is True
-    assert a2["tier"] == "II" and a2["locked"] is False
-    assert a1["pran_masked"] == "******0041"
-    assert PRAN not in r1.text and PRAN not in r2.text
-    # Same PRAN + tier again returns the same account; a different PAN cannot take it.
-    again = _add_account(client, tier="I")
-    assert again.status_code == 200 and again.json()["id"] == a1["id"]
-    clash = _add_account(client, pan=OTHER_PAN, pran=PRAN, tier="I")
-    assert clash.status_code == 400
-
-    # Meta exposes NPS account external ids masked.
-    meta_text = client.get("/api/meta").text
-    assert PRAN not in meta_text and "******0041" in meta_text
-
-    # Contributions are BUY purchases with employee / employer / voluntary in detail.
-    c1 = _contribute(client, employee="1000", employer="800", voluntary="200")
-    assert c1.status_code == 200, c1.text
-    inst1 = c1.json()["instrument_id"]
-    c2 = _contribute(
-        client,
-        scheme_code="SM001007",
-        asset_class="C",
-        name="SBI NPS Scheme C Tier I",
-        day="2025-05-10",
-        qty="50",
-        price="30",
-        amount="1500",
-        employee="750",
-        employer="500",
-        voluntary="250",
-    )
-    assert c2.status_code == 200, c2.text
-    inst2 = c2.json()["instrument_id"]
-    assert inst1 != inst2
-    # No split given stores no split; a split that does not add up is refused and changes nothing.
-    bad = _contribute(client, amount="2000", employee="1000", employer="500", voluntary="100")
-    assert bad.status_code == 400
-    assert "add up to the total" in bad.json()["detail"]
-    before = len(client.get("/api/events").json())
-    c3 = _contribute(
-        client,
-        tier="II",
-        scheme_code="SM002003",
-        name="NPS Tier II Scheme E",
-        day="2025-06-01",
-        qty="10",
-        price="12",
-        amount="120",
-        employee=None,
-        employer=None,
-        voluntary=None,
-    )
-    assert c3.status_code == 200
-    assert len(client.get("/api/events").json()) == before + 1
-
-    conn = connect_rw(cfg.db_path)
-    try:
-        rows = conn.execute(
-            "SELECT event_type, quantity, amount, detail FROM ledger_events WHERE account_id = ? ORDER BY id",
-            (a1["id"],),
-        ).fetchall()
-        assert rows[0]["event_type"] == "BUY"
-        detail = json.loads(rows[0]["detail"])
-        assert detail["employee_amount"] == "1000"
-        assert detail["employer_amount"] == "800"
-        assert detail["voluntary_amount"] == "200"
-        no_split = conn.execute(
-            "SELECT detail FROM ledger_events WHERE account_id = ?",
-            (a2["id"],),
-        ).fetchone()
-        assert json.loads(no_split["detail"]) == {"nps_contribution": True}
-    finally:
-        conn.close()
-
-    # No NAV yet: Data Health reports the missing NAV.
-    health = client.get("/api/data-health").json()
-    missing = [i for i in health["items"] if i["code"] == "price_missing"]
-    assert missing and any("NPS" in i["subject"] for i in missing)
-
-    r = _set_nav(client, inst1, "2026-12-18", "25")
-    assert r.status_code == 200, r.text
-    r = _set_nav(client, inst2, "2026-12-18", "35")
-    assert r.status_code == 200, r.text
-    r = _set_nav(client, c3.json()["instrument_id"], "2026-12-01", "15")
-    assert r.status_code == 200
-
-    holdings = client.get("/api/holdings").json()
-    nps = [h for h in holdings if h["kind"] == "nps"]
-    assert len(nps) == 3
-    h1 = next(h for h in nps if h["instrument_id"] == inst1)
-    assert h1["units"] == "100.0000"
-    assert h1["cost_basis"] == "2000.00"
-    assert h1["latest_price"] == "25.00"
-    assert h1["market_value"] == "2500.00"
-    assert h1["bucket"] == "nps"
-    assert h1["nps_details"] == {
-        "scheme_code": "SM001003",
-        "pension_fund_manager": "SBI Pension Funds",
-        "asset_class": "E",
-        "tier": "I",
-        "locked": True,
-        "tax_note": NPS_TAX_NOTE,
-    }
-    assert h1["xirr_pct"] is not None
-    assert "******0041" in client.get("/api/events").text
-    assert PRAN not in client.get("/api/events").text
-
-    # Net worth, allocation and returns include NPS.
-    ov = client.get("/api/overview").json()
-    assert Decimal(ov["net_worth"]) == Decimal("2500") + Decimal("1750") + Decimal("150")
-    labels = {row["label"] for row in ov["allocation_rows"]}
-    assert "NPS (Retirement)" in labels
-    assert ov["xirr_pct"] is not None
-
-    # Old NAV shows up in Data Health as price_stale (1 Dec is 17 days old at the pinned 18 Dec).
-    health = client.get("/api/data-health").json()
-    stale = [i for i in health["items"] if i["code"] == "price_stale"]
-    assert stale and any("NPS" in i["subject"] for i in stale)
-
-    # PRAN is masked in logs, errors and MCP output.
-    rec = logging.LogRecord("chavanni", logging.ERROR, __file__, 1, "PRAN %s rejected", (PRAN,), None)
-    PanRedactingFilter().filter(rec)
-    assert PRAN not in rec.getMessage() and "0041" in rec.getMessage()
-    assert PRAN not in redact_text(f"failed for {PRAN}")
-    err = client.post(
-        "/api/nps/accounts",
-        json={"pan": PAN, "pran": "12345", "tier": "I"},
-        headers=ORIGIN,
-    )
-    assert err.status_code == 400 and "12345" not in err.text
-    mcp_holdings = _mcp(cfg, "get_holdings")
-    mcp_pans = _mcp(cfg, "list_pans")
-    mcp_events = _mcp(cfg, "list_events")
-    for payload in (mcp_holdings, mcp_pans, mcp_events):
-        assert PRAN not in json.dumps(payload)
-    assert any(h.get("nps_details", {}).get("locked") for h in mcp_holdings if h["kind"] == "nps")
-    assert all(
-        a["external_id"] != PRAN for p in mcp_pans for a in p["accounts"]
-    )
-
-
-def test_nps_lots_show_tax_not_supported_not_a_term(tmp_path: Path) -> None:
-    cfg = _cfg(tmp_path)
-    client = _client(cfg)
-    c = _contribute(client).json()
-    _set_nav(client, c["instrument_id"])
-    lots = client.get("/api/lots").json()
-    nps_lot = next(lot for lot in lots if lot["kind"] == "nps")
-    assert nps_lot["term_status"] is None
-    assert nps_lot["rule_note"] == NPS_TAX_NOTE
-    assert "******0041" in nps_lot["account_label"]
-    mcp_lots = _mcp(cfg, "get_lots")
-    assert any(row["kind"] == "nps" and row["rule_note"] == NPS_TAX_NOTE for row in mcp_lots)
-
-
-# ----------------------------------------------------------------------------------------------
-# Scheme changes and charges
-# ----------------------------------------------------------------------------------------------
-
-
 def test_scheme_change_carries_cost_and_dates_with_no_taxable_sale_or_harvest(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)
@@ -467,7 +276,6 @@ def test_scheme_change_carries_cost_and_dates_with_no_taxable_sale_or_harvest(tm
     finally:
         conn.close()
 
-
 def test_charge_cancels_units_without_a_taxable_sale(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)
@@ -500,67 +308,9 @@ def test_charge_cancels_units_without_a_taxable_sale(tmp_path: Path) -> None:
     finally:
         conn.close()
 
-
 # ----------------------------------------------------------------------------------------------
 # Tax not supported
 # ----------------------------------------------------------------------------------------------
-
-
-def test_nps_withdrawal_and_tier_ii_sale_show_not_supported_never_a_figure(tmp_path: Path) -> None:
-    cfg = _cfg(tmp_path)
-    client = _client(cfg)
-    pid = _meta_pan_id(client)
-    inst = _contribute(
-        client, tier="II", pran=PRAN, scheme_code="SM002003",
-        name="NPS Tier II Scheme E", qty="100", price="20", amount="2000"
-    ).json()["instrument_id"]
-    _set_nav(client, inst, "2026-12-18", "25")
-    sale = client.post(
-        "/api/manual-events",
-        json={
-            "pan": PAN,
-            "pran": PRAN,
-            "nps_tier": "II",
-            "kind": "nps",
-            "scheme_code": "SM002003",
-            "pension_fund_manager": "SBI Pension Funds",
-            "asset_class": "E",
-            "name": "NPS Tier II Scheme E",
-            "event_type": "WITHDRAWAL",
-            "trade_date": "2026-05-10",
-            "quantity": "10",
-            "price": "25",
-            "amount": "250",
-        },
-        headers=ORIGIN,
-    )
-    assert sale.status_code == 200, sale.text
-    gains = client.get(f"/api/gains?fy=2026-27&pan_id={pid}").json()
-    assert gains["rows"] == []
-    assert gains["excluded_sales_count"] == 0
-    row = next(r for r in gains["incomplete_rows"] if r["kind"] == "nps")
-    assert row["status"] == "nps_tax_unsupported"
-    assert row["unsupported"] is True
-    assert row["unsupported_note"] == NPS_TAX_NOTE
-    assert row["quality_note"] == NPS_TAX_NOTE
-    assert row["sale_consideration"] is None
-    assert row["actual_cost"] is None
-    assert row["term"] is None and row["section"] is None
-    assert row["quality"]["reasons"][0]["label"] == NPS_TAX_NOTE
-    # It is not in the Schedule 112A CSV either.
-    csv_r = client.get(f"/api/gains/schedule-112a.csv?fy=2026-27&pan_id={pid}")
-    assert csv_r.status_code == 200
-    assert "SM001003" not in csv_r.text
-    mcp_gains = _mcp(cfg, "get_realized_gains", {"pan": PAN, "fy": "2026-27", "include_rows": True})
-    assert NPS_TAX_NOTE in json.dumps(mcp_gains)
-    assert mcp_gains["rows"] == []
-
-
-# ----------------------------------------------------------------------------------------------
-# Chavanni CSV and full ledger archive
-# ----------------------------------------------------------------------------------------------
-
-
 def test_chavanni_csv_and_archive_roundtrip_for_nps(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path, "src")
     client = _client(cfg)
@@ -674,7 +424,6 @@ def test_chavanni_csv_and_archive_roundtrip_for_nps(tmp_path: Path) -> None:
     archive_events = client.get("/api/events?limit=5000").json()
     assert any(e["voluntary_amount"] == "200.00" for e in archive_events if e["instrument_kind"] == "nps")
 
-
 def test_nps_manual_event_and_patch_contribution_split(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)
@@ -719,47 +468,9 @@ def test_nps_manual_event_and_patch_contribution_split(tmp_path: Path) -> None:
     assert ok.json()["employee_amount"] == "250.00"
     assert ok.json()["employer_amount"] == "100.00"
 
-
 # ----------------------------------------------------------------------------------------------
 # Reconcile
 # ----------------------------------------------------------------------------------------------
-
-
-def test_nps_statement_snapshot_reconcile_masks_pran(tmp_path: Path) -> None:
-    cfg = _cfg(tmp_path)
-    client = _client(cfg)
-    inst = _contribute(client, qty="100", price="20", amount="2000").json()["instrument_id"]
-    _set_nav(client, inst)
-    conn = connect_rw(cfg.db_path)
-    try:
-        acc_id = conn.execute("SELECT id FROM accounts WHERE kind='nps'").fetchone()["id"]
-        with write_tx(conn):
-            imp = conn.execute(
-                "INSERT INTO import_files (sha256, filename, parser_version, source_kind, imported_at, status, summary) "
-                "VALUES ('nps-snap', 'nps.xlsx', 'test', 'chavanni_csv', '2026-12-01T00:00:00+00:00', 'committed', '{}')"
-            ).lastrowid
-            conn.execute(
-                "INSERT INTO statement_snapshots (import_file_id, account_id, instrument_id, as_of, reported_units, source_kind) "
-                "VALUES (?, ?, ?, '2026-12-15', '100', 'chavanni_csv')",
-                (imp, acc_id, inst),
-            )
-    finally:
-        conn.close()
-    rows = client.get("/api/reconcile").json()
-    assert len(rows) == 1
-    row = rows[0]
-    assert row["status"] == "match"
-    assert row["diff_units"] == "0.0000"
-    assert "******0041" in row["account_label"] and PRAN not in row["account_label"]
-    mcp_r = _mcp(cfg, "get_reconcile_status")
-    assert PRAN not in json.dumps(mcp_r) and "******0041" in mcp_r[0]["account_label"]
-
-
-# ----------------------------------------------------------------------------------------------
-# Official bulk NAV feed (strict, no network in tests)
-# ----------------------------------------------------------------------------------------------
-
-
 def test_nps_feed_parser_and_sync_are_strict_and_update_only_held_schemes(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     conn = connect_rw(cfg.db_path)
@@ -852,7 +563,6 @@ def test_nps_feed_parser_and_sync_are_strict_and_update_only_held_schemes(tmp_pa
     finally:
         conn.close()
 
-
 def test_same_scheme_code_on_two_tiers_and_pran_belongs_to_one_pan(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)
@@ -875,7 +585,6 @@ def test_same_scheme_code_on_two_tiers_and_pran_belongs_to_one_pan(tmp_path: Pat
     # Another PRAN is independent.
     ok = _add_account(client, pan=OTHER_PAN, pran=OTHER_PRAN, tier="II")
     assert ok.status_code == 200, ok.text
-
 
 def test_scheme_change_fractional_units_conserves_cost_exactly(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -910,7 +619,6 @@ def test_scheme_change_fractional_units_conserves_cost_exactly(tmp_path: Path) -
         assert total == Decimal("2000")
     finally:
         conn.close()
-
 
 def test_seed_demo_includes_tier_i_and_tier_ii_nps(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)

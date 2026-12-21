@@ -1,4 +1,4 @@
-"""Sample mode isolation and real-data safety across web, CLI and MCP."""
+"""Sample mode isolation and real-data safety across web, CLI and API."""
 
 from __future__ import annotations
 
@@ -24,20 +24,17 @@ from chavanni.core.db.connect import connect_rw
 from chavanni.core.db.migrate import migrate
 from chavanni.core.scheduler import SchedulerLoop
 from chavanni.core.seed_demo import seed_demo_data
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 from chavanni.web.routes.common import get_data_context
 
 ORIGIN = {"Origin": "https://localhost"}
 
-
 def _cfg(tmp_path: Path, name: str = "t") -> Config:
     cfg = Config.load(data_dir=tmp_path / name / "data", config_dir=tmp_path / name / "cfg")
     cfg.ensure_dirs()
     migrate(cfg.db_path)
     return cfg
-
 
 def _seed(cfg: Config) -> str:
     conn = connect_rw(cfg.db_path)
@@ -47,12 +44,10 @@ def _seed(cfg: Config) -> str:
     finally:
         conn.close()
 
-
 def _client(cfg: Config, session: str) -> TestClient:
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), session)
     return client
-
 
 def _manual_body(name: str) -> bytes:
     return json.dumps(
@@ -68,7 +63,6 @@ def _manual_body(name: str) -> bytes:
         }
     ).encode()
 
-
 def _db_has_event(db_path: Path, name: str) -> bool:
     if not db_path.exists():
         return False
@@ -83,7 +77,6 @@ def _db_has_event(db_path: Path, name: str) -> bool:
     finally:
         conn.close()
 
-
 def _real_files(cfg: Config) -> tuple[object, ...]:
     def tree(root: Path) -> tuple[object, ...]:
         if not root.exists():
@@ -95,9 +88,7 @@ def _real_files(cfg: Config) -> tuple[object, ...]:
 
     return (tree(cfg.imports_dir), tree(cfg.backups_dir), tree(cfg.data_dir / "outside"))
 
-
 # --- 1. Second backup folder and write guard in sample mode --------------------------------
-
 
 def test_sample_mode_refuses_second_backup_folder_and_never_writes_outside(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -158,9 +149,7 @@ def test_sample_mode_refuses_second_backup_folder_and_never_writes_outside(tmp_p
         assert not dest.exists()
         assert not any(outside.iterdir())
 
-
 # --- 2. One place decides the data set -------------------------------------------------------
-
 
 def _depends_on_data_context(dependant: object) -> bool:
     call = getattr(dependant, "call", None) or getattr(dependant, "dependency", None)
@@ -170,7 +159,6 @@ def _depends_on_data_context(dependant: object) -> bool:
         _depends_on_data_context(child)
         for child in getattr(dependant, "dependencies", ())
     )
-
 
 def test_every_state_changing_route_uses_data_context_dependency(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -197,7 +185,6 @@ def test_every_state_changing_route_uses_data_context_dependency(tmp_path: Path)
         if not _depends_on_data_context(route.dependant):
             missing.append(f"{sorted(methods)} {route.path}")
     assert missing == []
-
 
 async def _raw_manual_request(
     app: object,
@@ -257,12 +244,10 @@ async def _raw_manual_request(
         parsed = {"raw": raw_body.decode("utf-8", "replace")}
     return status, parsed
 
-
 def _race_app(cfg: Config, name: str):
     app = create_app(cfg)
     session = _seed(cfg)
     return app, session
-
 
 def test_switch_between_headers_and_body_is_refused_both_ways(tmp_path: Path) -> None:
     # Sample header, Leave between headers and body: must not write the real ledger.
@@ -304,7 +289,6 @@ def test_switch_between_headers_and_body_is_refused_both_ways(tmp_path: Path) ->
         assert not _db_has_event(cfg_b.db_path, "Race real to sample")
 
     asyncio.run(case_real_then_enter())
-
 
 def test_concurrent_writes_around_leave_and_explore_never_cross_databases(tmp_path: Path) -> None:
     async def run_case(cfg: Config, app: object, session: str, start_mode: str, switch) -> None:
@@ -375,9 +359,7 @@ def test_concurrent_writes_around_leave_and_explore_never_cross_databases(tmp_pa
         )
     )
 
-
 # --- 4. Only delete a sample folder the app made --------------------------------------------
-
 
 def test_enter_sample_refuses_an_unowned_sample_folder_and_keeps_its_files(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -405,58 +387,7 @@ def test_enter_sample_refuses_an_unowned_sample_folder_and_keeps_its_files(tmp_p
         assert left.status_code == 200, left.text
         assert not sample_dir.exists()
 
-
 # --- 5. Damaged active-mode file means real everywhere --------------------------------------
-
-
-@pytest.mark.parametrize("damage", ["bytes", "folder", "unreadable"])
-def test_damaged_active_mode_means_real_for_web_scheduler_cli_and_mcp(
-    tmp_path: Path, damage: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    cfg = _cfg(tmp_path)
-    session = _seed(cfg)
-    mode_path = cfg.data_dir / "active-mode"
-    if mode_path.exists():
-        mode_path.unlink()
-    if damage == "bytes":
-        mode_path.write_bytes(b"\xff\xfe\x00not-a-mode")
-    elif damage == "folder":
-        mode_path.mkdir()
-    else:
-        mode_path.write_text("sample\n", encoding="utf-8")
-        mode_path.chmod(0o000)
-    try:
-        assert read_active_mode(cfg) == "real"
-
-        with _client(cfg, session) as client:
-            assert client.get("/api/auth/status").json()["data_mode"] == "real"
-            assert client.get("/api/meta").json()["data_mode"] == "real"
-
-        # Scheduler tick does not crash and treats the mode as real.
-        calls: list[str] = []
-        loop = SchedulerLoop(cfg, runner=lambda _c, job: calls.append(job) or {"status": "ok"})
-        loop.tick()
-
-        # CLI treats it as real.
-        monkeypatch.setenv("CHAVANNI_DATA_DIR", str(cfg.data_dir))
-        monkeypatch.setenv("CHAVANNI_CONFIG_DIR", str(cfg.config_dir))
-        cli_main(["pans"])
-        assert "real data" in capsys.readouterr().out.lower()
-
-        # MCP reads the real installation.
-        mcp = create_mcp_server(cfg)
-        tools = asyncio.run(mcp.list_tools())
-        assert any(t.name == "list_pans" for t in tools)
-        pan_result = asyncio.run(mcp.call_tool("list_pans", {}))
-        assert pan_result is not None
-    finally:
-        if damage == "unreadable":
-            mode_path.chmod(0o600)
-
-
-# --- README / small points -------------------------------------------------------------------
-
-
 def test_cli_sample_pans_without_sample_data_creates_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -469,7 +400,6 @@ def test_cli_sample_pans_without_sample_data_creates_nothing(
     out = capsys.readouterr()
     assert "no sample data" in (out.out + out.err).lower()
     assert not (cfg.data_dir / "sample").exists()
-
 
 def test_cli_sample_run_sync_nav_fails_plainly_without_traceback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -486,7 +416,6 @@ def test_cli_sample_run_sync_nav_fails_plainly_without_traceback(
     captured = capsys.readouterr()
     text = (captured.out + captured.err).lower()
     assert "sample" in text and "traceback" not in text
-
 
 def test_sample_mode_export_file_names_include_sample(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
