@@ -73,12 +73,28 @@ class Config:
         resolved_data = (
             Path(data_dir).expanduser()
             if data_dir is not None
-            else _env_dir("CHAVANNI_DATA_DIR", Path.home() / ".local" / "share" / "chavanni")
+            else _env_dir(
+                "CHAVANNI_DATA_DIR",
+                (
+                    Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+                    / "Chavanni"
+                    if os.name == "nt"
+                    else Path.home() / ".local" / "share" / "chavanni"
+                ),
+            )
         )
         resolved_config = (
             Path(config_dir).expanduser()
             if config_dir is not None
-            else _env_dir("CHAVANNI_CONFIG_DIR", Path.home() / ".config" / "chavanni")
+            else _env_dir(
+                "CHAVANNI_CONFIG_DIR",
+                (
+                    Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+                    / "Chavanni"
+                    if os.name == "nt"
+                    else Path.home() / ".config" / "chavanni"
+                ),
+            )
         )
         return cls(
             data_dir=resolved_data,
