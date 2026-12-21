@@ -1,0 +1,91 @@
+name: Windows portable bundle
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-local-hdfc-import]
+    paths:
+      - ".github/workflows/windows-bundle.yml"
+      - "packaging/windows/**"
+      - "src/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "frontend/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Windows x64 portable bundle
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.15"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12.29.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install application dependencies
+        run: uv sync --locked --no-dev
+
+      - name: Build frontend
+        shell: pwsh
+        run: |
+          pnpm --dir frontend install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm --dir frontend build
+
+      - name: Install PyInstaller
+        run: uv pip install --python .venv\Scripts\python.exe pyinstaller
+
+      - name: Build frozen executable
+        shell: pwsh
+        run: |
+          uv run pyinstaller --noconfirm --clean --onedir `
+            --name Chavanni `
+            --paths src `
+            --add-data "src/chavanni/web/static;chavanni/web/static" `
+            --collect-all casparser `
+            --collect-all casparser_isin `
+            --collect-all webauthn `
+            --collect-all uvicorn `
+            --collect-all mcp `
+            packaging/windows/entrypoint.py
+
+      - name: Add usage notes and create ZIP
+        shell: pwsh
+        run: |
+          Copy-Item packaging/windows/README.md dist/Chavanni/README-Windows.txt
+          Compress-Archive -Path dist/Chavanni -DestinationPath dist/Chavanni-Windows-x64.zip
+
+      - name: Upload portable bundle
+        uses: actions/upload-artifact@v6
+        with:
+          name: Chavanni-Windows-x64
+          path: dist/Chavanni-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
