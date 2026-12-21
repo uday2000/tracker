@@ -69,9 +69,9 @@ jobs:
           TZ: UTC
 
   fresh-install:
-    name: Fresh clone (native install)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    name: Fresh clone (Windows native install)
+    runs-on: windows-latest
+    timeout-minutes: 30
     env:
       UV_LOCKED: "1"
     steps:
@@ -93,28 +93,42 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      - name: Native install — dependencies and build
+      - name: Native install — dependencies and frontend build
         run: |
           uv sync --locked --python 3.12
           pnpm --dir frontend install --frozen-lockfile
           pnpm --dir frontend build
-      - name: Native install — migrate, start, sign in and load sample data
+      - name: Native install — migrate, start, sign in and exercise sample mode
+        shell: pwsh
         run: |
-          export CHAVANNI_DATA_DIR="$RUNNER_TEMP/chavanni-data"
-          export CHAVANNI_CONFIG_DIR="$RUNNER_TEMP/chavanni-config"
+          $env:CHAVANNI_DATA_DIR = Join-Path $env:RUNNER_TEMP "chavanni-data"
+          $env:CHAVANNI_CONFIG_DIR = Join-Path $env:RUNNER_TEMP "chavanni-config"
+          $env:CHAVANNI_COOKIE_SECURE = "0"
           uv run chavanni migrate --yes
-          SESSION="$(uv run chavanni auth create-session | tail -n 1)"
-          CHAVANNI_COOKIE_SECURE=0 uv run chavanni web --host 127.0.0.1 --port 8765 >"$RUNNER_TEMP/web.log" 2>&1 &
-          WEB_PID=$!
-          trap 'kill "$WEB_PID" 2>/dev/null || true' EXIT
-          for _ in $(seq 1 60); do
-            curl -sf http://localhost:8765/api/health >/dev/null && break
-            sleep 1
-          done
-          curl -sf http://localhost:8765/api/health >/dev/null
-          python3 scripts/check_fresh_install.py http://localhost:8765 "$SESSION"
-          kill "$WEB_PID"
-          wait "$WEB_PID" || true
+          $session = (uv run chavanni auth create-session | Select-Object -Last 1).Trim()
+          $stdout = Join-Path $env:RUNNER_TEMP "chavanni-web.stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "chavanni-web.stderr.log"
+          $web = Start-Process -FilePath "uv" -ArgumentList @("run", "chavanni", "web", "--host", "127.0.0.1", "--port", "8765") -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              try {
+                $response = Invoke-WebRequest -Uri "http://127.0.0.1:8765/api/health" -UseBasicParsing -TimeoutSec 3
+                if ($response.StatusCode -eq 200) { $ready = $true; break }
+              } catch {}
+              Start-Sleep -Seconds 1
+            }
+            if (-not $ready) {
+              if (Test-Path $stdout) { Get-Content $stdout }
+              if (Test-Path $stderr) { Get-Content $stderr }
+              throw "Chavanni did not start on Windows."
+            }
+            uv run python scripts/check_fresh_install.py http://127.0.0.1:8765 $session
+          } finally {
+            $listener = Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($listener) { Stop-Process -Id $listener.OwningProcess -Force -ErrorAction SilentlyContinue }
+            if (-not $web.HasExited) { Stop-Process -Id $web.Id -Force -ErrorAction SilentlyContinue }
+          }
 
   # Business dates are IST whatever the server zone; run the tests in IST too.
   tests-ist:
@@ -161,6 +175,6 @@ jobs:
       - name: Check Windows app and database lock imports
         run: |
           uv run python -c "from chavanni.web.app import create_app"
-          uv run python -c "import tempfile; from pathlib import Path; from chavanni.core.config import Config; from chavanni.core.db.restore import database_access_lock; root=Path(tempfile.mkdtemp()); cfg=Config.load_paths(data_dir=root/'data', config_dir=root/'config'); cfg.ensure_dirs(); lock=database_access_lock(cfg); lock.__enter__(); lock.__exit__(None, None, None)"
+          uv run pytest tests/platform/test_windows_locking.py
       - name: Check HDFC CSV parser
         run: uv run pytest tests/ingest/test_hdfc_tradebook.py
