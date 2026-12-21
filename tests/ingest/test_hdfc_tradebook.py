@@ -1,5 +1,8 @@
 """Tests for HDFC Securities Equity Trade Report CSV ingestion."""
 
+import csv
+import io
+
 from chavanni.core.ingest.parsers import detect, parse
 
 
@@ -15,12 +18,9 @@ def _report() -> bytes:
         ["Dt", "", "", "", "No", "Type", "Time", "Time", "Name", "/Sell", "", "Price", "Value"],
         [],
         [],
-        ["01-Jan-26", "", "", "NSE", "", "M", "10:00:00", "10:00:00", "TEST LTD", "B", "10", "100.00", "1000"],
-        ["02-Jan-26", "", "", "NSE", "", "M", "10:01:00", "10:01:00", "TEST LTD", "S", "2", "110.00", "220"],
+        ["01-Jan-26", "", "", "NSE", "", "M", "10:00:00", "10:00:00", "TEST LTD", "B", "10", "100.00", "1000", "", "1.25"],
+        ["02-Jan-26", "", "", "NSE", "", "M", "10:01:00", "10:01:00", "TEST LTD", "S", "2", "110.00", "220", "", "0.55"],
     ]
-    import csv
-    import io
-
     out = io.StringIO()
     csv.writer(out).writerows(rows)
     return out.getvalue().encode()
@@ -37,3 +37,4 @@ def test_hdfc_report_is_detected_and_parsed_with_its_own_account_identity():
     assert len(statement.events) == 2
     assert {event.event_type for event in statement.events} == {"BUY", "SELL"}
     assert all(event.account_key == statement.accounts[0].account_key for event in statement.events)
+    assert [str(event.fees) for event in statement.events] == ["1.25", "0.55"]
