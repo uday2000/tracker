@@ -51,9 +51,13 @@ def parse_hdfc_tradebook(data: bytes, filename: str | None = None) -> ParsedStat
 
     normalized = io.StringIO()
     writer = csv.writer(normalized, lineterminator="\n")
-    writer.writerow(["symbol", "exchange", "trade_type", "quantity", "price", "trade_date"])
+    writer.writerow([
+        "symbol", "exchange", "trade_type", "quantity", "price", "trade_date",
+        "order_execution_time",
+    ])
     imported = 0
     malformed = 0
+    fees_by_row: dict[int, Decimal] = {}
     for line_no, row in enumerate(rows[10:], start=11):
         if len(row) <= 11:
             continue
@@ -86,9 +90,19 @@ def parse_hdfc_tradebook(data: bytes, filename: str | None = None) -> ParsedStat
             raise IngestionError(f"HDFC trade report line {line_no}: invalid quantity or price") from exc
         except ValueError as exc:
             raise IngestionError(f"HDFC trade report line {line_no}: {exc}") from exc
+        fee_values: list[Decimal] = []
+        try:
+            for raw_fee in row[14:24]:
+                fee = Decimal(raw_fee.strip().replace(",", "") or "0")
+                if not fee.is_finite() or fee < 0:
+                    raise ValueError("invalid charge amount")
+                fee_values.append(fee)
+        except (InvalidOperation, ValueError) as exc:
+            raise IngestionError(f"HDFC trade report line {line_no}: invalid charge amount") from exc
+        fees_by_row[imported + 1] = sum(fee_values, Decimal("0"))
         writer.writerow([
             symbol, row[3].strip(), "BUY" if side in {"B", "BUY"} else "SELL",
-            quantity, price, trade_date,
+            quantity, price, trade_date, row[6].strip(),
         ])
         imported += 1
 
@@ -104,7 +118,15 @@ def parse_hdfc_tradebook(data: bytes, filename: str | None = None) -> ParsedStat
         institution="HDFC Securities",
         external_id="HDFC-PRIMARY",
     )
-    events = [replace(event, account_key=key) for event in parsed.events]
+    events = [
+        replace(
+            event,
+            account_key=key,
+            fees=fees_by_row.get(int(event.detail.get("_row_index", 0)), Decimal("0")),
+            description=f"HDFC Securities {event.event_type} {event.description.rsplit(' ', 1)[-1]}",
+        )
+        for event in parsed.events
+    ]
     warnings = list(parsed.warnings)
     if malformed:
         warnings.append(f"Ignored {malformed} non-trade or incomplete row(s) in the HDFC report.")
