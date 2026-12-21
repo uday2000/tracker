@@ -23,7 +23,6 @@ from chavanni.core.db.migrate import migrate
 from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.ledger.models import (
-    PRICED_CASH_VALUE_TYPES,
     Account,
     CorporateAction,
     Instrument,
