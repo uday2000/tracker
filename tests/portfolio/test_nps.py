@@ -5,10 +5,8 @@ All PRANs, people, schemes, managers and figures here are made up.
 
 from __future__ import annotations
 
-import asyncio
 import io
 import json
-import logging
 import zipfile
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -33,7 +31,6 @@ from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.ledger_export import export_ledger_archive, export_ledger_csv
-from chavanni.core.log_redaction import PanRedactingFilter, redact_text
 from chavanni.core.nps import NPS_TAX_NOTE
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.core.settings import set_app_settings

@@ -1005,7 +1005,6 @@ def _demat_100_model():
     )
 
 def _assert_unknown_then_850(tmp_path: Path, conn, cfg) -> None:
-    from chavanni.core.ledger.engine import load_ledger
     from chavanni.core.tax.gains import realized_gains
 
     ledger = load_ledger(conn)
@@ -1060,7 +1059,6 @@ def test_story_3_tradebook_linked_to_cas_account_by_override(tmp_path: Path) -> 
     conn.close()
 
 def test_b_older_cas_without_the_share_does_not_make_gain_known(tmp_path: Path) -> None:
-    from chavanni.core.ledger.engine import load_ledger
     from chavanni.core.tax.gains import realized_gains
     from tests.support.statement_import_helpers import demat_cas_model
 
@@ -1205,7 +1203,6 @@ def test_b_mf_folio_detailed_summary_detailed_redemption_is_unknown_until_entere
 ) -> None:
     from casparser.enums import TransactionType
 
-    from chavanni.core.ledger.engine import load_ledger
     from chavanni.core.tax.gains import realized_gains
     from tests.support.statement_import_helpers import summary_cas_model
 

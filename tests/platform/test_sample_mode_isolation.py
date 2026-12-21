@@ -17,12 +17,10 @@ from chavanni.core.data_mode import (
     SAMPLE_MARKER_CONTENT,
     SAMPLE_MARKER_FILENAME,
     DataModeController,
-    read_active_mode,
     write_active_mode,
 )
 from chavanni.core.db.connect import connect_rw
 from chavanni.core.db.migrate import migrate
-from chavanni.core.scheduler import SchedulerLoop
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name

@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
 
 from chavanni.core import clock
-from tests.support.corporate_action_world import PAN_A, World
+
 
 def _payload(res: object) -> dict:
     sc = getattr(res, "structured_content", None)

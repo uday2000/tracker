@@ -6,7 +6,6 @@ Issue #54. The asset-type filter (All / Stocks / MFs ...) only chooses which row
 
 from __future__ import annotations
 
-import asyncio
 import sqlite3
 from datetime import UTC, date, datetime
 from decimal import Decimal

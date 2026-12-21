@@ -7,7 +7,6 @@ tax figure. All PANs, names, account numbers and statements here are made up.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import sqlite3
 from datetime import UTC, date, datetime
@@ -28,7 +27,7 @@ from chavanni.core.ingest.pipeline import commit_import, preview_import, reverse
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.ledger.mutations import edit_event
 from chavanni.core.pans import pan_ids
-from chavanni.core.tax.gains import has_approaching_ltcg_lot, realized_gains, tax_harvesting
+from chavanni.core.tax.gains import has_approaching_ltcg_lot, tax_harvesting
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 

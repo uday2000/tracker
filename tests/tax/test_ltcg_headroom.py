@@ -5,33 +5,27 @@ Issue #10. All PANs and names are made up.
 
 from __future__ import annotations
 
-import asyncio
 import sqlite3
-from dataclasses import replace
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
-from itertools import count, product
+from itertools import count
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from chavanni.core import clock
 from chavanni.core.analytics.risk_notes import compute_risk_notes
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
-from chavanni.core.ledger.engine import indian_fy, load_ledger
+from chavanni.core.ledger.engine import load_ledger
 from chavanni.core.pans import pan_ids
 from chavanni.core.tax.gains import (
     RealizedGainRow,
     estimate_capital_gains_tax,
-    ltcg_112a_headroom,
     realized_gains,
     set_off_losses,
 )
-from chavanni.web.app import create_app
-from chavanni.web.auth import create_session, session_cookie_name
 
 PAN = "AAAPZ9999Q"
 FY = "2025-26"

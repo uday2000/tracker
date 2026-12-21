@@ -5,7 +5,6 @@ All PANs, names, accounts and statements here are made up.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import random
 from datetime import UTC, date, datetime, timedelta
@@ -22,7 +21,6 @@ from chavanni.core.analytics.returns import (
     portfolio_totals,
     returns_left_out,
     twr_and_series,
-    xirr_for_instrument,
 )
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
@@ -42,7 +40,6 @@ from chavanni.core.ledger.models import (
     LedgerEvent,
     OpenLot,
 )
-from chavanni.core.pans import pan_ids
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.core.tax.gains import export_schedule_112a_csv, realized_gains, tax_harvesting
 from chavanni.web.app import create_app
