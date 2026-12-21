@@ -1005,6 +1005,12 @@ def test_family_totals_are_incomplete_with_one_unexplained_provident_account(
         )
     try:
         with ig.client_for(cfg, conn) as client:
+            unknown = next(
+                h for h in client.get("/api/holdings").json()
+                if h["instrument_id"] == unknown_inst
+            )
+            assert unknown["cost_basis"] is None
+            assert "provident_invested_unknown" in unknown["quality_reasons"]
             ov = client.get("/api/overview").json()
             assert D(ov["net_worth"]) == D("2001500")
             assert D(ov["total_invested"]) == D("1000")
