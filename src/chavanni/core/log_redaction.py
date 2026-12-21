@@ -446,7 +446,7 @@ def mask_pans_in_text(value: object) -> str:
         spelled = r"[^A-Za-z0-9]{0,3}".join(pan)
         text = re.sub(spelled, "******" + pan[-4:].upper(), text, flags=re.IGNORECASE)
     text = _PAN_WORD.sub(lambda m: "******" + m.group(0)[-4:].upper(), text)
-    return redact_prans(redact_pans(text))
+    return redact_prans(text)
 
 
 def mask_pans_in_filename(value: object, known_pans: Iterable[str] = ()) -> str:
