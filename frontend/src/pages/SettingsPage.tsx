@@ -258,8 +258,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div>
           <h1 className="text-[20px] font-semibold tracking-tight">Settings</h1>
           <p className="text-[13px] text-[var(--cv-ink-muted)]">
-            Manage family PANs, automated sync schedules, passkeys, encrypted CAS passwords, and
-            AI access settings.
+            Manage family PANs, automated sync schedules, passkeys and encrypted CAS passwords.
           </p>
         </div>
 
@@ -268,7 +267,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             [
               ["family", "Family & PANs", Users],
               ["system", "Sync & Backups", Database],
-              ["security", "Security & Secrets", Lock],            ] as const
+              ["security", "Security & Secrets", Lock],
+            ] as const
           ).map(([id, lbl, Icon]) => (
             <button
               key={id}
@@ -299,8 +299,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       {dataMode === "sample" && (
         <div className="rounded-[2px] border border-[var(--cv-gold)]/50 bg-[var(--cv-gold-soft)] px-3 py-2 text-[12px] text-[var(--cv-ink-muted)] leading-relaxed">
           You are viewing sample data settings. Family members, preferences, secrets and backups on
-          this page belong only to the disposable sample database. Sign-in, passkeys, sessions,
-          recovery keys always use your real installation and are unchanged.
+          this page belong only to the disposable sample database. Sign-in, passkeys, sessions, and recovery keys always use your real installation and are unchanged.
         </div>
       )}
 
