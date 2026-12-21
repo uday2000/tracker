@@ -617,8 +617,6 @@ def _restore_full(cfg: Config, file: Path, *, allow_overwrite: bool) -> None:
 
 def _web_lock_held(cfg: Config) -> bool:
     """Whether another process holds the web server lock for this data folder."""
-    import fcntl
-
     from chavanni.core.permissions import ensure_private_dir, open_private_lock_file
     from chavanni.web.app import WEB_LOCK_FILENAME
 
@@ -627,16 +625,43 @@ def _web_lock_held(cfg: Config) -> bool:
         fh = open_private_lock_file(cfg.locks_dir / WEB_LOCK_FILENAME, "a")
     except OSError:
         return False
+    locked = False
     try:
+        if os.name == "nt":
+            import msvcrt
+
+            # Windows byte-range locks require a real byte and are exclusive per process.
+            fh.seek(0, os.SEEK_END)
+            if fh.tell() == 0:
+                fh.write("0")
+                fh.flush()
+            fh.seek(0)
+            try:
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                return True
+            locked = True
+            return False
+        import fcntl
+
         try:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return True
-        finally:
-            with contextlib.suppress(OSError):
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        locked = True
         return False
     finally:
+        if locked:
+            with contextlib.suppress(OSError):
+                if os.name == "nt":
+                    import msvcrt
+
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
         fh.close()
 
 
