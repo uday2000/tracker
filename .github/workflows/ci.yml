@@ -218,5 +218,7 @@ jobs:
           cache-dependency-glob: uv.lock
       - name: Install Python dependencies
         run: uv sync --locked
+      - name: Check Windows app imports
+        run: uv run python -c "from chavanni.web.app import create_app"
       - name: Check HDFC CSV parser
         run: uv run pytest tests/ingest/test_hdfc_tradebook.py
