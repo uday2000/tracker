@@ -364,15 +364,8 @@ def test_the_web_app_uses_the_config_the_recovery_put_back(
     _stop_at(cfg, backup, "new-config-moved")
     mixed = Config.load(data_dir=cfg.data_dir, config_dir=cfg.config_dir)
     assert mixed.hostname == "new.test"
-    used: list[Config] = []
-    import chavanni.web.app as web_app
-
-    real = web_app.create_mcp_server
-    monkeypatch.setattr(
-        web_app, "create_mcp_server", lambda c, **kw: (used.append(c), real(c, **kw))[1]
-    )
-    create_app(mixed)
-    assert [c.hostname for c in used] == ["old.test"]
+    app = create_app(mixed)
+    assert app.state.config.hostname == "old.test"
 
 
 def test_the_old_key_is_listed_when_there_was_no_old_database(tmp_path: Path) -> None:
