@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
+import os
+
+if os.name == "nt":  # pragma: no cover - exercised on Windows CI
+    import msvcrt
+else:
+    import fcntl
 import logging
 import math
 
@@ -59,8 +64,13 @@ def _single_web_process_lock(cfg: Config):
     fh = open_private_lock_file(cfg.locks_dir / WEB_LOCK_FILENAME, "a")
     try:
         try:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
+            if os.name == "nt":
+                # msvcrt locks a byte range from the current file position.
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, OSError) as exc:
             raise RuntimeError(
                 "Another Chavanni web server is already using this data folder. Run only one web "
                 "server process per data folder: the recovery-key and bootstrap-token rate limits "
@@ -69,7 +79,11 @@ def _single_web_process_lock(cfg: Config):
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            if os.name == "nt":
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
     finally:
         fh.close()
 
