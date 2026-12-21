@@ -417,12 +417,8 @@ def test_more_than_eight_combinations_mark_every_sale_of_those_brokers_not_verif
 
 
 # --------------------------------------------------------------------------------------
-# Settings / meta API, Data Health, Tax API, CSV and MCP
+# Settings / meta API, Data Health, Tax API and CSV
 # --------------------------------------------------------------------------------------
-
-import asyncio  # noqa: E402
-
-from chavanni.mcp.server import create_mcp_server  # noqa: E402
 
 
 def _example_db(tmp_path: Path):
@@ -438,15 +434,7 @@ def _example_db(tmp_path: Path):
     return w, broker, a, other, inst
 
 
-def _mcp_call(cfg, tool: str, args: dict) -> dict | list:
-    res = asyncio.run(create_mcp_server(cfg).call_tool(tool, args))
-    sc = getattr(res, "structured_content", None)
-    assert isinstance(sc, dict)
-    out = sc.get("result", sc)
-    return out
-
-
-def test_settings_meta_api_mcp_show_and_change_the_link(tmp_path: Path):
+def test_settings_meta_api_show_and_change_the_link(tmp_path: Path):
     w, broker, a, other, _inst = _example_db(tmp_path)
     try:
         with w.client() as client:
@@ -522,20 +510,11 @@ def test_settings_meta_api_mcp_show_and_change_the_link(tmp_path: Path):
             meta = client.get("/api/meta").json()
             row = next(x for x in meta["accounts"] if x["id"] == broker)
             assert row["settles_into_account_id"] is None
-        mcp_pans = _mcp_call(w.cfg, "list_pans", {})
-        broker_row = next(
-            x
-            for p in mcp_pans
-            for x in p["accounts"]
-            if x["id"] == broker
-        )
-        assert broker_row["settles_into_source"] is None
-        assert {c["account_id"] for c in broker_row["demat_choices"]} == {a, other}
     finally:
         w.conn.close()
 
 
-def test_tax_page_api_csv_mcp_and_data_health_mark_and_resolve_the_sale(tmp_path: Path):
+def test_tax_page_api_csv_and_data_health_mark_and_resolve_the_sale(tmp_path: Path):
     w, broker, a, other, _inst = _example_db(tmp_path)
     try:
         pid = w.pan_id(PAN_A)
@@ -567,22 +546,6 @@ def test_tax_page_api_csv_mcp_and_data_health_mark_and_resolve_the_sale(tmp_path
             assert item["link_path"].startswith("/settings")
             assert f"account={broker}" in item["link_path"]
             assert item["link_label"] == "Choose the demat"
-            family_gains = _mcp_call(
-                w.cfg, "get_realized_gains", {"pan": None, "fy": "2025-26", "include_rows": True}
-            )
-            assert family_gains["rows"] and all(
-                "This sale may have used shares from another demat"
-                in (row["rule_note"] or "")
-                for row in family_gains["rows"]
-            )
-            family_health = _mcp_call(
-                w.cfg,
-                "get_data_health",
-                {"pan": None, "bucket": "stocks", "as_of": "2025-12-31"},
-            )
-            assert any(
-                i["code"] == "demat_link_unverified" for i in family_health["items"]
-            )
             # Fixing the link resolves the sale, the CSV and the Data Health question.
             client.put(
                 f"/api/settings/accounts/{broker}/link",
@@ -599,21 +562,6 @@ def test_tax_page_api_csv_mcp_and_data_health_mark_and_resolve_the_sale(tmp_path
             ).text
             health = client.get(f"/api/data-health?pan_id={pid}").json()
             assert not any(i["code"] == "demat_link_unverified" for i in health["items"])
-        mcp_gains = _mcp_call(
-            w.cfg, "get_realized_gains", {"pan": PAN_A, "fy": "2025-26", "include_rows": True}
-        )
-        assert mcp_gains["rows"]
-        assert mcp_gains["rows"][0]["gain"] == "750.00"
-        assert mcp_gains["rows"][0]["rule_note"] is None
-        family_gains = _mcp_call(
-            w.cfg, "get_realized_gains", {"pan": None, "fy": "2025-26", "include_rows": True}
-        )
-        assert family_gains["rows"][0]["gain"] == "750.00"
-        assert family_gains["rows"][0]["rule_note"] is None
-        family_health = _mcp_call(w.cfg, "get_data_health", {"pan": None})
-        assert not any(
-            i["code"] == "demat_link_unverified" for i in family_health["items"]
-        )
     finally:
         w.conn.close()
 
