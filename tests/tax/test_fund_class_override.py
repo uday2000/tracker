@@ -517,13 +517,6 @@ def test_guessed_gain_keeps_the_provisional_class(env: Env) -> None:
     assert row["scheme_basis_source"] == "guess"
     assert "guess" in (row["rule_note"] or "").lower()
 
-@pytest.mark.parametrize(
-    ("price", "term", "section", "note_bits"),
-    [
-        pytest.param("600", "LTCG", "112", ("guess", "long-term", "112"), id="at-a-loss"),
-        pytest.param("1500", "STCG", "50AA", ("guess",), id="at-a-gain"),
-    ],
-)
 def test_single_etf_fof_sale_from_april_2025_is_settled_and_not_guessed(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
