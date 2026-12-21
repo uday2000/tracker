@@ -20,7 +20,6 @@ from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
 
-
 def test_settings_apis_income_and_autocomplete(tmp_path: Path) -> None:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
     cfg.ensure_dirs()
