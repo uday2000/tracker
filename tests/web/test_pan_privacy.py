@@ -231,6 +231,21 @@ def test_cli_web_passes_the_redacting_log_config(monkeypatch: pytest.MonkeyPatch
     assert any("PanRedactingFilter" in str(f.get("()")) for f in filters.values())
     for name in ("default", "access"):
         assert seen["log_config"]["handlers"][name]["filters"]
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"POST /api/notes/tax%3Aheadroom%3A{SPOUSE}%3A2026-27/dismiss HTTP/1.1",
+        f"GET /api/overview?x=Aarav%20{PRIMARY} HTTP/1.1",
+        f"GET /api/x?pans={PRIMARY}%2C{SPOUSE} HTTP/1.1",
+        "GET /api/gains?pan=ABCDE%31234F HTTP/1.1",
+        "PAN ABCDE 1234 F on file",
+        "PAN ABCDE-1234-F on file",
+        f"password {PRIMARY}01011990",
+        f"lower {PRIMARY.lower()} and Mixed AbCdE1234f",
+        f"idx{PRIMARY}",
+        "GET /api/search?q=ABCDE+1234+F HTTP/1.1",
+    ],
+)
 def test_log_filter_masks_encoded_spaced_and_glued_pans(text: str) -> None:
     from chavanni.core.log_redaction import redact_pans
 
@@ -410,6 +425,7 @@ def _random_percent_wrapped(rng: random.Random, pan: str) -> str:
     for _ in range(rng.randrange(3)):
         payload = payload.replace("%", "%25")
     return payload
+@pytest.mark.parametrize("raw_path", ["/%0A/", "/%0A//", "/foo%0A/", "/%0A%2F"])
 def test_spa_catch_all_matches_newline_and_control_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw_path: str
 ) -> None:
