@@ -39,7 +39,7 @@ artifacts = ["src/chavanni/web/static/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --strict-markers"
+addopts = "-q --strict-markers --durations=20"
 markers = ["speed: measures processor time; scripts/pytest.sh runs these alone"]
 
 [tool.ruff]
