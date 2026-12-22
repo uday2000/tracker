@@ -273,9 +273,9 @@ export class AppServer {
       "    print(create_session(conn, scope='full').session_id)",
       "finally:",
       "    conn.close()",
-    ].join("\\n");
+    ].join("\n");
     const output = this.runPython(["-c", script]);
-    const sid = output.split(/\\r?\\n/).filter(Boolean).at(-1)?.trim();
+    const sid = output.split(/\r?\n/).filter(Boolean).at(-1)?.trim();
     if (!sid) throw new Error(`No session id in output: ${output}`);
     return sid;
   }
