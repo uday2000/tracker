@@ -13,7 +13,7 @@ For the simplest setup, use the **Windows x64 portable bundle**:
 5. Open `http://localhost:8765` in your browser and complete passkey registration with the one-time token printed by the bootstrap command.
 6. Save the recovery key somewhere safe. It is shown once and is needed if you lose access to your passkey.
 
-The bundle includes the runtime, dependencies and compiled frontend. You do not need Python, Node.js, uv, pnpm, Docker or Chromium on the target PC. You do need a modern browser. The bundle is a portable command-line application folder, not a signed graphical installer or an auto-starting desktop app.
+The bundle includes the runtime, dependencies and compiled frontend. You do not need Python, Node.js, uv, pnpm or Chromium on the target PC. You do need a modern browser. The bundle is a portable command-line application folder, not a signed graphical installer or an auto-starting desktop app.
 
 Keep the PowerShell window running while you use Chavanni. Closing it stops the local web server. Your portfolio data is stored separately from the extracted app:
 
