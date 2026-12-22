@@ -123,11 +123,11 @@ def test_first_run_meta_and_sample_isolation(tmp_path: Path) -> None:
         assert (cfg.data_dir / "sample" / "chavanni.db").is_file()
         assert _real_snapshot(cfg) == before
 
-        # The same sign-in, passkeys, sessions and recovery checks stay on the real installation.
+        # The username/password session and session management stay on the real installation.
         assert client.get("/api/auth/status").json()["authenticated"] is True
         assert client.get("/api/settings/sessions").status_code == 200
-        assert client.get("/api/settings/passkeys").status_code == 200
-        assert client.get("/api/settings/recovery-key").status_code == 200
+        assert client.get("/api/settings/passkeys").status_code == 404
+        assert client.get("/api/settings/recovery-key").status_code == 404
         assert client.get("/api/meta").json()["data_mode"] == "sample"
         assert client.get("/api/overview").json()["holdings_count"] > 0
 
