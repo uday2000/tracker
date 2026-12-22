@@ -53,7 +53,7 @@ Backups live under `<data_dir>/backups/`:
 
 | Folder | Written by | Kept |
 | --- | --- | --- |
-| `daily/`, `monthly/` | `chavanni run backup` or the scheduler | 14 daily, 12 monthly |
+| `daily/`, `monthly/` | `chavanni run backup` or a due-job catch-up when the web app starts | 14 daily, 12 monthly |
 | optional second backup folder (`backup_second_dir`) | the same backup job, copied after the local copy | 14 daily, 12 monthly; old files pruned only when this installation wrote them (verified by metadata and content hash) |
 | `pre-migration/` | `chavanni migrate` or a service upgrading an older schema, named `chavanni-v<old>-to-v<new>-<time>.db` | all |
 | `pre-restore/` | `chavanni restore`, holding the database, master key, config, installation id and raw statements as they were before restore | all |
@@ -66,7 +66,7 @@ If the database being replaced by a restore is itself damaged, its files are cop
 
 Settings → Sync & Backups → **Database & Backups** lists copies from all four folders with a copyable restore command. To restore:
 
-1. Stop everything using the database: web server, scheduler and running jobs. Restore refuses while another `chavanni` process holds the database, and other commands refuse to start during a restore.
+1. Stop the web server and any running CLI jobs. Restore refuses while another `chavanni` process holds the database, and other commands refuse to start during a restore.
 2. Run the restore:
 
    ```bash
@@ -76,7 +76,7 @@ Settings → Sync & Backups → **Database & Backups** lists copies from all fou
    Docker Compose:
 
    ```bash
-   docker compose stop web scheduler
+   docker compose stop web
    docker compose run --rm web chavanni restore /data/backups/daily/chavanni-2026-12-01.db
    docker compose up -d
    ```
