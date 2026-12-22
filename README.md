@@ -17,7 +17,7 @@
 ## Features
 
 - **Multi-PAN family ledger** — family or per-PAN scope, immutable append-only SQLite WAL history, manual entries and undoable imports.
-- **Statement imports** — password-protected CAMS/KFintech and NSDL/CDSL CAS PDFs, Zerodha tradebooks, CDSL Easi DPC9/UDiFF and Chavanni CSV, with preview, duplicate/conflict handling and reconciliation.
+- **Statement imports** — password-protected CAMS/KFintech and NSDL/CDSL CAS PDFs, HDFC Securities Equity Trade Report / AGTS CSV, Zerodha tradebooks, CDSL Easi DPC9/UDiFF and Chavanni CSV, with preview, duplicate/conflict handling and reconciliation.
 - **Portfolio analytics** — TWR vs Nifty 50 (percentage points), XIRR, look-through company exposure, fund overlap, fee drag, Data Health and margin notes.
 - **Tax & income** — Schedule 112A, realized gains, harvesting, dividends/interest and a downloadable tax pack; estimates are clearly marked and are not tax advice.
 - **Private by default** — passkey sign-in, masked PANs and amounts, encrypted secrets, encrypted full backups, and a CLI for setup and maintenance.
@@ -48,7 +48,7 @@ Import HDFC Securities Equity Trade Report / AGTS CSV files, CAMS/KFintech CAS P
 
 ## Documentation
 
-- [Documentation index](docs/README.md) — getting started, user guide, backups, security, CLI and FAQ.
+- [Beginner’s guide](docs/beginners-guide.md) — a step-by-step first-day walkthrough.\n- [Documentation index](docs/README.md) — getting started, user guide, backups, security, CLI and FAQ.\n- [PDF anonymizer](tools/pdf_anonymizer/README.md) — separate local desktop utility for preparing synthetic/redacted PDF fixtures.
 - [Changelog](CHANGELOG.md)
 - [Architecture](docs/architecture.md) · [Tax rules](docs/tax-rules.md) · [Tax examples](docs/tax-examples.md) · [Design language](docs/design-language.md) · [NPS](docs/nps.md) · [AMFI fund class decisions](docs/amfi-fund-class-decisions.md)
 - [GitHub Issues](https://github.com/shantanugoel/chavanni/issues)
