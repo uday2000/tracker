@@ -558,6 +558,7 @@ def test_cli_port_and_poll_seconds_validation(tmp_path, monkeypatch, capsys) -> 
         ["scheduler", "--poll-seconds", "-1"],
         ["scheduler", "--poll-seconds", "nan"],
         ["scheduler", "--poll-seconds", "inf"],
+        ["scheduler", "--poll-seconds", "not-a-number"],
     ):
         with pytest.raises(SystemExit) as excinfo:
             cli_main(argv)
