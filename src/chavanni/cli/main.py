@@ -57,7 +57,6 @@ from chavanni.core.permissions import harden_permissions, restrict_process_umask
 from chavanni.core.secrets import list_secret_names, mask_pan, set_secret
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.web.app import create_app
-from chavanni.web.auth import create_session, issue_bootstrap_token
 
 
 def _port_number(value: str) -> int:
@@ -145,11 +144,6 @@ def main(argv: list[str] | None = None) -> None:
     p_sec_set.add_argument("name")
     sec_sub.add_parser("list", help="List stored secret names")
 
-    p_auth = sub.add_parser("auth", help="Passkey bootstrap & session management")
-    auth_sub = p_auth.add_subparsers(dest="auth_cmd", required=True)
-    auth_sub.add_parser("bootstrap", help="Issue a 15-minute passkey registration token")
-    auth_sub.add_parser("create-session", help="Create a local full session ID (for QA/automation)")
-
     p_oa = sub.add_parser("export-openapi", help="Write FastAPI OpenAPI JSON schema")
     p_oa.add_argument("--output", type=Path, required=True)
 
@@ -203,13 +197,6 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(1) from exc
 
     if args.sample:
-        if args.command == "auth":
-            print(
-                "Error: sign-in, sessions and recovery belong to the real installation; "
-                "--sample cannot be used with this command.",
-                file=sys.stderr,
-            )
-            raise SystemExit(1)
         if args.command in ("web", "scheduler", "migrate", "export-openapi"):
             print(
                 f"Error: --sample cannot be used with `chavanni {args.command}`. "
@@ -982,21 +969,6 @@ def _run_command(
                 print(f"Error: {exc}", file=sys.stderr)
                 raise SystemExit(1) from exc
             print(f"Stored encrypted secret '{secret_name}'.")
-        finally:
-            conn.close()
-        return
-
-    if args.command == "auth":
-        _prepare_nonservice_database(cfg, state=db_state)
-        conn = connect_rw(cfg.db_path)
-        try:
-            if args.auth_cmd == "bootstrap":
-                token = issue_bootstrap_token(conn)
-                print("One-time passkey bootstrap token (expires in 15 minutes):")
-                print(token)
-            elif args.auth_cmd == "create-session":
-                sess = create_session(conn, scope="full", device="Command line")
-                print(sess.session_id)
         finally:
             conn.close()
         return
