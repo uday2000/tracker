@@ -16,13 +16,11 @@ Use PowerShell in the extracted directory:
 
 ```powershell
 .\Chavanni.exe migrate --yes
-.\Chavanni.exe auth bootstrap
 $env:CHAVANNI_COOKIE_SECURE = "0"
 .\Chavanni.exe web --host 127.0.0.1 --port 8765
 ```
 
-Open http://localhost:8765 and complete passkey registration with the one-time
-bootstrap token printed by the second command. Save the recovery key.
+Open http://localhost:8765 and create your owner username and password on first launch. Use those credentials on later launches.
 
 Subsequent launches only need the cookie setting and the `web` command. The database
 and configuration remain in the normal Windows user-profile locations, not beside
