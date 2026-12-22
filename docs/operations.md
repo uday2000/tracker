@@ -66,7 +66,7 @@ If the database being replaced by a restore is itself damaged, its files are cop
 
 Settings → Sync & Backups → **Database & Backups** lists copies from all four folders with a copyable restore command. To restore:
 
-1. Stop the web server and any running CLI jobs. Restore refuses while another `chavanni` process holds the database, and other commands refuse to start during a restore.
+1. Stop the web server and any running CLI jobs. If you are using the legacy Docker Compose deployment, stop both `web` and `scheduler` services before restoring. Restore refuses while another `chavanni` process holds the database, and other commands refuse to start during a restore.
 2. Run the restore:
 
    ```bash
