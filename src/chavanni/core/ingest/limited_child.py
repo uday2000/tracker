@@ -35,6 +35,7 @@ XLSX_REFUSAL = (
     "columns or save a shorter workbook."
 )
 CHILD_MEMORY_LIMIT = 1024 * 1024 * 1024
+PDF_CHILD_MEMORY_LIMIT = 2 * 1024 * 1024 * 1024
 CHILD_CPU_SECONDS = 60
 CHILD_WALL_SECONDS = 60.0
 PDF_CHILD_WALL_SECONDS = 300.0
@@ -42,6 +43,7 @@ CHILD_WAIT_SECONDS = 60.0
 MAX_CHILD_STDOUT_BYTES = 64 * 1024 * 1024
 _MEMORY_RESERVE = 256 * 1024 * 1024
 _MIN_MEMORY_LIMIT = 128 * 1024 * 1024
+PDF_CHILD_MIN_MEMORY_LIMIT = 512 * 1024 * 1024
 _HEADER_BYTES = 4
 
 _CHILD_LOCK = threading.Lock()
@@ -125,12 +127,14 @@ def available_memory_bytes() -> int | None:
     return None
 
 
-def child_memory_limit() -> int:
-    """1 GiB, lowered when little memory is free so the child cannot starve the server."""
+def child_memory_limit(
+    *, maximum: int = CHILD_MEMORY_LIMIT, minimum: int = _MIN_MEMORY_LIMIT
+) -> int:
+    """Choose a per-job cap, adapting to free RAM without starving the application."""
     available = available_memory_bytes()
-    if available is None or available >= CHILD_MEMORY_LIMIT + _MEMORY_RESERVE:
-        return CHILD_MEMORY_LIMIT
-    return max(_MIN_MEMORY_LIMIT, available - _MEMORY_RESERVE)
+    if available is None:
+        return maximum
+    return min(maximum, max(minimum, available - _MEMORY_RESERVE))
 
 
 def _process_rss_bytes(pid: int) -> int | None:
@@ -155,6 +159,48 @@ def _process_rss_bytes(pid: int) -> int | None:
                 return int(text) * 1024
         except (OSError, subprocess.SubprocessError):
             pass
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _ProcessMemoryCounters(ctypes.Structure):
+                _fields_ = [
+                    ("cb", wintypes.DWORD),
+                    ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            psapi = ctypes.WinDLL("psapi", use_last_error=True)
+            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            psapi.GetProcessMemoryInfo.argtypes = [
+                wintypes.HANDLE,
+                ctypes.POINTER(_ProcessMemoryCounters),
+                wintypes.DWORD,
+            ]
+            psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+            handle = kernel32.OpenProcess(0x0400 | 0x0010, False, pid)
+            if not handle:
+                return None
+            try:
+                counters = _ProcessMemoryCounters()
+                counters.cb = ctypes.sizeof(counters)
+                if psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                    return int(counters.WorkingSetSize)
+            finally:
+                kernel32.CloseHandle(handle)
+        except (AttributeError, OSError, TypeError, ValueError):
+            pass
     return None
 
 
@@ -166,13 +212,15 @@ def run_limited_job(
     options: dict[str, Any] | None = None,
     refusal_message: str,
     timeout: float | None = None,
+    memory_limit: int = CHILD_MEMORY_LIMIT,
+    minimum_memory_limit: int = _MIN_MEMORY_LIMIT,
 ) -> Any:
     """Run one PDF/Excel job in a limited child and return the raw JSON value.
 
     Raises `IngestionError` (or `PasswordRequiredError` reported by the child) with no child left
     behind. Password is sent only in the JSON header on stdin.
     """
-    memory = child_memory_limit()
+    memory = child_memory_limit(maximum=memory_limit, minimum=minimum_memory_limit)
     wall = float(timeout if timeout is not None else CHILD_WALL_SECONDS)
     cpu = max(1, int(wall))
     header = {
@@ -293,8 +341,18 @@ def run_limited_job(
                 "Reading this PDF or Excel file took too long and was stopped. Try again, "
                 "or split the file or delete unused columns."
             )
-        if too_large.is_set() or killed.is_set() or proc.returncode != 0:
+        if too_large.is_set():
             raise IngestionError(refusal_message)
+        if killed.is_set():
+            raise IngestionError(
+                "The file reader reached its memory safety limit. Close other memory-intensive "
+                "applications and retry, or use a shorter statement period."
+            )
+        if proc.returncode != 0:
+            raise IngestionError(
+                "The file reader stopped unexpectedly. The PDF may be damaged, use an unsupported "
+                "feature, or have exhausted available memory."
+            )
         try:
             result = json.loads(b"".join(out_chunks).decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -308,6 +366,11 @@ def run_limited_job(
             return result.get("value")
         kind = str(result.get("kind") or "")
         message = str(result.get("message") or "")
+        if kind == "memory":
+            raise IngestionError(
+                "The PDF reader ran out of memory while processing this statement. Close other "
+                "memory-intensive applications and retry, or export a shorter period."
+            )
         if kind == "password":
             raise PasswordRequiredError(
                 message
