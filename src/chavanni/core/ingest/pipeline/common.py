@@ -175,28 +175,6 @@ def commit_blockers(
 
 
 def _find_existing_instrument(conn: sqlite3.Connection, inst: ParsedInstrument) -> sqlite3.Row | None:
-    if inst.kind == "nps":
-        from chavanni.core.nps import nps_details_from_metadata
-
-        wanted = nps_details_from_metadata(
-            inst.metadata,
-            ticker=inst.ticker,
-            amc=inst.amc,
-        )
-        if wanted is not None:
-            for cand in conn.execute("SELECT * FROM instruments WHERE kind = 'nps' ORDER BY id"):
-                try:
-                    meta = json.loads(cand["metadata"] or "{}")
-                except (TypeError, ValueError):
-                    meta = {}
-                existing = nps_details_from_metadata(
-                    meta if isinstance(meta, dict) else {},
-                    ticker=cand["ticker"],
-                    amc=cand["amc"],
-                )
-                if existing is not None and existing.tier == wanted.tier and existing.scheme_code == wanted.scheme_code:
-                    return cand
-        return None
     # Storage follows the ISIN the file names: an import with an old ISIN stays on the old
     # instrument even while an ISIN link makes both read as one share (issue #26).
     if inst.isin:
@@ -208,34 +186,10 @@ def _find_existing_instrument(conn: sqlite3.Connection, inst: ParsedInstrument) 
         if row:
             return row
     if inst.ticker:
-        if inst.exchange:
-            # Without an ISIN, a ticker is only a safe fallback within its exchange. A same-named
-            # ticker on another exchange must not silently attach trades to the wrong instrument.
-            row = conn.execute(
-                """
-                SELECT * FROM instruments
-                WHERE ticker = ? AND kind = ?
-                  AND (
-                    upper(trim(COALESCE(exchange, ''))) = ?
-                    OR trim(COALESCE(exchange, '')) = ''
-                  )
-                ORDER BY
-                    CASE WHEN upper(trim(COALESCE(exchange, ''))) = ? THEN 0 ELSE 1 END,
-                    id
-                LIMIT 1
-                """,
-                (
-                    inst.ticker,
-                    inst.kind,
-                    inst.exchange.strip().upper(),
-                    inst.exchange.strip().upper(),
-                ),
-            ).fetchone()
-        else:
-            row = conn.execute(
-                "SELECT * FROM instruments WHERE ticker = ? AND kind = ? ORDER BY id LIMIT 1",
-                (inst.ticker, inst.kind),
-            ).fetchone()
+        row = conn.execute(
+            "SELECT * FROM instruments WHERE ticker = ? AND kind = ? ORDER BY id LIMIT 1",
+            (inst.ticker, inst.kind),
+        ).fetchone()
         if row:
             return row
     if not inst.isin and not inst.amfi_code and not inst.ticker:

@@ -211,47 +211,6 @@ test("Tab reaches every control in the holding panel with an unknown cost", asyn
   expect(seen.size).toBeGreaterThan(count - 1);
 });
 
-test("NPS charge form records a charge once", async ({ page }) => {
-  test.setTimeout(120_000);
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await open(page, "/holdings");
-  const nps = page.getByRole("region", { name: "NPS holdings" });
-  await expect(nps).toBeVisible();
-  const openButton = nps.getByRole("button", { name: "Add or manage NPS" });
-  if ((await openButton.getAttribute("aria-expanded")) !== "true") await openButton.click();
-  await nps.getByRole("button", { name: "Charge", exact: true }).click();
-  const account = nps.getByLabel("Account");
-  if (await account.isVisible()) await account.selectOption({ index: 1 });
-  await nps.getByLabel("Units cancelled").fill("0.5");
-  await nps.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(nps.getByText(/Charge recorded\. Units were cancelled/)).toBeVisible();
-});
-
-test("NPS scheme change form records a scheme change once", async ({ page }) => {
-  test.setTimeout(120_000);
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await open(page, "/holdings");
-  const nps = page.getByRole("region", { name: "NPS holdings" });
-  await expect(nps).toBeVisible();
-  const openButton = nps.getByRole("button", { name: "Add or manage NPS" });
-  if ((await openButton.getAttribute("aria-expanded")) !== "true") await openButton.click();
-  await nps.getByRole("button", { name: "Scheme change", exact: true }).click();
-  const from = nps.getByLabel("From scheme");
-  const options = await from.locator("option").allTextContents();
-  const source = options.find((o) => o.includes("DEMOE001"));
-  expect(source).toBeTruthy();
-  const sourceValue = await from.locator("option").filter({ hasText: "DEMOE001" }).first().getAttribute("value");
-  await from.selectOption(sourceValue as string);
-  const account = nps.getByLabel("NPS account");
-  if ((await account.inputValue()) === "") await account.selectOption({ index: 1 });
-  await nps.getByLabel("Units leaving").fill("1");
-  await nps.getByLabel("To scheme code").fill("DEMOC001");
-  await nps.getByLabel("To pension fund manager").fill("Suryodaya Pension Fund");
-  await nps.getByLabel("To asset class").selectOption("C");
-  await nps.getByLabel("Units arriving").fill("1");
-  await nps.getByRole("button", { name: "Move units to the new scheme" }).click();
-  await expect(nps.getByText(/Scheme change recorded/)).toBeVisible();
-});
 
 test("the ISIN link button confirms a link and reloads Quality", async ({ page }) => {
   test.setTimeout(120_000);

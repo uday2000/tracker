@@ -22,7 +22,6 @@ const accounts = [
   account(2, "demat", B),
   account(3, "fixed_income", A),
   account(4, "mf_folio", A),
-  account(5, "nps", A),
   account(6, "demat", null),
 ];
 const ids = (pan: string, kind: string) =>
@@ -33,7 +32,6 @@ describe("accounts offered in the manual entry form", () => {
     expect(ids(A, "equity")).toEqual([1]);
     expect(ids(A, "mutual_fund")).toEqual([1, 4]);
     expect(ids(A, "epf")).toEqual([3]);
-    expect(ids(A, "nps")).toEqual([]);
     expect(ids(B, "equity")).toEqual([2]);
   });
 

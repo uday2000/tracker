@@ -14,7 +14,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 
 ### Fixed
 - Import demat CAS statements with the latest `casparser` fixes pinned from upstream: NSDL e-CAS statements no longer lose all demat accounts (and therefore equity holdings) to shifted duplicate text or drop Sovereign Gold Bond holdings.
-- Refuse unreadable demat CAS statements with no accounts instead of accepting an empty import, and give NPS-only statements a specific explanation; warn when a CDSL account reports a balance but no holdings rows were read.
+- Refuse unreadable demat CAS statements with no accounts instead of accepting an empty import,; warn when a CDSL account reports a balance but no holdings rows were read.
 - Keep demat ETF and fund-of-funds classifications accurate through import and ledger reload, including truncated depository scheme names.
 - On a fresh instance, use the PAN detected in a statement rather than showing a manual PAN field for every account, and when several accounts need a PAN show one shared field that can apply to all of them.
 

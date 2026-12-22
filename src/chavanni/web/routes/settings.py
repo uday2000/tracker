@@ -265,21 +265,6 @@ def reassign_account_pan(
         raise HTTPException(status_code=404, detail="Account not found.")
     now = datetime.now(UTC).isoformat()
     moved_ids = [account_id]
-    if str(row["kind"]) == "nps":
-        moved_ids = [
-            int(r["id"])
-            for r in conn.execute(
-                """
-                SELECT id FROM accounts
-                WHERE kind = 'nps' AND external_id = ? AND status = 'active'
-                ORDER BY id
-                """,
-                (str(row["external_id"]),),
-            )
-        ]
-        if account_id not in moved_ids:
-            moved_ids.append(account_id)
-        moved_ids.sort()
     with write_tx(conn):
         if conn.execute("SELECT 1 FROM pans WHERE pan = ?", (new_pan,)).fetchone() is None:
             conn.execute(
@@ -295,11 +280,7 @@ def reassign_account_pan(
         "account_id": account_id,
         "owner_pan": new_pan,
         "moved_account_ids": moved_ids,
-        "message": (
-            "Moved all active NPS accounts of this PRAN together to the new PAN."
-            if str(row["kind"]) == "nps"
-            else "Account PAN updated."
-        ),
+        "message": "Account PAN updated.",
     }
 
 

@@ -276,20 +276,18 @@ def test_derived_skips_late_result_and_evicts_with_ledger(tmp_path: Path) -> Non
         cache.close()
 
 
-def test_staleness_and_nps_settings_invalidate_report_caches(
+def test_staleness_settings_invalidate_report_caches(
     tmp_path: Path, monkeypatch
 ) -> None:
     from chavanni.web.routes import analytics as analytics_routes
-    from chavanni.web.routes import nps as nps_routes
     from chavanni.web.routes import portfolio as portfolio_routes
     from chavanni.web.routes import tax as tax_routes
 
     cfg, client = _setup(tmp_path)
-    counts = {"holdings": 0, "harvest": 0, "lt": 0, "nps": 0}
+    counts = {"holdings": 0, "harvest": 0, "lt": 0}
     orig_holdings = portfolio_routes._holding_dto
     orig_harvest = tax_routes.tax_harvesting
     orig_lt = analytics_routes.compute_look_through
-    orig_nps = nps_routes.compute_holdings
 
     def count_holdings(*args, **kwargs):
         counts["holdings"] += 1
@@ -303,14 +301,9 @@ def test_staleness_and_nps_settings_invalidate_report_caches(
         counts["lt"] += 1
         return orig_lt(*args, **kwargs)
 
-    def count_nps(*args, **kwargs):
-        counts["nps"] += 1
-        return orig_nps(*args, **kwargs)
-
     monkeypatch.setattr(portfolio_routes, "_holding_dto", count_holdings)
     monkeypatch.setattr(tax_routes, "tax_harvesting", count_harvest)
     monkeypatch.setattr(analytics_routes, "compute_look_through", count_lt)
-    monkeypatch.setattr(nps_routes, "compute_holdings", count_nps)
     with client:
         pid = client.get("/api/meta").json()["pans"][0]["pan_id"]
         paths = (
@@ -321,11 +314,7 @@ def test_staleness_and_nps_settings_invalidate_report_caches(
         for path in paths:
             assert client.get(path).status_code == 200
             assert client.get(path).status_code == 200
-        assert counts == {"holdings": 1, "harvest": 1, "lt": 1, "nps": 0}
-        # NPS summary is cached too (its holdings are built once per cache miss).
-        assert client.get("/api/nps/summary").status_code == 200
-        assert client.get("/api/nps/summary").status_code == 200
-        assert counts["nps"] == 1
+        assert counts == {"holdings": 1, "harvest": 1, "lt": 1}
 
         conn = connect_rw(cfg.db_path)
         with write_tx(conn):
@@ -333,14 +322,10 @@ def test_staleness_and_nps_settings_invalidate_report_caches(
                 "INSERT INTO app_settings (key, value, updated_at) VALUES ('staleness_nav_days', '5', '2026-12-20') "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
             )
-            conn.execute(
-                "INSERT INTO app_settings (key, value, updated_at) VALUES ('nps_nav_feed_enabled', 'true', '2026-12-20') "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-            )
         conn.close()
-        for path in (*paths, "/api/nps/summary"):
+        for path in paths:
             assert client.get(path).status_code == 200
-        assert counts == {"holdings": 2, "harvest": 2, "lt": 2, "nps": 2}
+        assert counts == {"holdings": 2, "harvest": 2, "lt": 2}
 
 
 def test_data_health_candidate_rows_and_second_backup_changes_affect_cache(
@@ -463,7 +448,6 @@ def test_replay_lots_runs_once_per_ledger_snapshot_across_holdings_routes(
             f"/api/gains?pan_id={pid}",
             f"/api/tax-pack.zip?pan_id={pid}",
             "/api/analytics/look-through",
-            "/api/nps/summary",
             "/api/data-health",
             "/api/holdings",
             "/api/lots",

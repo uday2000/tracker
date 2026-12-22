@@ -39,7 +39,6 @@ from chavanni.core.ledger.quality import (
     COST_UNKNOWN,
     DISPOSAL_VALUE_UNKNOWN,
     GIFT_MATCH_AMBIGUOUS,
-    NPS_SCHEME_CHANGE,
     PRICE_MISSING,
     PROVIDENT_INVESTED_UNKNOWN,
     RETURN_LEFT_OUT_LABELS,
@@ -390,14 +389,9 @@ class ReturnsLeftOut:
 def is_unvalued_transfer_out(ev: LedgerEvent) -> bool:
     """A transfer out with no amount: the units left, but what they were worth is not recorded.
 
-    A fund merger's outgoing leg carries no amount by design and is not a disposal. An NPS
-    scheme change or a charge that cancels units is also not an unvalued disposal.
+    A fund merger's outgoing leg carries no amount by design and is not a disposal.
     """
     if ev.event_type != "TRANSFER_OUT":
-        return False
-    from chavanni.core.nps import is_nps_internal_move
-
-    if is_nps_internal_move(ev.detail):
         return False
     return ev.amount == ZERO and not ev.detail.get("merger")
 
@@ -504,38 +498,6 @@ def _scope_return_reasons(
     own_event_ids: set[int] = set()
     merger_pairs: list[tuple[object, LedgerEvent, LedgerEvent]] = []
     pair_event_ids: set[int] = set()
-    nps_groups: dict[str, list[LedgerEvent]] = defaultdict(list)
-    for ev in ledger.events:
-        if ev.trade_date > cutoff:
-            continue
-        inst = ledger.instruments.get(ev.instrument_id)
-        if inst is None or inst.kind != "nps":
-            continue
-        detail = ev.detail if isinstance(ev.detail, dict) else {}
-        if detail.get("nps_scheme_change") and detail.get("change_id"):
-            nps_groups[str(detail["change_id"])].append(ev)
-    nps_group_events: set[int] = set()
-    nps_partial_instruments: set[int] = set()
-    nps_internal_ids: set[int] = set()
-    for _cid, group in nps_groups.items():
-        group_ids = {ev.id for ev in group}
-        nps_group_events.update(group_ids)
-        complete_group = bool(group) and all(
-            instrument_ok(ev.instrument_id) and account_ok(ev) and ev.trade_date <= cutoff
-            for ev in group
-        )
-        # A valid scheme change has an out leg and at least one in leg. If a half group ever
-        # reaches replay, do not treat it as an internal move.
-        if not any(ev.event_type == "TRANSFER_OUT" for ev in group) or not any(
-            ev.event_type == "TRANSFER_IN" for ev in group
-        ):
-            complete_group = False
-        if complete_group:
-            nps_internal_ids.update(group_ids)
-        else:
-            for ev in group:
-                if instrument_ok(ev.instrument_id) and account_ok(ev):
-                    nps_partial_instruments.add(ev.instrument_id)
     for mv in moves:
         if not mv.cost_known:
             continue
@@ -556,14 +518,10 @@ def _scope_return_reasons(
         for iid in gift_match.ambiguous_instruments:
             if instrument_ok(iid):
                 base[iid].add(GIFT_MATCH_AMBIGUOUS)
-    if not twr:
-        for iid in nps_partial_instruments:
-            base[iid].add(NPS_SCHEME_CHANGE)
     for ev in ledger.events:
         if (
             ev.id in own_event_ids
             or ev.id in pair_event_ids
-            or ev.id in nps_group_events
             or ev.id in suppressed_share_credits
             or ev.id in gift_full_ids
         ):
@@ -725,7 +683,7 @@ def _scope_return_reasons(
     # An outgoing merger row that isn't internal would turn the old fund into a cash withdrawal (or
     # lose it) when its purchase is counted, so XIRR leaves the old fund out with a reason.
     always_internal = (
-        set(own_event_ids) | set(suppressed_share_credits) | nps_internal_ids | gift_full_ids
+        set(own_event_ids) | set(suppressed_share_credits) | gift_full_ids
     )
     merger_outs: dict[int, int] = {}
     if not twr:
@@ -844,7 +802,7 @@ def internal_return_event_ids(
     pan: str | None = None,
     bucket: str | None = None,
 ) -> frozenset[int]:
-    """Event ids XIRR treats as internal (matched own transfers, fund mergers, NPS moves)."""
+    """Event ids XIRR treats as internal (matched own transfers and fund mergers)."""
     cut = cutoff or ledger.as_of
     rep = _replay_for(ledger, cut)
     _reasons, internal = _scope_return_reasons(
@@ -1014,10 +972,6 @@ def portfolio_cashflows(
         if statement_balance_adds_nothing(ev):
             continue
 
-        from chavanni.core.nps import is_nps_internal_move
-
-        if is_nps_internal_move(ev.detail):
-            continue
         if ev.id in gift_unclear:
             continue
         inside = gift_inside.get(ev.id, ZERO)
@@ -1297,10 +1251,6 @@ def twr_and_series(
         if first_any_date is None or ev.trade_date < first_any_date:
             first_any_date = ev.trade_date
         if ev.instrument_id in twr_left_out:
-            continue
-        from chavanni.core.nps import is_nps_internal_move
-
-        if is_nps_internal_move(ev.detail):
             continue
         if first_event_date is None or ev.trade_date < first_event_date:
             first_event_date = ev.trade_date

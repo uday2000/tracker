@@ -377,18 +377,6 @@ class RecentEventDto(BaseModel):
         default=None,
         description="Part of an EPF OPENING_LOT balance in the taxable account, if entered.",
     )
-    voluntary_amount: str | None = Field(
-        default=None, description="Voluntary share of an NPS contribution, when recorded."
-    )
-    nps_charge: bool = Field(
-        default=False, description="True for an NPS charge that cancels units."
-    )
-    nps_scheme_change: bool = Field(
-        default=False, description="True for either leg of an NPS scheme change."
-    )
-    nps_change_id: str | None = Field(
-        default=None, description="Shared id of all rows that make up one NPS scheme change."
-    )
     source_kind: str
     cost_known: bool = True
     acquired_known: bool = True
@@ -631,20 +619,6 @@ class SgbDetailsDto(BaseModel):
     )
 
 
-class NpsDetailsDto(BaseModel):
-    """One NPS scheme: scheme code, pension fund manager, asset class and tier."""
-
-    scheme_code: str
-    pension_fund_manager: str
-    asset_class: str | None = None
-    tier: str
-    locked: bool = Field(description="Tier I is locked; nothing suggests taking money out.")
-    tax_note: str = Field(
-        default="NPS tax isn't supported yet",
-        description="NPS withdrawals, exit/annuity tax and Tier II sales are not computed yet.",
-    )
-
-
 class HoldingDto(BaseModel):
     instrument_id: int
     isin: str | None
@@ -715,10 +689,6 @@ class HoldingDto(BaseModel):
         default=None,
         description="For an SGB: issue date, maturity, nominal issue price and coupon from the built-in table by ISIN.",
     )
-    nps_details: NpsDetailsDto | None = Field(
-        default=None,
-        description="For an NPS scheme: scheme code, pension fund manager, asset class and tier; Tier I is locked.",
-    )
     bonus_stripping_adjustment: str = Field(
         default="0.00",
         description="Bonus-stripping loss added to open lots' tax cost; paid cost stays in cost_basis.",
@@ -788,10 +758,6 @@ class LotDto(BaseModel):
     )
     event_id: int | None = Field(
         default=None, description="Ledger event that opened the lot (None for a bonus lot from a corporate action)."
-    )
-    cost_unknown_from_charge: bool = Field(
-        default=False,
-        description="True when a charge carried unknown cost onto this lot; its own event has cost and date.",
     )
     cost_known: bool = True
     acquired_known: bool = True
@@ -1308,7 +1274,7 @@ class IncompleteGainRowDto(BaseModel):
         description=(
             "needs_sale_price | needs_cost | needs_purchase_date | "
             "needs_cost_and_purchase_date | needs_earlier_purchase | needs_sgb_details | "
-            "needs_sgb_details_and_cost | nps_tax_unsupported | work_this_out_by_hand"
+            "needs_sgb_details_and_cost | work_this_out_by_hand"
         )
     )
     quality_reasons: list[str] = Field(default_factory=list, description=QUALITY_REASONS_DESC)
@@ -2193,7 +2159,6 @@ class ColumnMappingPlanDto(BaseModel):
     sheet_question: bool = False
     hidden_sheet_notice: str | None = None
     formula_notice: str | None = None
-    nps_notice: str | None = None
     mapping: dict[str, Any]
     questions: ColumnMappingQuestionsDto
     sample_rows: list[ColumnMappingSampleRowDto]
@@ -2349,7 +2314,7 @@ class ManualEventRequest(BaseModel):
         default=None,
         description=(
             "An account of the chosen PAN picked from the list; used instead of the name. "
-            "NPS entries name their account by PRAN."
+            "The account is selected from the chosen PAN's accounts."
         ),
     )
     kind: str
@@ -2388,21 +2353,6 @@ class ManualEventRequest(BaseModel):
         default=None,
         description="Optional part of an EPF OPENING_LOT balance in the taxable account; blank leaves it unknown.",
     )
-    voluntary_amount: str | None = Field(
-        default=None,
-        description="Optional voluntary share of an NPS contribution; employee + employer + voluntary must add up to amount.",
-    )
-    pran: str | None = Field(
-        default=None, description="NPS PRAN (12 letters/digits). Masked in screens and logs."
-    )
-    scheme_code: str | None = Field(default=None, description="NPS scheme code, e.g. SM001003.")
-    pension_fund_manager: str | None = Field(
-        default=None, description="NPS pension fund manager name."
-    )
-    asset_class: str | None = Field(
-        default=None, description="NPS asset class E, C, G or A, when known."
-    )
-    nps_tier: str | None = Field(default=None, description="NPS tier I or II.")
     confirm_shortfall: StrictBool = Field(
         default=False,
         description=(
@@ -2866,13 +2816,6 @@ class EventUpdateRequest(BaseModel):
             "empty string clears it (composition unknown). Refused on other events."
         ),
     )
-    voluntary_amount: str | None = Field(
-        default=None,
-        description=(
-            "Voluntary share of an NPS contribution. Left out: unchanged; empty string clears "
-            "the split; together with employee and employer it must add up to the amount."
-        ),
-    )
     cost_known: StrictBool | None = Field(
         default=None,
         description=(
@@ -3063,111 +3006,3 @@ class ClassPreviewResponse(BaseModel):
     )
 
 
-class NpsAccountCreateRequest(BaseModel):
-    pan: str = Field(description="Owner PAN, format ABCDE1234F.")
-    pran: str = Field(description="PRAN: 12 letters or digits.")
-    tier: str = Field(description="Tier I or Tier II (I / II).")
-
-
-class NpsAccountDto(BaseModel):
-    id: int
-    owner_pan: str
-    institution: str
-    tier: str
-    pran_masked: str
-    locked: bool
-    label: str
-
-
-class NpsContributionRequest(BaseModel):
-    pan: str
-    save_key: str | None = Field(
-        default=None,
-        description="Random key for one form attempt; repeating the same key and content returns the same answer and adds nothing.",
-    )
-    account_id: SqliteId | None = None
-    pran: str | None = None
-    tier: str | None = None
-    scheme_code: str
-    pension_fund_manager: str
-    asset_class: str | None = None
-    name: str | None = None
-    trade_date: str = Field(description="YYYY-MM-DD, not after today in IST.")
-    quantity: str = Field(description="Units bought, plain decimal > 0.")
-    price: str = Field(description="NAV per unit, plain decimal > 0.")
-    amount: str | None = Field(default=None, description="Contribution total; derived from units x NAV when blank.")
-    fees: str = "0"
-    employee_amount: str | None = None
-    employer_amount: str | None = None
-    voluntary_amount: str | None = None
-
-
-class NpsSchemeChangeRequest(BaseModel):
-    pan: str
-    save_key: str | None = Field(
-        default=None,
-        description="Random key for one form attempt; repeating the same key and content returns the same answer and adds nothing.",
-    )
-    account_id: SqliteId | None = None
-    pran: str | None = None
-    from_instrument_id: SqliteId
-    trade_date: str = Field(description="YYYY-MM-DD, not after today in IST.")
-    units_out: str = Field(
-        description="Units that left the source scheme, plain decimal > 0."
-    )
-    units_in: str = Field(
-        description="Units that arrived in the new scheme, plain decimal > 0."
-    )
-    to_scheme_code: str
-    to_pension_fund_manager: str
-    to_asset_class: str | None = None
-    to_tier: str
-    to_name: str | None = None
-    confirm_shortfall: StrictBool = Field(
-        default=False,
-        description=(
-            "True records the scheme change even when the source has too few units; the missing "
-            "part arrives with an unknown cost. Without it the API refuses with HTTP 409."
-        ),
-    )
-
-
-class NpsChargeRequest(BaseModel):
-    pan: str
-    save_key: str | None = Field(
-        default=None,
-        description="Random key for one form attempt; repeating the same key and content returns the same answer and adds nothing.",
-    )
-    account_id: SqliteId | None = None
-    pran: str | None = None
-    instrument_id: SqliteId
-    trade_date: str = Field(description="YYYY-MM-DD, not after today in IST.")
-    quantity: str = Field(description="Units cancelled by the charge, plain decimal > 0.")
-    confirm_shortfall: StrictBool = Field(
-        default=False,
-        description=(
-            "True records the charge even when it leaves later units short. Without it the API "
-            "refuses with HTTP 409."
-        ),
-    )
-
-
-class NpsNavRequest(BaseModel):
-    as_of: str = Field(description="NAV date, YYYY-MM-DD, not after today in IST.")
-    price: str = Field(description="NAV per unit, plain decimal > 0.")
-
-
-class NpsNavFeedRequest(BaseModel):
-    enabled: bool = Field(description="Turn the automatic Protean CRA NPS NAV download on or off.")
-
-
-class NpsNavFeedResponse(BaseModel):
-    enabled: bool
-
-
-class NpsSummaryResponse(BaseModel):
-    accounts: list[NpsAccountDto]
-    holdings: list[HoldingDto]
-    events: list[RecentEventDto]
-    tax_note: str = "NPS tax isn't supported yet"
-    nav_feed_enabled: bool = False

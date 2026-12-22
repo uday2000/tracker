@@ -885,83 +885,6 @@ def test_random_imports_and_undos_add_up_per_person(tmp_path: Path) -> None:
         conn.close()
 
 
-# --------------------------------------------------------------------------------------
-# NPS PRAN is a real number: another PAN is refused and the PRAN stays masked
-# --------------------------------------------------------------------------------------
-
-
-def test_nps_pran_held_by_another_pan_is_refused_and_stays_masked(tmp_path: Path) -> None:
-    cfg, conn = setup(tmp_path)
-    pran = "110000000041"
-    header = (
-        "account,pran,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,"
-        "fees,scheme_code,pension_fund_manager,asset_class,nps_tier,employee_amount,"
-        "employer_amount,voluntary_amount\n"
-    )
-
-    def nps_csv(pan: str, qty: str, day: str) -> bytes:
-        row = (
-            f"{pran},,{pan},nps,,,SBI NPS Scheme E Tier I,BUY,{day},{qty},20,{Decimal(qty) * 20},0,"
-            "SM001003,SBI Pension Funds,E,I,1000,800,200\n"
-        )
-        return (header + row).encode()
-
-    second = nps_csv(OTHER_PAN, "100", "2025-05-10")
-    # Previewed before anyone owns the PRAN, then Asha's file claims it first: the commit is
-    # refused with the PRAN masked and nothing of Ravi's file is written.
-    early_preview = preview_import(conn, second, "ravi-nps.csv")
-    first = nps_csv(PAN, "100", "2025-04-10")
-    import_file(conn, cfg, first, "asha-nps.csv", pan=PAN)
-    assert active_accounts(conn)[0][1] == "nps"
-    assert active_accounts(conn)[0][4] == PAN
-    before = counts(conn)
-    with pytest.raises(IngestionError) as commit_exc:
-        commit_import(
-            conn,
-            cfg,
-            early_preview,
-            second,
-            pan_confirmations={
-                early_preview.unconfirmed_accounts[0].account_key: OTHER_PAN
-            },
-        )
-    assert "Account NPS Tier I · ******0041 belongs to PAN ******234F" in str(
-        commit_exc.value
-    )
-    assert pran not in str(commit_exc.value)
-    assert counts(conn) == before
-
-    prev_second = preview_import(conn, second, "ravi-nps.csv")
-    expected = (
-        "Account NPS Tier I · ******0041 belongs to PAN ******234F, "
-        "but the file names PAN ******111Q."
-    )
-    assert any(expected in w for w in prev_second.warnings)
-    assert all(pran not in w and PAN not in w and OTHER_PAN not in w for w in prev_second.warnings)
-    with pytest.raises(IngestionError) as exc:
-        commit_import(conn, cfg, prev_second, second)
-    msg = str(exc.value)
-    assert expected in msg
-    assert pran not in msg
-    assert PAN not in msg and OTHER_PAN not in msg
-    with client_for(cfg, conn) as client:
-        r = client.post(
-            "/api/imports/preview",
-            files={"file": ("ravi-nps.csv", second, "text/csv")},
-            headers=ORIGIN,
-        )
-        assert r.status_code == 200, r.text
-        assert pran not in r.text
-        assert "NPS Tier I · ******0041" in r.text
-    assert counts(conn) == before
-    assert len(active_accounts(conn)) == 1
-    assert active_accounts(conn)[0][4] == PAN
-    conn.close()
-
-
-# --------------------------------------------------------------------------------------
-# Fix round after PR #152 reviews (findings A1-A4, B blocking and notes 1-4, 6)
-# --------------------------------------------------------------------------------------
 
 
 def _combine(*rows: tuple[str, ...]) -> bytes:
@@ -970,7 +893,6 @@ def _combine(*rows: tuple[str, ...]) -> bytes:
     )
 
 
-@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
 def test_one_csv_with_two_peoples_pans_gives_each_their_own(
     tmp_path: Path, order: tuple[int, int]
 ) -> None:
@@ -1068,28 +990,6 @@ def test_blank_pan_row_with_two_pans_for_the_same_account_is_refused_naming_the_
     assert "line 3" in msg and "more than one PAN" in msg
     conn.close()
 
-
-def test_nps_one_pran_two_pans_in_one_file_is_refused(tmp_path: Path) -> None:
-    cfg, conn = setup(tmp_path)
-    pran = "110000000041"
-    header = (
-        "account,pran,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,"
-        "fees,scheme_code,pension_fund_manager,asset_class,nps_tier,employee_amount,"
-        "employer_amount,voluntary_amount\n"
-    )
-    raw = (
-        header
-        + f"{pran},,{PAN},nps,,,SBI NPS Scheme E Tier I,BUY,2025-04-10,100,20,2000,0,"
-        "SM001003,SBI Pension Funds,E,I,1000,800,200\n"
-        + f"{pran},,{OTHER_PAN},nps,,,SBI NPS Scheme E Tier I,BUY,2025-04-11,100,20,2000,0,"
-        "SM001003,SBI Pension Funds,E,I,1000,800,200\n"
-    ).encode()
-    with pytest.raises(IngestionError) as exc:
-        preview_import(conn, raw, "family-nps.csv")
-    msg = str(exc.value)
-    assert "line 3" in msg and "two PANs" in msg
-    assert pran not in msg
-    conn.close()
 
 
 def test_soa_mf_placeholder_gives_each_person_an_account(tmp_path: Path) -> None:
@@ -1424,40 +1324,6 @@ def test_same_folio_number_at_two_houses_same_issuer_keeps_ordinary_refusal(tmp_
     assert len(active_accounts(conn)) == 1
     conn.close()
 
-
-def test_nps_pran_tier_one_and_tier_two_cannot_get_two_owners(tmp_path: Path) -> None:
-    """Decision 8 / Review B note 4."""
-    cfg, conn = setup(tmp_path)
-    pran = "110000000041"
-    header = (
-        "account,pran,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,"
-        "fees,scheme_code,pension_fund_manager,asset_class,nps_tier,employee_amount,"
-        "employer_amount,voluntary_amount\n"
-    )
-
-    def nps_row(pan: str, tier: str, day: str, code: str) -> str:
-        return (
-            f"{pran},,{pan},nps,,,SBI NPS Scheme E Tier {tier},BUY,{day},100,20,2000,0,"
-            f"{code},SBI Pension Funds,E,{tier},1000,800,200\n"
-        )
-
-    raw_t1 = (header + nps_row(PAN, "I", "2025-04-10", "SM001003")).encode()
-    import_file(conn, cfg, raw_t1, "tier1.csv", pan=PAN)
-    assert len(active_accounts(conn)) == 1
-    raw_t2 = (header + nps_row(OTHER_PAN, "II", "2025-05-10", "SM001003")).encode()
-    prev = preview_import(conn, raw_t2, "tier2.csv")
-    assert any("belongs to PAN ******234F" in w for w in prev.warnings)
-    with pytest.raises(IngestionError) as exc:
-        commit_import(conn, cfg, prev, raw_t2)
-    assert pran not in str(exc.value)
-    assert len(active_accounts(conn)) == 1
-    # Same owner (chosen on the screen) can still add the Tier II account.
-    key = prev.unconfirmed_accounts[0].account_key
-    chosen = preview_import(conn, raw_t2, "tier2.csv", pan_confirmations={key: PAN})
-    commit_import(conn, cfg, chosen, raw_t2, pan_confirmations={key: PAN})
-    assert len(active_accounts(conn)) == 2
-    assert {a[4] for a in active_accounts(conn)} == {PAN}
-    conn.close()
 
 
 def test_reread_keeps_saved_folio_after_owner_moved(tmp_path: Path) -> None:

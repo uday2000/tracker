@@ -724,25 +724,12 @@ def _parse_demat_cas(cas_data: dict[str, Any], file_type: str) -> ParsedStatemen
                         )
                     )
 
-    nps = cas_data.get("nps") or {}
-    nps_schemes = nps.get("schemes") if isinstance(nps, dict) else None
     if not accounts_by_key:
         issuer = "CDSL" if source_kind == "cas_cdsl" else "NSDL"
-        if nps_schemes:
-            raise IngestionError(
-                f"This {issuer} CAS PDF contains only NPS holdings. "
-                "NPS holdings in a depositary CAS are not supported yet."
-            )
         raise IngestionError(
             f"Could not read any accounts or holdings from this {issuer} CAS PDF. "
             "Its layout may not be supported, or its holdings pages could not be read. "
             "Download the statement again or import a CSV/tradebook instead."
-        )
-
-    if isinstance(nps, dict) and (nps.get("schemes") or []):
-        warnings.append(
-            f"NPS holdings ({len(nps['schemes'])} schemes) detected in Demat CAS; "
-            "NPS ledger tracking is not yet supported and was skipped."
         )
 
     if any(e.detail.get("demat_opening_balance") for e in events):

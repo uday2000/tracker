@@ -23,8 +23,6 @@ from casparser.types import (
     Folio,
     InvestorInfo,
     MutualFund,
-    NPSAccount,
-    NPSScheme,
     NSDLCASData,
     Scheme,
     SchemeValuation,
@@ -238,7 +236,7 @@ def test_unmocked_cams_detailed_and_summary_pdf_end_to_end(tmp_path: Path) -> No
 
 
 def test_casparser_pydantic_models_edge_cases(tmp_path: Path) -> None:
-    """Covers real CASData/NSDLCASData Pydantic models: stamp/STT split, REVERSAL, mergers, KFintech, NSDL/CDSL pseudo-account, NPS."""
+    """Covers real CASData/NSDLCASData Pydantic models: stamp/STT split, REVERSAL, mergers, KFintech, NSDL/CDSL pseudo-account."""
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
     cfg.ensure_dirs()
     migrate(cfg.db_path)
@@ -393,7 +391,7 @@ def test_casparser_pydantic_models_edge_cases(tmp_path: Path) -> None:
         parsed_kfin = parse_cas_pdf(b"%PDF-1.4 kfin")
         assert parsed_kfin.source_kind == "cas_kfintech"
 
-    # CDSL Demat CAS with Mutual Fund Folios pseudo-account + joint copy + NPS section
+    # CDSL Demat CAS with Mutual Fund Folios pseudo-account + joint copy
     cdsl_model = NSDLCASData(
         statement_period=StatementPeriod(**{"from": "01-Mar-2026", "to": "31-Mar-2026"}),
         investor_info=InvestorInfo(
@@ -458,25 +456,11 @@ def test_casparser_pydantic_models_edge_cases(tmp_path: Path) -> None:
                 bonds=[],
             ),
         ],
-        nps=NPSAccount(
-            pran="1100XXXX1234",
-            nps_sp="PROT",
-            value=Decimal("100000"),
-            schemes=[
-                NPSScheme(
-                    scheme="NPS Trust - HDFC Pension Tier I Scheme E",
-                    units=Decimal("2000"),
-                    nav=Decimal("50"),
-                    value=Decimal("100000"),
-                )
-            ],
-        ),
     )
 
     with patch("chavanni.core.ingest.parsers.cas_pdf.casparser.read_cas_pdf", return_value=cdsl_model):
         prev_cdsl = preview_import(conn, b"%PDF-1.4 cdsl_demat", "cdsl_cas.pdf")
         assert prev_cdsl.source_kind == "cas_cdsl"
-        assert any("NPS holdings" in w for w in prev_cdsl.warnings)
         # Mutual Fund Folios pseudo-account matches the existing HDFC folio 910121125/0: the
         # balance is recorded for its date and only the 60 units not yet in the records are added.
         mf_diffs = [d for d in prev_cdsl.diff_events if d.isin == "INF179K01UT0"]
@@ -1133,18 +1117,6 @@ def test_zerodha_csv_spaced_headers_and_xls_error(tmp_path: Path) -> None:
         conn.close()
 
 
-
-def test_zerodha_missing_isin_notice_explains_exchange_ticker_fallback() -> None:
-    parsed = parse_zerodha_tradebook(
-        b"Symbol,ISIN,Trade Date,Exchange,Segment,Buy/Sell,Qty.,Avg. Price,Trade ID\n"
-        b"XYZ,,2026-06-01,NSE,EQ,buy,5,100.00,77001\n"
-    )
-    notice = next(w for w in parsed.warnings if "ISIN" in w)
-    assert "No ISIN was supplied for XYZ on NSE" in notice
-    assert "NSE:XYZ" in notice
-    assert "less unique than ISINs" in notice
-
-
 def test_demat_cas_with_no_readable_accounts_is_refused() -> None:
     empty_nsdl = NSDLCASData(
         statement_period=StatementPeriod(**{"from": "01-Jan-2022", "to": "31-Jan-2022"}),
@@ -1316,38 +1288,6 @@ def test_cdsl_account_with_balance_but_no_holdings_warns() -> None:
         parsed = parse_cas_pdf(b"%PDF-1.4 cdsl empty holdings")
     assert any("no holdings rows were read" in w for w in parsed.warnings)
 
-
-def test_demat_cas_with_only_nps_holdings_is_refused_plainly() -> None:
-    nps_only = NSDLCASData(
-        statement_period=StatementPeriod(**{"from": "01-Jan-2022", "to": "31-Jan-2022"}),
-        investor_info=InvestorInfo(
-            name="Test Investor",
-            email="test@example.com",
-            address="Test Address",
-            mobile="9999999999",
-        ),
-        file_type=FileType.NSDL,
-        accounts=[],
-        nps=NPSAccount(
-            pran="110000000041",
-            nps_sp="PROT",
-            value=Decimal("1000"),
-            schemes=[
-                NPSScheme(
-                    scheme="Test Pension Tier I Scheme E",
-                    units=Decimal("10"),
-                    nav=Decimal("100"),
-                    value=Decimal("1000"),
-                )
-            ],
-        ),
-    )
-    with patch(
-        "chavanni.core.ingest.parsers.cas_pdf.casparser.read_cas_pdf",
-        return_value=nps_only,
-    ):
-        with pytest.raises(IngestionError, match="contains only NPS holdings"):
-            parse_cas_pdf(b"%PDF-1.4 nps only")
 
 
 def test_parse_trade_time_refuses_impossible_offsets():

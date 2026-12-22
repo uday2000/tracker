@@ -51,26 +51,6 @@ test("manual entry says which account the entry went to", async ({ page }) => {
   await expect(status).toContainText("Saved in Zerodha · ZRD-AARAV-01");
 });
 
-test("NPS charge form asks which account when two hold the scheme", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await openApp(page, "/holdings");
-  const nps = page.getByRole("region", { name: "NPS holdings" });
-  await expect(nps).toBeVisible();
-  const open = nps.getByRole("button", { name: "Add or manage NPS" });
-  if ((await open.getAttribute("aria-expanded")) !== "true") await open.click();
-  await nps.getByRole("button", { name: "Charge", exact: true }).click();
-  const select = nps.getByLabel("Account") as import("@playwright/test").Locator;
-  await expect(select).toBeVisible();
-  await expect(select.locator("option", { hasText: "Select account…" })).toHaveCount(1);
-  await expect(select).toHaveValue("");
-  const save = nps.getByRole("button", { name: "Save", exact: true });
-  await expect(save).toBeDisabled();
-  await select.selectOption({ index: 1 });
-  await expect(save).toBeEnabled();
-  await select.focus();
-  await page.keyboard.press("Tab");
-  await expect(save).toBeFocused();
-});
 
 test("at 390px the holding Transactions delete button stays in view without sideways scroll", async ({
   page,
@@ -223,24 +203,20 @@ test("opening a second row with the keyboard and pressing Esc returns focus to t
   expect(await second.evaluate((el) => el === document.activeElement)).toBe(true);
 });
 
-test("phone holdings card keeps long names whole beside Locked and shows one search count", async ({
+test("phone holdings card keeps long names whole beside a quality badge and shows one search count", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const longName = "Suryodaya Pension Fund NPS Scheme Equity Tier One Long Name";
+  const longName = "Long Company Holding Name Without Broken Words";
   await page.route("**/api/holdings*", async (route) => {
     const response = await route.fetch();
     const url = route.request().url();
     if (/\/api\/holdings(\?|$)/.test(url)) {
       const body = (await response.json()) as Array<Record<string, unknown>>;
-      const nps = body.find(
-        (h) =>
-          h.kind === "nps" &&
-          (h.nps_details as { tier?: string; locked?: boolean } | undefined)?.tier === "I"
-      );
-      if (nps) {
-        nps.name = longName;
-        nps.quality = {
+      const holding = body.find((h) => h.kind === "equity");
+      if (holding) {
+        holding.name = longName;
+        holding.quality = {
           state: "incomplete",
           label: "Holding period not verified",
           note: "Holding period not verified yet.",
@@ -263,7 +239,6 @@ test("phone holdings card keeps long names whole beside Locked and shows one sea
   const cards = page.getByTestId("holdings-cards");
   const card = cards.locator("article").filter({ hasText: longName }).first();
   await expect(card).toBeVisible();
-  await expect(card.getByText("Locked")).toBeVisible();
   await expect(card.getByText("Holding period not verified")).toBeVisible();
   const title = card.locator("div.font-semibold").filter({ hasText: longName }).first();
   const brokenWords = await title.evaluate((el, name) => {

@@ -2,7 +2,7 @@
 
 ### Is Chavanni fully offline?
 
-Your ledger, statements and PANs stay local, and there are no paid APIs. Chavanni downloads public market data from AMFI, NSE, mfapi.in, Yahoo Finance and GitHub; two history backfills can ask for your individual fund codes or stock tickers unless per-holding lookups are turned off. NPS bulk NAV download is off by default. Sample mode makes no network requests. See [What leaves your machine](operations.md#what-leaves-your-machine).
+Your ledger, statements and PANs stay local, and there are no paid APIs. Chavanni downloads public market data from AMFI, NSE, mfapi.in, Yahoo Finance and GitHub; two history backfills can ask for your individual fund codes or stock tickers unless per-holding lookups are turned off. Sample mode makes no network requests. See [What leaves your machine](operations.md#what-leaves-your-machine).
 
 ### How do I sign in?
 
@@ -31,10 +31,6 @@ PANs are masked by default in screens and logs. Each shown PAN has an eye button
 ### Is the tax estimate my actual tax liability?
 
 No. It is a worksheet estimate, not tax advice or a filed return. The Tax & Income screen states the date rules were checked and lists what the estimate leaves out (for example surcharge, cess, slab-dependent gains, some loss set-off and TDS). Rules and evidence are in [Tax rules](tax-rules.md); worked examples are in [Tax examples](tax-examples.md).
-
-### Does Chavanni support NPS tax or withdrawals?
-
-NPS withdrawals, exit/annuity tax and Tier II sales are not supported. NPS is left out of realized gains, harvesting and set-off; Tier I is marked **Locked**. Contributions, scheme changes, charges and NAVs are supported. See [NPS](nps.md).
 
 ### Where is my data stored, and how do I move or back it up?
 

@@ -175,66 +175,6 @@ def _event_detail_dict(row: sqlite3.Row) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def _active_nps_event_rows(
-    conn: sqlite3.Connection,
-) -> list[tuple[sqlite3.Row, dict[str, Any]]]:
-    rows = conn.execute(
-        """
-        SELECT le.*, a.owner_pan, a.institution, a.external_id, a.kind AS account_kind,
-               i.name AS instrument_name, i.kind AS instrument_kind
-        FROM ledger_events le
-        JOIN accounts a ON a.id = le.account_id
-        JOIN instruments i ON i.id = le.instrument_id
-        WHERE le.event_type != 'REVERSAL'
-          AND NOT EXISTS (
-              SELECT 1 FROM ledger_events rev
-              WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id
-          )
-          AND (i.kind = 'nps' OR a.kind = 'nps' OR le.detail LIKE '%nps%')
-        ORDER BY le.id ASC
-        """
-    ).fetchall()
-    return [(r, _event_detail_dict(r)) for r in rows]
-
-
-def _change_groups(
-    events: list[tuple[sqlite3.Row, dict[str, Any]]],
-) -> tuple[dict[str, list[sqlite3.Row]], dict[int, str]]:
-    groups: dict[str, list[sqlite3.Row]] = {}
-    row_change: dict[int, str] = {}
-    for row, detail in events:
-        if not detail.get("nps_scheme_change"):
-            continue
-        cid = str(detail.get("change_id") or "").strip()
-        if not cid:
-            continue
-        groups.setdefault(cid, []).append(row)
-        row_change[int(row["id"])] = cid
-    return groups, row_change
-
-
-def _expanded_change_deletion(
-    conn: sqlite3.Connection,
-    requested_ids: list[int],
-) -> tuple[list[sqlite3.Row], list[str]]:
-    events = _active_nps_event_rows(conn)
-    by_id = {int(row["id"]): (row, detail) for row, detail in events}
-    requested = sorted({int(i) for i in requested_ids if int(i) > 0})
-    selected: dict[int, sqlite3.Row] = {
-        eid: by_id[eid][0] for eid in requested if eid in by_id
-    }
-    if not selected:
-        return [], []
-    groups, row_change = _change_groups(events)
-    selected_changes: set[str] = set()
-    for eid in list(selected):
-        cid = row_change.get(eid)
-        if cid:
-            selected_changes.add(cid)
-    for cid in selected_changes:
-        for row in groups.get(cid, ()):
-            selected[int(row["id"])] = row
-    return [selected[i] for i in sorted(selected)], sorted(selected_changes)
 
 
 def delete_events_info(
@@ -245,12 +185,7 @@ def delete_events_info(
     confirm_shortfall: bool = False,
     record: bool = True,
 ) -> tuple[int, list[str]]:
-    """Delete events, expanding any NPS scheme-change leg to the whole change.
-
-    Returns (reversed count, scheme-change ids deleted). Other rows (including contributions or
-    charges earlier than a scheme change) delete like any mutual fund row with the normal
-    shortfall check and confirmation.
-    """
+    """Append reversals for the selected active event IDs."""
     clean_ids = sorted({int(eid) for eid in event_ids if int(eid) > 0})
     if not clean_ids:
         return 0, []
@@ -258,44 +193,21 @@ def delete_events_info(
     reversed_count = 0
     with write_tx(conn):
         placeholders = ",".join("?" for _ in clean_ids)
-        expanded_rows, change_ids = _expanded_change_deletion(conn, clean_ids)
-        if expanded_rows:
-            selected_ids = {int(r["id"]) for r in expanded_rows}
-            requested_rows = conn.execute(
-                f"""
-                SELECT le.* FROM ledger_events le
-                WHERE le.id IN ({placeholders})
-                  AND le.event_type != 'REVERSAL'
-                  AND NOT EXISTS (
-                      SELECT 1 FROM ledger_events rev
-                      WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id
-                  )
-                ORDER BY le.id ASC
-                """,
-                tuple(clean_ids),
-            ).fetchall()
-            rows = list(expanded_rows)
-            for r in requested_rows:
-                if int(r["id"]) not in selected_ids:
-                    rows.append(r)
-                    selected_ids.add(int(r["id"]))
-            rows.sort(key=lambda r: int(r["id"]))
-        else:
-            rows = conn.execute(
-                f"""
-                SELECT le.* FROM ledger_events le
-                WHERE le.id IN ({placeholders})
-                  AND le.event_type != 'REVERSAL'
-                  AND NOT EXISTS (
-                      SELECT 1 FROM ledger_events rev
-                      WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id
-                  )
-                ORDER BY le.id ASC
-                """,
-                tuple(clean_ids),
-            ).fetchall()
-            if not rows:
-                return 0, []
+        rows = conn.execute(
+            f"""
+            SELECT le.* FROM ledger_events le
+            WHERE le.id IN ({placeholders})
+              AND le.event_type != 'REVERSAL'
+              AND NOT EXISTS (
+                  SELECT 1 FROM ledger_events rev
+                  WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id
+              )
+            ORDER BY le.id ASC
+            """,
+            tuple(clean_ids),
+        ).fetchall()
+        if not rows:
+            return 0, []
         instrument_ids = sorted({int(r["instrument_id"]) for r in rows})
         before = None if confirm_shortfall else unmatched_units_by_key(conn, instrument_ids)
         for r in rows:
@@ -307,7 +219,7 @@ def delete_events_info(
             check_new_shortfalls(
                 conn, instrument_ids, before, verb="Deleting", confirm_word="delete"
             )
-    return reversed_count, change_ids
+    return reversed_count, []
 
 
 def delete_events(
@@ -969,14 +881,6 @@ def _event_result(
         "employee_amount": _amount_field(EPF_EMPLOYEE_KEY),
         "employer_amount": _amount_field(EPF_EMPLOYER_KEY),
         "taxable_corpus": _amount_field(EPF_TAXABLE_CORPUS_KEY),
-        "voluntary_amount": _amount_field("voluntary_amount"),
-        "nps_charge": bool(detail.get("nps_charge")),
-        "nps_scheme_change": bool(detail.get("nps_scheme_change")),
-        "nps_change_id": (
-            str(detail.get("change_id"))
-            if detail.get("nps_scheme_change") and detail.get("change_id")
-            else None
-        ),
         "cost_known": facts.cost_known,
         "acquired_known": facts.acquired_known,
         "acquired_on": str(acq_on) if acq_on else None,
@@ -1007,7 +911,6 @@ def edit_event(
     display_units: Decimal | None = None,
     employee_amount: str | None = None,
     employer_amount: str | None = None,
-    voluntary_amount: str | None = None,
     taxable_corpus: str | None = None,
     confirm_shortfall: bool = False,
     origin: str | None = None,
@@ -1071,57 +974,6 @@ def edit_event(
     ).fetchone()
     if row is None:
         raise KeyError(f"Active event #{event_id} not found.")
-
-    try:
-        pre_detail = json.loads(row["detail"] or "{}")
-    except (json.JSONDecodeError, TypeError):
-        pre_detail = {}
-    if isinstance(pre_detail, dict) and (
-        pre_detail.get("nps_scheme_change") or pre_detail.get("change_id")
-    ):
-        # Re-sending exactly the stored values is a no-op, as on every other event; any real
-        # change to one leg would break the group, so it is refused with clear instructions.
-        def _same_number(given: str | None, stored_text: str, label: str) -> bool:
-            if given is None:
-                return True
-            try:
-                stored_val = Decimal(stored_text)
-                return _parse_plain_decimal(label, given, stored=stored_val) == stored_val
-            except (ValueError, InvalidOperation):
-                return False
-
-        no_op = (
-            (event_type is None or event_type.strip().upper() == str(row["event_type"]).upper())
-            and (trade_date is None or str(trade_date).strip() == str(row["trade_date"]))
-            and _same_number(quantity, str(row["quantity"]), "quantity")
-            and _same_number(price, str(row["price"]), "price")
-            and _same_number(amount, str(row["amount"]), "amount")
-            and _same_number(fees, str(row["fees"]), "fees")
-            and employee_amount is None
-            and employer_amount is None
-            and voluntary_amount is None
-            and taxable_corpus is None
-            and cost_known is None
-            and acquired_on is None
-            and display_units is None
-        )
-        if not no_op:
-            raise ValueError(
-                "This row is part of an NPS scheme change. Delete the whole scheme change and enter it again."
-            )
-        return _event_result(
-            row,
-            event_id=int(row["id"]),
-            ev_type=str(row["event_type"]),
-            trade_d=date.fromisoformat(str(row["trade_date"])),
-            qty_d=Decimal(str(row["quantity"])),
-            px_d=Decimal(str(row["price"])),
-            amt_d=Decimal(str(row["amount"])),
-            fees_d=Decimal(str(row["fees"])),
-            source_kind=str(row["source_kind"]),
-            detail=pre_detail,
-            facts=_stored_facts(row, pre_detail),
-        )
 
     stored_event_type = str(row["event_type"])
     ev_type = (event_type if event_type is not None else stored_event_type).strip().upper()
@@ -1349,17 +1201,6 @@ def edit_event(
             "recorded as a zero-rupee SELL."
         )
 
-    if (
-        instrument_kind == "nps"
-        and ev_type == "BUY"
-        and (values_changed or type_changed)
-    ):
-        from chavanni.core.nps import parse_nps_nav
-
-        try:
-            parse_nps_nav(px_d)
-        except ValueError as exc:
-            raise ValueError(str(exc)) from exc
     is_epf_contribution = (
         instrument_kind == "epf" and ev_type == "CONTRIBUTION"
     )
@@ -1400,7 +1241,7 @@ def edit_event(
         for key in (EPF_EMPLOYEE_KEY, EPF_EMPLOYER_KEY):
             if _epf_value_changed(key, new_epf_values):
                 epf_detail_changed = True
-    elif instrument_kind != "nps":
+    else:
         if _optional_amount_text(employee_amount) is not None or _optional_amount_text(employer_amount) is not None:
             validate_epf_amounts(
                 event_type=ev_type,
@@ -1422,7 +1263,7 @@ def edit_event(
         )
         if _epf_value_changed(EPF_TAXABLE_CORPUS_KEY, new_epf_opening_values):
             epf_detail_changed = True
-    elif instrument_kind != "nps":
+    else:
         if _optional_amount_text(taxable_corpus) is not None:
             validate_epf_opening_balance(
                 event_type=ev_type,
@@ -1433,53 +1274,6 @@ def edit_event(
             )
         if EPF_TAXABLE_CORPUS_KEY in old_detail:
             epf_detail_changed = True
-    elif _optional_amount_text(taxable_corpus) is not None:
-        raise ValueError("The taxable corpus applies only to an EPF opening balance.")
-
-    is_nps_contribution = (
-        instrument_kind == "nps" and ev_type == "BUY"
-    )
-    nps_detail_changed = False
-    new_nps_values: dict[str, str] = {}
-    if is_nps_contribution:
-        from chavanni.core.nps import validate_nps_contribution_amounts
-
-        def _merged_nps_text(sent: str | None, key: str) -> str | None:
-            if sent is not None:
-                return _optional_amount_text(sent)
-            old_v = old_detail.get(key)
-            return None if old_v is None else str(old_v)
-
-        new_nps_values = validate_nps_contribution_amounts(
-            event_type=ev_type,
-            total=amt_d,
-            employee_amount=_merged_nps_text(employee_amount, "employee_amount"),
-            employer_amount=_merged_nps_text(employer_amount, "employer_amount"),
-            voluntary_amount=_merged_nps_text(voluntary_amount, "voluntary_amount"),
-        )
-        for key in ("employee_amount", "employer_amount", "voluntary_amount"):
-            old_v = old_detail.get(key)
-            new_v = new_nps_values.get(key)
-            if old_v is None and new_v is None:
-                continue
-            if old_v is not None and new_v is not None:
-                try:
-                    if Decimal(str(old_v)) == Decimal(str(new_v)):
-                        continue
-                except InvalidOperation:
-                    pass
-            nps_detail_changed = True
-    elif instrument_kind == "nps" and (
-        _optional_amount_text(employee_amount) is not None
-        or _optional_amount_text(employer_amount) is not None
-        or _optional_amount_text(voluntary_amount) is not None
-    ):
-        raise ValueError("Employee, employer and voluntary amounts apply only to NPS BUY contributions.")
-    elif (
-        _optional_amount_text(voluntary_amount) is not None
-    ):
-        raise ValueError("The voluntary amount applies only to NPS contributions.")
-
     acq_on_provided = acquired_on is not None
     acq_on: str | None = None
     acq_d: date | None = None
@@ -1559,7 +1353,6 @@ def edit_event(
         or px_changed
         or detail_changed
         or epf_detail_changed
-        or nps_detail_changed
     ):
         facts = (
             _stored_facts(row, old_detail)
@@ -1590,21 +1383,11 @@ def edit_event(
     if instrument_kind == "custom":
         # An edit keeps the row's original entry place among same-day stated values.
         new_detail.setdefault(CUSTOM_VALUE_ORDER_KEY, int(row["id"]))
-    if instrument_kind == "nps":
-        new_detail.pop("employee_amount", None)
-        new_detail.pop("employer_amount", None)
-        new_detail.pop("voluntary_amount", None)
-        if is_nps_contribution:
-            new_detail.update(new_nps_values)
-            new_detail["nps_contribution"] = True
-        elif old_detail.get("nps_contribution") and ev_type != "BUY":
-            new_detail.pop("nps_contribution", None)
-    else:
-        new_detail.pop(EPF_EMPLOYEE_KEY, None)
-        new_detail.pop(EPF_EMPLOYER_KEY, None)
-        new_detail.pop(EPF_TAXABLE_CORPUS_KEY, None)
-        new_detail.update(new_epf_values)
-        new_detail.update(new_epf_opening_values)
+    new_detail.pop(EPF_EMPLOYEE_KEY, None)
+    new_detail.pop(EPF_EMPLOYER_KEY, None)
+    new_detail.pop(EPF_TAXABLE_CORPUS_KEY, None)
+    new_detail.update(new_epf_values)
+    new_detail.update(new_epf_opening_values)
     if ev_type in ACQUISITION_EVENT_TYPES:
         if ev_type in TRADE_DATE_ACQUISITION_EVENT_TYPES:
             # Dated by its own trade date; never carry an unknown purchase date or stale date.
@@ -1711,7 +1494,6 @@ def edit_event(
                 ),
                 "employee_amount": employee_amount,
                 "employer_amount": employer_amount,
-                "voluntary_amount": voluntary_amount,
                 "taxable_corpus": taxable_corpus,
             }
             origin = f"e{record_row_action(conn, 'edit', still_active, **{k: v for k, v in sent.items() if v is not None})}"
@@ -1974,18 +1756,7 @@ def remove_instrument_events(
                 """,
                 group,
             ).fetchall()
-        base_ids = [int(r["id"]) for r in base_rows]
-        expanded_rows, _change_ids = _expanded_change_deletion(conn, base_ids)
-        if expanded_rows:
-            rows = list(expanded_rows)
-            seen = {int(r["id"]) for r in rows}
-            for r in base_rows:
-                if int(r["id"]) not in seen:
-                    rows.append(r)
-                    seen.add(int(r["id"]))
-            rows.sort(key=lambda r: int(r["id"]))
-        else:
-            rows = list(base_rows)
+        rows = list(base_rows)
 
         # An undo does the removal again at this point of the history, whichever rows exist then.
         if record:

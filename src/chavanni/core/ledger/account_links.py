@@ -49,8 +49,6 @@ def account_role(acc: Account) -> str:
         if inst in ("CDSL", "NSDL"):
             return "demat"
         return "broker"
-    if acc.kind == "nps":
-        return "nps"
     return "broker"
 
 
@@ -63,8 +61,6 @@ def account_role_of_fields(kind: str, institution: str | None, external_id: str 
     if kind == "demat":
         inst = (institution or "").strip().upper()
         return "demat" if inst in ("CDSL", "NSDL") else "broker"
-    if kind == "nps":
-        return "nps"
     return "broker"
 
 

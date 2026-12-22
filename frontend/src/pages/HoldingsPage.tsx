@@ -7,7 +7,6 @@ import { HoldingsPositionsTab, type PosFilter } from "../components/holdings/Hol
 import { useHoldingsEvents } from "../hooks/useHoldingsEvents";
 import { ShortfallNotice } from "../components/common/ShortfallNotice";
 import type { EventEditPayload } from "../lib/eventEdit";
-import NpsPanel from "../components/nps/NpsPanel";
 
 type RecentEventDto = components["schemas"]["RecentEventDto"];
 type LotDto = components["schemas"]["LotDto"];
@@ -163,10 +162,6 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
           {notice}
         </div>
       )}
-      {(bucket === "all" || bucket === "nps") && (
-        <NpsPanel privacy={privacy} selectedPan={selectedPan} onChanged={onDataChanged} />
-      )}
-
       {actionMsg && (
         <div
           role="status"

@@ -167,16 +167,11 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
 
   const canHandlePanelFix = (q: QualityLike): boolean => {
     if (!detail) return false;
-    const schemeChangeEventIds = new Set(
-      detail.events.filter((e) => e.nps_scheme_change).map((e) => String(e.id))
-    );
     const codes = new Set((q.reasons ?? []).map((r) => r.code));
     if (codes.has("cost_unknown") || codes.has("purchase_date_unknown")) {
       return detail.lots.some(
         (l) =>
           l.event_id !== null &&
-          !l.cost_unknown_from_charge &&
-          !schemeChangeEventIds.has(String(l.event_id)) &&
           (l.quality.reasons ?? []).some(
             (r) => r.code === "cost_unknown" || r.code === "purchase_date_unknown"
           )
@@ -205,9 +200,6 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
   };
   const handlePanelFix = (q: QualityLike): boolean => {
     if (!detail) return false;
-    const schemeChangeEventIds = new Set(
-      detail.events.filter((e) => e.nps_scheme_change).map((e) => String(e.id))
-    );
     const codes = new Set((q.reasons ?? []).map((r) => r.code));
     if (codes.has("cost_unknown") || codes.has("purchase_date_unknown")) {
       const lot = detail.lots.find(

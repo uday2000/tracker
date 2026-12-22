@@ -113,9 +113,7 @@ def indian_fy(d: date) -> str:
 
 
 def bonus_stripping_applies(instrument_kind: str, sale_date: date) -> bool:
-    """Units every year; shares and other securities from FY 2022-23. Never NPS."""
-    if instrument_kind == "nps":
-        return False
+    """Units every year; shares and other securities from FY 2022-23."""
     if instrument_kind in UNIT_KINDS:
         return True
     return indian_fy(sale_date) >= SECURITIES_FIRST_FY

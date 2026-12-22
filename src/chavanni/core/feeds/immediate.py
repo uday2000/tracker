@@ -26,10 +26,8 @@ from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.feeds.amfi import sync_amfi_nav
 from chavanni.core.feeds.historical_equity import sync_historical_equity_prices
 from chavanni.core.feeds.historical_mf import sync_historical_mf_navs
-from chavanni.core.feeds.nps import sync_nps_nav
 from chavanni.core.feeds.nse_bhavcopy import sync_nse_bhavcopy
 from chavanni.core.ledger.scope import instruments_that_matter
-from chavanni.core.settings import get_app_settings
 
 log = logging.getLogger(__name__)
 
@@ -91,14 +89,8 @@ def instruments_needing_prices(conn: sqlite3.Connection) -> list[int]:
     """
     day = today_ist()
     attempted = _attempted_today(conn, day)
-    feed_on = get_app_settings(conn).get("nps_nav_feed_enabled", "false") == "true"
-    nps_clause = (
-        "OR (i.kind = 'nps' AND trim(coalesce(i.ticker, '')) != '')"
-        if feed_on
-        else ""
-    )
     rows = conn.execute(
-        f"""
+        """
         SELECT DISTINCT le.instrument_id
         FROM ledger_events le
         JOIN instruments i ON i.id = le.instrument_id
@@ -114,7 +106,6 @@ def instruments_needing_prices(conn: sqlite3.Connection) -> list[int]:
                 OR trim(coalesce(i.ticker, '')) != ''
                 OR trim(coalesce(i.amfi_code, '')) != ''
             ))
-            {nps_clause}
         )
           AND NOT EXISTS (
               SELECT 1 FROM prices p WHERE p.instrument_id = le.instrument_id
@@ -177,13 +168,7 @@ def refresh_instruments(
         if r["kind"] in ("equity", "etf", "sgb")
         and (_has_text(r["isin"]) or _has_text(r["ticker"]))
     )
-    feed_on = get_app_settings(conn).get("nps_nav_feed_enabled", "false") == "true"
-    nps_candidates = sorted(
-        int(r["id"])
-        for r in rows
-        if feed_on and r["kind"] == "nps" and _has_text(r["ticker"])
-    )
-    asked_ids = set(fund_candidates) | set(eq_candidates) | set(nps_candidates)
+    asked_ids = set(fund_candidates) | set(eq_candidates)
     results: dict[str, Any] = {}
     errors: dict[str, str] = {}
     errored_ids: set[int] = set()
@@ -273,11 +258,6 @@ def refresh_instruments(
                         f"Network error fetching history for instruments {sorted(hist_errored)}"
                     )
                     errored_ids.update(hist_errored)
-
-    if nps_candidates:
-        ok_nps, _ = _run("sync_nps_nav", lambda: sync_nps_nav(conn, http=http))
-        if not ok_nps:
-            errored_ids.update(nps_candidates)
 
     _record_attempted(conn, asked_ids - errored_ids)
     return {"instruments": ids, "results": results, "errors": errors}

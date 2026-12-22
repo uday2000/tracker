@@ -23,7 +23,6 @@ Your ledger, statements and PANs stay in your local database. Chavanni does down
 | --- | --- | --- | --- |
 | AMFI (`portal.amfiindia.com`) | `sync-nav`; immediate refresh after an action adds an unpriced fund or ETF | Request for `NAVAll.txt`, the same file for everyone | No |
 | NSE archives (`nsearchives.nseindia.com`, `niftyindices.com`) | `sync-bhavcopy`, `sync-equity-metadata`; immediate refresh after an action adds an unpriced stock, ETF or SGB | Requests for daily bhavcopy and index constituent lists | No |
-| Protean CRA (`www.npscra.proteantech.in`) | **Off by default.** Only after enabling "Download NPS NAVs automatically" in Holdings → NPS: `sync-nav` / `sync-all` when an NPS scheme is held, `sync-nps-nav`, and immediate refresh after adding an unpriced NPS scheme | Plain GET for the daily public `NAV_File_DDMMYYYY.zip`, same file for everyone; no scheme, holding, PAN or PRAN is sent | No |
 | GitHub (`api.github.com` and release downloads) | `sync-mf-portfolios`, `sync-historical-nav`; immediate refresh after adding an unpriced fund or ETF | Requests for `captn3m0/india-mutual-funds-info` and `captn3m0/historical-mf-data` archives | No |
 | mfapi.in | `sync-benchmark` | One fixed index fund (scheme `120716`, Nifty 50 benchmark proxy), the same request for every user | No |
 | Yahoo Finance | `sync-benchmark` fallback | Nifty 50 index (`^NSEI`) | No |
@@ -50,7 +49,6 @@ Run a job manually with `chavanni run <job>`; use `chavanni run --help` for exac
 - **NSE price gaps are filled.** `sync-bhavcopy` fetches the latest bhavcopy, then missing weekdays in the last 14 days (never before your first trade) for stocks, ETFs and SGBs in the ledger. Market holidays are recorded as no-data and not fetched again; temporary errors can be retried on a later run.
 - **Data dates:** each feed run records the date of the data it fetched (`data_date`). Overview, Inbox and Settings show the data date separately from the last-check time.
 - **Only holdings and benchmarks keep daily prices.** Daily prices are stored for instruments with ledger events, benchmarks and instruments needed by a calculation. After a web import or manual change leaves a holding unpriced, a background refresh fetches current price and available history; if the network is down, the action still succeeds and a later sync can fill gaps. `chavanni import --commit` runs the refresh in the foreground after committing.
-- **NPS NAV feed:** off by default. When enabled, `sync-nav` also fetches the Protean bulk file for held NPS schemes; `sync-nps-nav` is skipped while disabled. See [NPS](nps.md).
 
 ## Backups and restore
 

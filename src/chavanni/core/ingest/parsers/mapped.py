@@ -65,7 +65,6 @@ from chavanni.core.ingest.parsers.mapped_columns import (
     _merge_mapping,
     _money_text,
     _norm_key,
-    _nps_notice_for,
     _number_error_message,
     _number_lookup,
     _plain_dec,
@@ -1738,9 +1737,6 @@ def _evaluate(
         )
     if table.formula_notice:
         warnings.append(table.formula_notice)
-    nps_notice = _nps_notice_for(columns)
-    if nps_notice:
-        warnings.append(nps_notice)
     if from_saved:
         warnings.append("Used the saved column mapping for these columns.")
 
@@ -1787,7 +1783,6 @@ def _evaluate(
             else None
         ),
         "formula_notice": table.formula_notice,
-        "nps_notice": nps_notice,
         "mapping": output_mapping,
         "questions": {
             "kind": {"needed": requested_kind is None, "value": requested_kind},
@@ -1861,7 +1856,6 @@ def analyze_mapping(
             "sheet_question": True,
             "hidden_sheet_notice": None,
             "formula_notice": None,
-            "nps_notice": None,
             "mapping": {
                 **_default_mapping(table),
                 "fields": [],

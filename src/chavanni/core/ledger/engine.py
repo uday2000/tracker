@@ -139,7 +139,6 @@ from chavanni.core.ledger.settlement import (
     produced_lot_key,
     safe_row_index,
 )
-from chavanni.core.rounding import to_paisa
 from chavanni.core.sgb import EXCHANGE_PRICE_SOURCES, clean_sgb_exchange_prices
 from chavanni.core.tax.bonus_stripping import (
     BonusTransferTracker,
@@ -553,11 +552,7 @@ def load_ledger(
         )
 
     accounts: dict[int, Account] = {}
-    from chavanni.core.log_redaction import register_known_pran
-
     for r in conn.execute("SELECT * FROM accounts"):
-        if r["kind"] == "nps":
-            register_known_pran(r["external_id"])
         accounts[r["id"]] = Account(
             id=r["id"],
             kind=r["kind"],
@@ -966,7 +961,6 @@ def load_ledger(
                      CASE source
                          WHEN 'amfi_nav' THEN 3
                          WHEN 'nse_bhavcopy' THEN 3
-                         WHEN 'protean_nps_nav' THEN 3
                          WHEN 'mfapi_nifty50_tri' THEN 2
                          ELSE 1
                      END ASC,
@@ -4948,20 +4942,10 @@ def _corporate_action_cycle_ids(ledger: Ledger) -> tuple[set[int], set[int]]:
 
 def _incoming_slices(
     in_id: int,
-    out_id: int,
-    matches: EventPairMatches,
     fresh: Mapping[int, list[CarriedSlice]],
-    preset: Mapping[int, Sequence[CarriedSlice]],
-    fallback_used: list[bool] | None,
 ) -> list[CarriedSlice]:
-    """Slices for one matched incoming event; NPS cycles may use the previous pass's slices."""
-    if in_id in fresh:
-        return fresh[in_id]
-    if matches.kinds.get(out_id) == "nps_scheme_change":
-        if fallback_used is not None:
-            fallback_used[0] = True
-        return list(preset.get(in_id, ()))
-    return []
+    """Slices for one matched incoming event."""
+    return fresh.get(in_id, [])
 
 
 def _mark_sale_books(
@@ -5201,9 +5185,6 @@ def _replay_core(
     pre_boundary_sink: dict[tuple[object, date], tuple[dict[int, Decimal], dict[int, Decimal]]] | None = None,
     post_boundary_sink: dict[tuple[object, date], tuple[dict[int, Decimal], dict[int, Decimal]]] | None = None,
     carry_moves: bool = True,
-    preset_nps_slices: Mapping[int, Sequence[CarriedSlice]] | None = None,
-    nps_slice_sink: dict[int, tuple[CarriedSlice, ...]] | None = None,
-    nps_fallback_used: list[bool] | None = None,
     forced_unknown: Mapping[tuple[int, int, int | None, int], tuple[Decimal, int, str]] | None = None,
     links: object | None = None,
 ) -> tuple[ReplayResult, dict[tuple[int, int], list[Checkpoint]]]:
@@ -5283,7 +5264,6 @@ def _replay_core(
     unmatched_disposals: list[UnmatchedDisposal] = []
     events_by_id = {ev.id: ev for ev in ledger.events}
     carried_slices: dict[int, list[CarriedSlice]] = {}
-    preset_slices = preset_nps_slices or {}
 
     # All accounts of one PAN and instrument are replayed on one timeline, so a statement
     # balance can see the PAN's units in its other accounts at its date. FIFO lots stay per account;
@@ -5981,9 +5961,6 @@ def _replay_core(
         ca_idx = 0
         lots_by_acc: dict[int, deque[OpenLot]] = {aid: deque() for aid in all_account_ids}
         lot_cps: dict[int, list[Checkpoint]] = {aid: [] for aid in all_account_ids}
-        # Cost of a charge that cancelled every unit, waiting for the next contribution in this
-        # scheme and tier so paid-in money never disappears from the total (issue #138).
-        pending_charge: dict[int, list[object]] = {}
         broker_assigned = _BrokerAssignments()
         account_rank = {
             aid: i
@@ -6572,14 +6549,7 @@ def _replay_core(
                                 split_date=split_date,
                                 out_ev=out_ev,
                                 out_qty=abs(out_ev.quantity),
-                                slices=_incoming_slices(
-                                    ev.id,
-                                    out_id,
-                                    matches,
-                                    carried_slices,
-                                    preset_slices,
-                                    nps_fallback_used,
-                                ),
+                                slices=_incoming_slices(ev.id, carried_slices),
                                 match_kind=matches.kinds.get(out_id, "own_transfer"),
                                 next_lot_id=next_lot_id,
                             )
@@ -6687,28 +6657,6 @@ def _replay_core(
                     if carry_moves and ev.id in matched_in_ids:
                         for lot in new_lots:
                             lot.moved_in = ev.id
-                    if (
-                        instrument_kind == "nps"
-                        and ev.event_type == "BUY"
-                        and aid in pending_charge
-                        and new_lots
-                    ):
-                        p_cost, p_fees, p_adj, p_unknown = pending_charge.pop(aid)
-                        first = new_lots[0]
-                        first.remaining_cost += p_cost
-                        first.remaining_fees += p_fees
-                        first.bonus_stripping_adjustment += p_adj
-                        if p_unknown and first.cost_known:
-                            first.cost_known = False
-                            first.cost_unknown_from_charge = True
-                            first.quality_note = _join_notes(
-                                first.quality_note, CHARGE_UNKNOWN_NOTE
-                            )
-                        first.unit_cost = (
-                            first.remaining_cost / first.remaining_units
-                            if first.remaining_units > ZERO
-                            else ZERO
-                        )
                     pooled_flag, _pool_aids, has_dep = pool_by_account[aid]
                     _insert_lots(
                         lots_by_acc, aid, new_lots, pooled_flag=pooled_flag, has_dep=has_dep
@@ -6790,8 +6738,6 @@ def _replay_core(
                         ]
                         donors.sort(key=lambda oid: account_rank.get(oid, 999999))
                         source_aids.extend(donors)
-                    from chavanni.core.nps import is_nps_charge
-
                     if ev.id in matched_out_ids:
                         carried_slices[matches.out_to_in[ev.id]] = []
                     sale_slices: list[SaleSlice] = []
@@ -6836,12 +6782,6 @@ def _replay_core(
                             lots_by_acc[aid], lots_by_acc[twin] = put_oldest_first(
                                 lots_by_acc[aid], lots_by_acc[twin], qty_to_close, next_lot_id
                             )
-                    charge_event = is_nps_charge(ev.detail)
-                    nps_change_out = bool(ev.detail.get("nps_scheme_change")) and not charge_event
-                    charge_carry_cost = ZERO
-                    charge_carry_fees = ZERO
-                    charge_carry_adj = ZERO
-                    charge_carry_unknown = False
                     fallback_index = 0
                     group_queue = list(group_accounts)
                     while qty_to_close > ZERO:
@@ -6902,28 +6842,7 @@ def _replay_core(
                         full_lot = take == lot.remaining_units
                         source_bonus_note = lot.bonus_stripping_note
 
-                        if charge_event:
-                            # A charge cancels units but keeps their cost on the remaining
-                            # units, so the holding shows the loss in value.
-                            if full_lot:
-                                charge_carry_cost += lot.remaining_cost
-                                charge_carry_fees += lot.remaining_fees
-                                charge_carry_adj += lot.bonus_stripping_adjustment
-                                if not lot.cost_known:
-                                    charge_carry_unknown = True
-                                lot.remaining_units = ZERO
-                                lot.remaining_cost = ZERO
-                                lot.remaining_fees = ZERO
-                                lot.bonus_stripping_adjustment = ZERO
-                                source_lots.popleft()
-                            else:
-                                lot.remaining_units -= take
-                                if lot.remaining_units > ZERO:
-                                    lot.unit_cost = lot.remaining_cost / lot.remaining_units
-                            cost_amt = ZERO
-                            acq_fee = ZERO
-                            adj_amt = ZERO
-                        elif full_lot:
+                        if full_lot:
                             cost_amt = lot.remaining_cost
                             acq_fee = lot.remaining_fees
                             adj_amt = lot.bonus_stripping_adjustment
@@ -6937,20 +6856,6 @@ def _replay_core(
                             cost_amt = lot.remaining_cost * frac
                             acq_fee = lot.remaining_fees * frac
                             adj_amt = lot.bonus_stripping_adjustment * frac
-                            if nps_change_out:
-                                # NPS scheme changes carry cost in paise. Rounding each
-                                # partial slice to paise and subtracting that exact amount
-                                # keeps source + destination cost equal to what was paid,
-                                # with no sub-paise dust left on the source lot.
-                                cost_amt = to_paisa(cost_amt)
-                                acq_fee = to_paisa(acq_fee)
-                                adj_amt = to_paisa(adj_amt)
-                                if cost_amt > lot.remaining_cost:
-                                    cost_amt = lot.remaining_cost
-                                if acq_fee > lot.remaining_fees:
-                                    acq_fee = lot.remaining_fees
-                                if adj_amt > lot.bonus_stripping_adjustment:
-                                    adj_amt = lot.bonus_stripping_adjustment
                             lot.remaining_units -= take
                             lot.remaining_cost -= cost_amt
                             lot.remaining_fees -= acq_fee
@@ -7077,7 +6982,7 @@ def _replay_core(
                                     )
                                 )
                         sale_slices = forced_slices
-                    if has_undated and not charge_event:
+                    if has_undated:
                         sale_slices = mark_undated_still_held(
                             sale_slices,
                             (lot for oid in all_account_ids for lot in lots_by_acc[oid]),
@@ -7099,42 +7004,6 @@ def _replay_core(
                                 )
                             )
 
-                    if charge_event and (
-                        charge_carry_cost != ZERO
-                        or charge_carry_fees != ZERO
-                        or charge_carry_adj != ZERO
-                        or charge_carry_unknown
-                    ):
-                        survivor = next(
-                            (
-                                held_lot
-                                for source_aid in source_aids
-                                for held_lot in lots_by_acc[source_aid]
-                                if held_lot.remaining_units > ZERO
-                            ),
-                            None,
-                        )
-                        if survivor is not None:
-                            survivor.remaining_cost += charge_carry_cost
-                            survivor.remaining_fees += charge_carry_fees
-                            survivor.bonus_stripping_adjustment += charge_carry_adj
-                            if charge_carry_unknown and survivor.cost_known:
-                                survivor.cost_known = False
-                                survivor.cost_unknown_from_charge = True
-                                survivor.quality_note = _join_notes(
-                                    survivor.quality_note, CHARGE_UNKNOWN_NOTE
-                                )
-                            survivor.unit_cost = (
-                                survivor.remaining_cost / survivor.remaining_units
-                            )
-                        elif instrument_kind == "nps":
-                            prev = pending_charge.get(aid, [ZERO, ZERO, ZERO, False])
-                            pending_charge[aid] = [
-                                prev[0] + charge_carry_cost,
-                                prev[1] + charge_carry_fees,
-                                prev[2] + charge_carry_adj,
-                                bool(prev[3]) or charge_carry_unknown,
-                            ]
                     if qty_to_close > ZERO:
                         # Non-taxable transfers and mergers still show as unmatched units for the
                         # holding, but only taxable sales make the tax year incomplete (issue #15).
@@ -7311,10 +7180,6 @@ def _replay_core(
                     quality_note=cycle_note,
                 )
 
-    if nps_slice_sink is not None:
-        for out_id, in_id in matches.out_to_in.items():
-            if matches.kinds.get(out_id) == "nps_scheme_change":
-                nps_slice_sink[in_id] = tuple(carried_slices.get(in_id, ()))
     matched_moves = build_matched_moves(matches, events_by_id, carried_slices, carry_moves)
     if carry_moves:
         ledger.memo[("matched_moves", cutoff)] = matched_moves
@@ -7344,23 +7209,6 @@ def _replay_core(
         cp_out,
     )
 
-# Each change of a whole NPS holding back to an earlier scheme needs one more pass. A subscriber
-# may change schemes only a few times a year, so this is far more than a lifetime of changes.
-# Same-day circles with missing units never settle, so a ledger gets only the passes its own
-# number of changes can need.
-NPS_REPLAY_PASSES = 400
-NPS_MIN_REPLAY_PASSES = 64
-
-
-def _nps_replay_passes(ledger: Ledger) -> int:
-    changes = sum(
-        1
-        for ev in ledger.events
-        if ev.event_type == "TRANSFER_IN" and ev.detail.get("nps_scheme_change")
-    )
-    return min(NPS_REPLAY_PASSES, max(NPS_MIN_REPLAY_PASSES, changes + 2))
-
-
 def _replay_with_links(
     ledger: Ledger,
     cutoff: date,
@@ -7373,39 +7221,26 @@ def _replay_with_links(
     """Replay with statement cut points resolved against settlement and holidays."""
     plan = _build_statement_cut_plan(ledger, cutoff, links)
     schedule = dict(plan.schedule)
-    nps_passes = _nps_replay_passes(ledger)
     while True:
         temp_adj: dict[int, tuple[Decimal, Decimal]] = {}
-        preset: dict[int, tuple[CarriedSlice, ...]] | None = None
-        for _pass in range(nps_passes):
-            pre_sink: dict[
-                tuple[object, date], tuple[dict[int, Decimal], dict[int, Decimal]]
-            ] = {}
-            post_sink: dict[
-                tuple[object, date], tuple[dict[int, Decimal], dict[int, Decimal]]
-            ] = {}
-            fresh: dict[int, tuple[CarriedSlice, ...]] = {}
-            fallback_used = [False]
-            rep, cp = _replay_core(
-                ledger,
-                cutoff,
-                checkpoints,
-                opening_adjustments=temp_adj,
-                cut_plan=plan,
-                schedule=schedule,
-                pre_boundary_sink=pre_sink,
-                post_boundary_sink=post_sink,
-                carry_moves=carry_moves,
-                preset_nps_slices=preset,
-                nps_slice_sink=fresh,
-                nps_fallback_used=fallback_used,
-                links=links,
-            )
-            if not fallback_used[0]:
-                break
-            if preset is not None and fresh == preset:
-                break
-            preset = fresh
+        pre_sink: dict[
+            tuple[object, date], tuple[dict[int, Decimal], dict[int, Decimal]]
+        ] = {}
+        post_sink: dict[
+            tuple[object, date], tuple[dict[int, Decimal], dict[int, Decimal]]
+        ] = {}
+        rep, cp = _replay_core(
+            ledger,
+            cutoff,
+            checkpoints,
+            opening_adjustments=temp_adj,
+            cut_plan=plan,
+            schedule=schedule,
+            pre_boundary_sink=pre_sink,
+            post_boundary_sink=post_sink,
+            carry_moves=carry_moves,
+            links=links,
+        )
         refined = _refine_statement_cut_schedule(
             plan, schedule, pre_sink, post_sink, ledger, links
         )
@@ -7447,7 +7282,6 @@ def _replay_with_links(
                 cut_plan=plan,
                 schedule=schedule,
                 carry_moves=carry_moves,
-                preset_nps_slices=preset,
                 forced_unknown=forced,
                 links=links,
             )
@@ -9025,10 +8859,6 @@ def open_lot_tax_context(
     cls = scheme_class_on(ledger, lot.instrument_id, day)
     basis = scheme_basis if scheme_basis is not None else cls.basis
     inst = ledger.instruments[lot.instrument_id]
-    if inst.effective_kind == "nps":
-        from chavanni.core.nps import NPS_TAX_NOTE
-
-        return None, NPS_TAX_NOTE, cls
     if requires_manual_tax(inst.kind, inst.isin):
         # The app has no tax rule for custom assets or bonds; no term or rate is shown for them.
         return None, None, cls

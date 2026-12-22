@@ -125,7 +125,7 @@ class ParsedAccount:
 @dataclass(frozen=True, slots=True)
 class ParsedInstrument:
     instrument_key: str  # isin if present else ticker/name key
-    kind: str  # mutual_fund | equity | etf | sgb | epf | ppf | custom | nps
+    kind: str  # mutual_fund | equity | etf | sgb | epf | ppf | custom
     isin: str | None
     amfi_code: str | None
     ticker: str | None

@@ -28,7 +28,7 @@ Chavanni supports a household with more than one PAN.
 
 - Use the **Family** scope to see the combined household portfolio.
 - Choose an individual PAN when reviewing one person's holdings or tax position.
-- Use the asset bucket selector to narrow the view to mutual funds, stocks, ETFs, NPS or fixed/gold assets.
+- Use the asset bucket selector to narrow the view to mutual funds, stocks, ETFs or fixed/gold assets.
 - PANs and rupee amounts are masked in privacy mode. Use the privacy control when sharing or screen-sharing the app.
 
 If this is a brand-new installation, you can explore **sample data** before importing real statements. Sample mode uses a separate disposable database and does not modify your real ledger. Leave sample mode using its banner before importing your own files.

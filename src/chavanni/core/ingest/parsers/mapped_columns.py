@@ -713,13 +713,6 @@ def _suggest_field(name: str) -> str:
     token_set = set(tokens)
     if not tokens:
         return "ignore"
-    if (
-        "pran" in token_set
-        or "nps" in token_set
-        or any(t in token_set for t in ("pension", "asset_class", "nps_tier", "voluntary_amount", "nps_charge", "nps_scheme_change"))
-        or joined in ("schemecode", "changeid", "npschangeid", "npscharge", "npsschemechange", "voluntaryamount")
-    ):
-        return "ignore"
     if "isin" in tokens or joined.startswith("isin"):
         return "isin"
     if (
@@ -1164,37 +1157,6 @@ def _candidates_for(
 # --------------------------------------------------------------------------------------
 
 
-def _nps_notice_for(columns: list[str]) -> str | None:
-    hits: list[str] = []
-    for name in columns:
-        tokens = _unicode_words(name)
-        joined = "".join(tokens)
-        if (
-            {"pran", "nps", "pension"} & set(tokens)
-            or joined
-            in (
-                "schemecode",
-                "nps_tier",
-                "npstier",
-                "assetclass",
-                "voluntaryamount",
-                "npscharge",
-                "npsschemechange",
-                "changeid",
-                "npschangeid",
-            )
-        ):
-            hits.append(name)
-    if not hits:
-        return None
-    return (
-        "This file has NPS columns ("
-        + ", ".join(hits[:5])
-        + (" and others" if len(hits) > 5 else "")
-        + "). Column mapping imports shares/ETFs and mutual funds only; it does not offer NPS "
-        "contributions or scheme changes. Add those from Holdings → NPS, or use the Chavanni "
-        "CSV NPS columns."
-    )
 
 
 def _col_index(fields: list[str], field_name: str) -> list[int]:

@@ -259,7 +259,6 @@ def _event_rows(conn: sqlite3.Connection, *, include_save_keys: bool = True) -> 
         for key in (
             "employee_amount",
             "employer_amount",
-            "voluntary_amount",
             "taxable_corpus",
             "cost_known",
             "acquired_known",
@@ -267,26 +266,6 @@ def _event_rows(conn: sqlite3.Connection, *, include_save_keys: bool = True) -> 
             "stt",
         ):
             wide[key] = scalar_text(detail[key]) if key in detail else ""
-        meta = detail_json_value(str(r["metadata"] or "{}"))
-        if not isinstance(meta, dict):
-            meta = {}
-        if (r["inst_kind"] or "") == "nps":
-            wide["scheme_code"] = str(meta.get("scheme_code") or r["ticker"] or "")
-            wide["pension_fund_manager"] = str(
-                meta.get("pension_fund_manager") or r["amc"] or ""
-            )
-            wide["asset_class"] = str(meta.get("asset_class") or "")
-            wide["nps_tier"] = str(meta.get("tier") or "")
-        else:
-            wide["scheme_code"] = wide["pension_fund_manager"] = ""
-            wide["asset_class"] = wide["nps_tier"] = ""
-        wide["nps_charge"] = "true" if detail.get("nps_charge") else ""
-        wide["nps_scheme_change"] = "true" if detail.get("nps_scheme_change") else ""
-        wide["change_id"] = (
-            str(detail.get("change_id") or "")
-            if detail.get("nps_scheme_change")
-            else ""
-        )
         out.append(wide)
     return out
 
@@ -653,7 +632,6 @@ def parse_ledger_export(raw_bytes: bytes) -> ExportArchive:
                 "Nothing was saved."
             ) from exc
     _validate_archive_references(tables)
-    _validate_archive_nps(tables)
     _validate_archive_custom(tables)
     return ExportArchive(
         format_version=version,
@@ -747,22 +725,6 @@ def _convert_table(
 
             kind = kind_for_isin(kind, row["isin"])
             metadata = _need_json(file, index, "metadata", row["metadata"], kind=dict)
-            if kind == "nps":
-                from chavanni.core.nps import normalize_scheme_name, parse_nps_metadata
-
-                try:
-                    meta_obj = json.loads(metadata or "{}")
-                    parse_nps_metadata(
-                        scheme_code=meta_obj.get("scheme_code") or row["ticker"] or "",
-                        pension_fund_manager=meta_obj.get("pension_fund_manager") or row["amc"] or "",
-                        asset_class=meta_obj.get("asset_class"),
-                        tier=meta_obj.get("tier") or "",
-                    )
-                    normalize_scheme_name(row["name"])
-                except ValueError as exc:
-                    raise IngestionError(
-                        f"{file} line {index}: NPS instrument metadata is invalid: {exc}"
-                    ) from exc
             rec = {
                 "id": i("id"),
                 "kind": kind,
@@ -1109,7 +1071,6 @@ def _convert_events(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
             "stt",
             "employee_amount",
             "employer_amount",
-            "voluntary_amount",
             "taxable_corpus",
             "entered_for_units",
         ):
@@ -1252,76 +1213,6 @@ def _validate_archive_custom(tables: dict[str, list[dict[str, Any]]]) -> None:
             ) from exc
 
 
-def _validate_archive_nps(tables: dict[str, list[dict[str, Any]]]) -> None:
-    from chavanni.core.nps import (
-        parse_nps_nav,
-        validate_nps_scheme_change_events,
-    )
-
-    inst_kind = {int(r["id"]): str(r["kind"]) for r in tables["instruments"]}
-    inst_tier: dict[int, str] = {}
-    for r in tables["instruments"]:
-        try:
-            meta = json.loads(r["metadata"] or "{}")
-        except (TypeError, ValueError):
-            meta = {}
-        if isinstance(meta, dict) and meta.get("tier"):
-            inst_tier[int(r["id"])] = str(meta["tier"]).upper()
-    acc_kind = {int(r["id"]): str(r["kind"]) for r in tables["accounts"]}
-    acc_owner = {int(r["id"]): r["owner_pan"] for r in tables["accounts"]}
-    today = today_ist()
-    for row in tables["prices"]:
-        if inst_kind.get(int(row["instrument_id"])) != "nps":
-            continue
-        try:
-            parse_nps_nav(row["price"])
-        except ValueError as exc:
-            raise IngestionError(
-                f"prices.csv: NPS NAV for instrument {row['instrument_id']} is invalid: {exc}"
-            ) from exc
-        if date.fromisoformat(row["as_of"]) > today:
-            raise IngestionError(
-                f"prices.csv: NPS NAV date {row['as_of']} is in the future."
-            )
-    reversed_ids = {
-        int(row["related_event_id"])
-        for row in tables["ledger_events"]
-        if str(row.get("event_type") or "") == "REVERSAL"
-        and row.get("related_event_id") is not None
-    }
-    rows: list[dict[str, object]] = []
-    for row in tables["ledger_events"]:
-        if str(row.get("event_type") or "") == "REVERSAL":
-            continue
-        if int(row["id"]) in reversed_ids:
-            # The archive carries every historical row and its reversal.  A reversed row is not an
-            # active part of a scheme change; a change whose rows are both reversed is fully gone.
-            continue
-        iid = int(row["instrument_id"])
-        aid = int(row["account_id"])
-        if inst_kind.get(iid) != "nps" and acc_kind.get(aid) != "nps":
-            continue
-        rows.append(
-            {
-                "id": row["id"],
-                "event_type": row["event_type"],
-                "quantity": row["quantity"],
-                "price": row["price"],
-                "amount": row["amount"],
-                "fees": row["fees"],
-                "trade_date": row["trade_date"],
-                "detail": row["detail"],
-                "account_id": aid,
-                "instrument_id": iid,
-                "owner_pan": acc_owner.get(aid),
-                "kind": "nps",
-                "tier": inst_tier.get(iid),
-            }
-        )
-    try:
-        validate_nps_scheme_change_events(rows)
-    except ValueError as exc:
-        raise IngestionError(f"ledger_events.csv: {exc}") from exc
 
 
 def _validate_archive_references(tables: dict[str, list[dict[str, Any]]]) -> None:
