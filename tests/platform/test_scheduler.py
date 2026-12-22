@@ -850,7 +850,7 @@ def test_failed_sync_all_part_does_not_become_last_checked(
 # ---------------------------------------------------------------------------
 
 
-def test_deploy_uses_only_the_db_scheduler() -> None:
+def test_native_systemd_deployment_uses_the_db_scheduler() -> None:
     systemd = REPO / "deploy" / "systemd"
     assert not list(systemd.glob("*.timer")), "systemd timers duplicate the DB schedule"
     assert not (REPO / "deploy" / "crontab").exists()
@@ -861,8 +861,6 @@ def test_deploy_uses_only_the_db_scheduler() -> None:
         exec_lines = [ln for ln in text.splitlines() if ln.startswith("ExecStart=")]
         assert exec_lines and exec_lines[0].startswith("ExecStart=%h/.local/bin/chavanni "), name
     assert "chavanni scheduler" in units["chavanni-scheduler.service"]
-    dockerfile = (REPO / "Dockerfile").read_text()
-    assert "supercronic" not in dockerfile
-    assert "crontab" not in dockerfile
-    compose = (REPO / "docker-compose.yml").read_text()
-    assert '["chavanni", "scheduler"]' in compose
+    cli = (REPO / "src" / "chavanni" / "cli" / "main.py").read_text()
+    assert 'sub.add_parser("scheduler"' in cli
+    assert 'run_scheduler_loop(cfg, poll_seconds=args.poll_seconds)' in cli
