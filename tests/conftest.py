@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import sqlite3
@@ -21,6 +22,34 @@ CREATE TABLE migration_next_test (
     note TEXT NOT NULL DEFAULT ''
 ) STRICT;
 """
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Select a deterministic test shard when CI asks for parallel shards.
+
+    Every test node belongs to exactly one shard. With no shard environment configured,
+    local pytest runs retain their usual full-suite behavior.
+    """
+    shard_count = int(os.environ.get("CHAVANNI_TEST_SHARD_COUNT", "1"))
+    shard_index = int(os.environ.get("CHAVANNI_TEST_SHARD_INDEX", "0"))
+    if shard_count < 1 or not 0 <= shard_index < shard_count:
+        raise pytest.UsageError(
+            "CHAVANNI_TEST_SHARD_INDEX must be between 0 and "
+            "CHAVANNI_TEST_SHARD_COUNT - 1"
+        )
+    if shard_count == 1:
+        return
+
+    selected: list[pytest.Item] = []
+    deselected: list[pytest.Item] = []
+    for item in items:
+        digest = hashlib.blake2b(item.nodeid.encode("utf-8"), digest_size=8).digest()
+        shard = int.from_bytes(digest, byteorder="big") % shard_count
+        (selected if shard == shard_index else deselected).append(item)
+
+    items[:] = selected
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
 
 
 def real_migration_files() -> list[tuple[int, Path]]:

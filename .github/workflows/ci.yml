@@ -13,15 +13,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
+  python-utc:
+    name: Python checks (UTC, shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     env:
-      # Fail on a stale uv.lock, and stop later `uv run` calls from silently re-locking.
       UV_LOCKED: "1"
+      TZ: UTC
+      CHAVANNI_TEST_SHARD_COUNT: "2"
+      CHAVANNI_TEST_SHARD_INDEX: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v7
-
       - name: Set up uv and Python 3.12
         uses: astral-sh/setup-uv@v10.4.2
         with:
@@ -29,26 +35,81 @@ jobs:
           python-version: "3.12"
           enable-cache: true
           cache-dependency-glob: uv.lock
+      - name: Install Python dependencies
+        run: uv sync --locked
+      - name: Run lint
+        run: uv run ruff check src tests
+      - name: Scan tracked files for private data
+        run: uv run python scripts/check_private_data.py
+      - name: Run complete Python test suite
+        run: ./scripts/pytest.sh
 
+  openapi-drift:
+    name: OpenAPI schema drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.15"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
       # frontend/package.json has no packageManager field; pin the pnpm that wrote pnpm-lock.yaml.
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
         with:
           version: 12.29.0
-
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install dependencies
+        run: |
+          uv sync --locked
+          pnpm --dir frontend install --frozen-lockfile
+      - name: Check OpenAPI TypeScript schema drift
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp_openapi="$(mktemp)"
+          tmp_types="$(mktemp)"
+          trap 'rm -f "$tmp_openapi" "$tmp_types"' EXIT
+          uv run chavanni export-openapi --output "$tmp_openapi"
+          ./frontend/node_modules/.bin/openapi-typescript "$tmp_openapi" -o "$tmp_types"
+          if [ ! -f frontend/src/api/schema.d.ts ]; then
+            echo "ERROR: frontend/src/api/schema.d.ts missing"
+            exit 1
+          fi
+          if ! diff -u frontend/src/api/schema.d.ts "$tmp_types"; then
+            echo "ERROR: OpenAPI TypeScript types drifted. Regenerate frontend/src/api/schema.d.ts."
+            exit 1
+          fi
 
-      - name: Install Python dependencies
-        run: uv sync --locked
-
+  frontend:
+    name: Frontend checks and browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12.29.0
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
       - name: Install frontend dependencies
         run: pnpm --dir frontend install --frozen-lockfile
-
       - name: Cache Playwright browsers
         id: playwright-cache
         uses: actions/cache@v4
@@ -56,17 +117,57 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/pnpm-lock.yaml') }}
           restore-keys: ${{ runner.os }}-playwright-
-
       - name: Install Playwright Chromium
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: pnpm --dir frontend exec playwright install chromium
+      - name: Run frontend typecheck
+        run: pnpm --dir frontend typecheck
+      - name: Run frontend component tests
+        run: pnpm --dir frontend test
+      - name: Build frontend
+        run: pnpm --dir frontend build
+      - name: Check first-page JavaScript size
+        run: node scripts/check_frontend_size.mjs
+      # Playwright fixtures launch the Python app and run CLI migrations/seeding.
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.15"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install Python dependencies for browser tests
+        run: uv sync --locked
+      - name: Run browser tests
+        run: pnpm --dir frontend exec playwright test
 
-      # Lint, tests (TZ=UTC), OpenAPI type drift, frontend typecheck, component tests,
-      # size check, build and browser tests.
-      - name: Run checks
-        run: ./scripts/check.sh
-        env:
-          TZ: UTC
+  # Business dates are IST whatever the server zone; keep the full suite in IST too.
+  tests-ist:
+    name: Python checks (Asia/Kolkata, shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    env:
+      UV_LOCKED: "1"
+      TZ: Asia/Kolkata
+      CHAVANNI_TEST_SHARD_COUNT: "2"
+      CHAVANNI_TEST_SHARD_INDEX: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.15"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install Python dependencies
+        run: uv sync --locked
+      - name: Run tests in Asia/Kolkata
+        run: ./scripts/pytest.sh
 
   fresh-install:
     name: Fresh clone (Windows native install)
@@ -128,31 +229,6 @@ jobs:
             if ($listener) { Stop-Process -Id $listener.OwningProcess -Force -ErrorAction SilentlyContinue }
             if (-not $web.HasExited) { Stop-Process -Id $web.Id -Force -ErrorAction SilentlyContinue }
           }
-
-  # Business dates are IST whatever the server zone; run the tests in IST too.
-  tests-ist:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      UV_LOCKED: "1"
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Set up uv and Python 3.12
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.13.15"
-          python-version: "3.12"
-          enable-cache: true
-          cache-dependency-glob: uv.lock
-
-      - name: Install Python dependencies
-        run: uv sync --locked
-
-      - name: Run tests in Asia/Kolkata
-        run: ./scripts/pytest.sh
-        env:
-          TZ: Asia/Kolkata
 
   windows-smoke:
     name: Windows local import smoke test
