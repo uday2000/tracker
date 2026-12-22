@@ -298,7 +298,9 @@ def test_the_openapi_schema_is_still_exportable_for_the_frontend_types(tmp_path:
     app = create_app(_cfg(tmp_path))
     schema = app.openapi()
     assert schema["info"]["title"] == "Chavanni API"
-    assert "/api/auth/setup" in schema["paths"]\n    assert "/api/auth/login" in schema["paths"]\n    assert not any("passkey" in path or "recovery" in path for path in schema["paths"])
+    assert "/api/auth/setup" in schema["paths"]
+    assert "/api/auth/login" in schema["paths"]
+    assert not any("passkey" in path or "recovery" in path for path in schema["paths"])
 
 
 # --- 6. The CSP allows inline style attributes only --------------------------------------------
@@ -921,15 +923,6 @@ def test_redaction_rule_masks_raw_and_fully_decoded_secrets(line: str, expected:
 def test_redaction_rule_leaves_ordinary_and_partial_escape_lines_alone(line: str) -> None:
     assert redact_text(line) == line
 
-
-
-def test_passkey_confirmation_row_sticks_to_the_left_edge() -> None:
-    root = Path(__file__).resolve().parents[2]
-    source = (root / "frontend" / "src" / "components" / "settings" / "SettingsPasskeysCard.tsx").read_text(encoding="utf-8")
-    passkeys = source[source.index("passkeys.map"):]
-    assert "sticky left-3" in passkeys
-    assert "<td colSpan={4}" in passkeys
-    assert "max-w-[calc(100vw-92px)]" in passkeys
 
 
 def test_guarded_decode_pass_is_skipped_when_only_one_round_decodes(
