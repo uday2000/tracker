@@ -4,10 +4,14 @@
 
 | Path | Contents |
 | --- | --- |
-| `~/.local/share/chavanni/` (`CHAVANNI_DATA_DIR`) | `chavanni.db` and SQLite WAL sidecars, `imports/`, `backups/`, `locks/`, `sample/`, `active-mode` |
-| `~/.config/chavanni/` (`CHAVANNI_CONFIG_DIR`) | `config.toml`, `master.key`, `installation_id`, optional `chavanni.env` for systemd |
+| Platform | Data (`CHAVANNI_DATA_DIR`) | Configuration (`CHAVANNI_CONFIG_DIR`) |
+| --- | --- | --- |
+| Windows | `%LOCALAPPDATA%\\Chavanni` | `%APPDATA%\\Chavanni` |
+| Linux | `~/.local/share/chavanni/` | `~/.config/chavanni/` |
 
-Folders are created `0700` and files `0600`. Every `chavanni` command sets a `077` umask first, and startup removes group/other permissions from looser files under the database, config, `imports/`, `backups/` and `locks/` without changing the owner's permissions. It never touches unrelated files in a shared folder. A file owned by another user is reported, not modified.
+The data folder contains `chavanni.db` and its SQLite WAL sidecars, `imports/`, `backups/`, `locks/`, `sample/` and `active-mode`. The configuration folder contains `config.toml`, `master.key`, `installation_id` and, for systemd deployments, an optional `chavanni.env`.
+
+On Linux, folders are created `0700` and files `0600`. Every `chavanni` command sets a `077` umask first, and startup removes group/other permissions from looser files under the database, config, `imports/`, `backups/` and `locks/` without changing the owner's permissions. It never touches unrelated files in a shared folder. A file owned by another user is reported, not modified. On Windows, the folders are under the current user's profile; keep that Windows account and its profile directories private.
 
 A `CHAVANNI_DATA_DIR` or `CHAVANNI_CONFIG_DIR` set to an empty or whitespace-only value is refused with a clear error instead of falling back to the default.
 
@@ -38,7 +42,7 @@ URLs, API filters, note keys and links identify a PAN only by the opaque `pan_id
 
 ## Scheduled jobs and price data
 
-Job enablement and IST cron expressions are stored in **Settings → Sync & Backups**. On Windows, `chavanni web` performs a catch-up check at startup; it does not poll continuously while the desktop app is open. If the computer is asleep or the app is closed at a scheduled time, the next web-server start is the next opportunity for catch-up. On Linux, `chavanni scheduler` runs the native polling scheduler continuously. Install `deploy/systemd/chavanni-scheduler.service` as a user unit alongside `chavanni-web.service`; both use the same user config and database. The scheduler checks database-backed IST schedules and runs enabled jobs without a container runtime or separate cron implementation.
+Job enablement and IST cron expressions are stored in **Settings → Sync & Backups**. On Windows, `chavanni web` performs a catch-up check at startup; it does not poll continuously while the desktop app is open. If the computer is asleep or the app is closed at a scheduled time, the next web-server start is the next opportunity for catch-up. On Linux, `chavanni scheduler` runs the native polling scheduler continuously. Install `deploy/systemd/chavanni-scheduler.service` as a user unit alongside `chavanni-web.service`; both use the same user config and database. The scheduler checks database-backed IST schedules and runs enabled jobs; no separate cron implementation is required.
 
 Run a job manually with `chavanni run <job>`; use `chavanni run --help` for exact job names. In the portable bundle, prefix the command with `Chavanni.exe`; in a source checkout, use `uv run chavanni`.
 
