@@ -6,19 +6,14 @@ import { SettingsSecurityTab } from "../components/settings/SettingsSecurityTab"
 import { SettingsSystemTab } from "../components/settings/SettingsSystemTab";
 
 type SettingsSummaryResponse = components["schemas"]["SettingsSummaryResponse"];
-type PasskeyDto = components["schemas"]["PasskeyDto"];
 type SessionDto = components["schemas"]["SessionDto"];
-type RecoveryKeyStatusDto = components["schemas"]["RecoveryKeyStatusDto"];
-type RecoveryKeyCreatedResponse = components["schemas"]["RecoveryKeyCreatedResponse"];
 type PanDto = components["schemas"]["PanDto"];
 type AccountDto = components["schemas"]["AccountDto"];
 type PreferencesUpdateResponse = components["schemas"]["PreferencesUpdateResponse"];
 
 export interface SettingsPageProps {
   summary: SettingsSummaryResponse | null;
-  passkeys: PasskeyDto[];
   sessions: SessionDto[];
-  recoveryKeyStatus: RecoveryKeyStatusDto | null;
   secretNames: string[];
   pans: PanDto[];
   accounts: AccountDto[];
@@ -45,11 +40,9 @@ export interface SettingsPageProps {
     instrumentId?: number | null
   ) => Promise<void>;
   /** Resolves to how many other sessions were signed out with the passkey. */
-  onDeletePasskey: (id: number) => Promise<number>;
   onSignOutSession: (id: number) => Promise<void>;
   /** Resolves to how many sessions were signed out. */
   onSignOutOtherSessions: () => Promise<number>;
-  onCreateRecoveryKey: () => Promise<RecoveryKeyCreatedResponse>;
   onSaveSecret: (name: string, value: string) => Promise<void>;
   onDeleteSecret: (name: string) => Promise<void>;
   onUpdateSchedule: (jobName: string, enabled: boolean, cron: string) => Promise<void>;
@@ -60,26 +53,6 @@ export interface SettingsPageProps {
   onRefresh: () => Promise<void>;
 }
 
-function bufferToBase64url(buf: ArrayBuffer): string {
-  const bytes = new Uint8Array(buf);
-  let str = "";
-  for (let i = 0; i < bytes.byteLength; i++) {
-    str += String.fromCharCode(bytes[i]);
-  }
-  return btoa(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function base64urlToBuffer(b64u: string): ArrayBuffer {
-  const pad = b64u.length % 4 === 0 ? "" : "=".repeat(4 - (b64u.length % 4));
-  const b64 = b64u.replace(/-/g, "+").replace(/_/g, "/") + pad;
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    bytes[i] = bin.charCodeAt(i);
-  }
-  return bytes.buffer;
-}
-
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   privacy,
   dataMode = "real",
@@ -87,9 +60,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   initialAccountId,
   initialInstrumentId,
   summary,
-  passkeys,
   sessions,
-  recoveryKeyStatus,
   secretNames,
   pans,
   accounts,
@@ -97,10 +68,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onUpsertPan,
   onReassignAccountPan,
   onSetAccountLink,
-  onDeletePasskey,
   onSignOutSession,
   onSignOutOtherSessions,
-  onCreateRecoveryKey,
   onSaveSecret,
   onDeleteSecret,
   onUpdateSchedule,
@@ -113,15 +82,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [subTab, setSubTab] = useState<"family" | "system" | "security">(
     initialSubTab ?? "family"
   );
-  const [newRecoveryKey, setNewRecoveryKey] = useState<RecoveryKeyCreatedResponse | null>(null);
-  const [issuedPasskeyRecoveryKey, setIssuedPasskeyRecoveryKey] = useState<string | null>(null);
-  const [confirmRecoveryKey, setConfirmRecoveryKey] = useState(false);
   const [confirmSignOutOthers, setConfirmSignOutOthers] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   // Confirmations
-  const [confirmPasskeyId, setConfirmPasskeyId] = useState<number | null>(null);
   const [confirmSecretName, setConfirmSecretName] = useState<string | null>(null);
 
   // Family PAN form
@@ -129,7 +94,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [acctPanDraft, setAcctPanDraft] = useState<Record<number, string>>({});
 
   // Security / Secret form
-  const [passkeyLabel, setPasskeyLabel] = useState("Workstation Passkey");
   const [secretName, setSecretName] = useState("cas_password_primary");
   const [secretVal, setSecretVal] = useState("");
 
@@ -137,7 +101,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [prefDraft, setPrefDraft] = useState<Record<string, string>>({});
   const [cronDraft, setCronDraft] = useState<Record<string, string>>({});
   const [schedBusyJob, setSchedBusyJob] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (initialSubTab) setSubTab(initialSubTab);
@@ -156,85 +119,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   }, [summary]);
 
-  const handleRegisterExtraPasskey = async () => {
-    setBusy(true);
-    setErrMsg(null);
-    setStatusMsg(null);
-    try {
-      const optRes = await fetch("/api/auth/register/options", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ label: passkeyLabel || "Passkey" }),
-      });
-      if (!optRes.ok)
-        throw new Error((await optRes.json()).detail || "Failed to start passkey registration");
-      const { challenge_id, options } = await optRes.json();
-      const publicKey: PublicKeyCredentialCreationOptions = {
-        ...options,
-        challenge: base64urlToBuffer(options.challenge),
-        user: { ...options.user, id: base64urlToBuffer(options.user.id) },
-        excludeCredentials: (options.excludeCredentials || []).map(
-          (c: { id: string; type: PublicKeyCredentialType }) => ({
-            ...c,
-            id: base64urlToBuffer(c.id),
-          })
-        ),
-      };
-      const cred = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
-      if (!cred) throw new Error("Passkey creation cancelled.");
-      const resp = cred.response as AuthenticatorAttestationResponse;
-      const verRes = await fetch("/api/auth/register/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          challenge_id,
-          label: passkeyLabel || "Passkey",
-          credential: {
-            id: cred.id,
-            rawId: bufferToBase64url(cred.rawId),
-            type: cred.type,
-            response: {
-              attestationObject: bufferToBase64url(resp.attestationObject),
-              clientDataJSON: bufferToBase64url(resp.clientDataJSON),
-            },
-          },
-        }),
-      });
-      if (!verRes.ok) {
-        let detail = "Passkey registration failed";
-        try {
-          const body = await verRes.json();
-          if (body && typeof body.detail === "string" && body.detail) detail = body.detail;
-        } catch {
-          // Non-JSON error response (e.g. proxy error page)
-        }
-        throw new Error(detail);
-      }
-      let recoveryKey: string | null = null;
-      try {
-        const data = (await verRes.json()) as { recovery_key?: unknown };
-        if (typeof data?.recovery_key === "string" && data.recovery_key) {
-          recoveryKey = data.recovery_key;
-        }
-      } catch {
-        // An empty or non-JSON success body means no recovery key was issued.
-      }
-      if (recoveryKey) {
-        setNewRecoveryKey(null);
-        setIssuedPasskeyRecoveryKey(recoveryKey);
-        setStatusMsg(null);
-      } else {
-        setIssuedPasskeyRecoveryKey(null);
-        setStatusMsg("New passkey registered.");
-      }
-      await onRefresh();
-    } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : "Passkey error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
 
   return (
     <div className="space-y-4">
@@ -242,7 +126,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div>
           <h1 className="text-[20px] font-semibold tracking-tight">Settings</h1>
           <p className="text-[13px] text-[var(--cv-ink-muted)]">
-            Manage family PANs, automated sync schedules, passkeys and encrypted CAS passwords.
           </p>
         </div>
 
@@ -261,7 +144,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 setSubTab(id);
                 setErrMsg(null);
                 setStatusMsg(null);
-                setConfirmPasskeyId(null);
                 setConfirmSecretName(null);
               }}
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
@@ -280,7 +162,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       {dataMode === "sample" && (
         <div className="rounded-[2px] border border-[var(--cv-gold)]/50 bg-[var(--cv-gold-soft)] px-3 py-2 text-[12px] text-[var(--cv-ink-muted)] leading-relaxed">
           You are viewing sample data settings. Family members, preferences, secrets and backups on
-          this page belong only to the disposable sample database. Sign-in, passkeys, sessions, and recovery keys always use your real installation and are unchanged.
         </div>
       )}
 
@@ -337,16 +218,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
       {subTab === "security" && (
         <SettingsSecurityTab
-          issuedPasskeyRecoveryKey={issuedPasskeyRecoveryKey}
-          setIssuedPasskeyRecoveryKey={setIssuedPasskeyRecoveryKey}
-          passkeyLabel={passkeyLabel}
-          setPasskeyLabel={setPasskeyLabel}
-          busy={busy}
-          handleRegisterExtraPasskey={handleRegisterExtraPasskey}
-          passkeys={passkeys}
-          confirmPasskeyId={confirmPasskeyId}
-          setConfirmPasskeyId={setConfirmPasskeyId}
-          onDeletePasskey={onDeletePasskey}
           secretNames={secretNames}
           secretName={secretName}
           setSecretName={setSecretName}
@@ -361,12 +232,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           setConfirmSignOutOthers={setConfirmSignOutOthers}
           onSignOutOtherSessions={onSignOutOtherSessions}
           onSignOutSession={onSignOutSession}
-          recoveryKeyStatus={recoveryKeyStatus}
-          newRecoveryKey={newRecoveryKey}
-          setNewRecoveryKey={setNewRecoveryKey}
-          confirmRecoveryKey={confirmRecoveryKey}
-          setConfirmRecoveryKey={setConfirmRecoveryKey}
-          onCreateRecoveryKey={onCreateRecoveryKey}
           setErrMsg={setErrMsg}
           setStatusMsg={setStatusMsg}
         />
