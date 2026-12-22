@@ -21,7 +21,6 @@ from chavanni.core.log_redaction import redact_pans, redact_text
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.web.app import create_app
 from chavanni.web.auth import (
-    _generate_recovery_key,
     create_session,
     session_cookie_name,
 )
