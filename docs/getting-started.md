@@ -2,7 +2,7 @@
 
 Chavanni is designed to run locally on your Windows desktop. The basic setup uses a Python web server, a local SQLite database and a browser. A separate database server, broker credentials and administrator access are not required.
 
-## Windows portable executable (preview)
+## Windows portable executable
 
 A Windows x64 portable bundle is built by the **Windows portable bundle** GitHub Actions
 workflow. When that workflow completes successfully, download the
@@ -112,7 +112,9 @@ Passkeys are tied to the site address. WebAuthn supports `localhost` for a local
 
 ## Updating
 
-Stop the server with Ctrl+C, open PowerShell in the repository, then:
+**Portable bundle:** there is no in-app updater. Download the latest successful `Chavanni-Windows-x64` artifact from the [Windows portable bundle workflow](https://github.com/uday2000/tracker/actions/workflows/windows-bundle.yml). Stop the running server with Ctrl+C, extract the new ZIP to a folder you can write to, and launch `Chavanni.exe` from that folder. Keep the existing data and configuration folders (`%LOCALAPPDATA%\\Chavanni` and `%APPDATA%\\Chavanni`) intact; they are separate from the application bundle. The app applies any required database migration when it starts. Keep a recent backup before upgrading.
+
+**Source installation:** stop the server with Ctrl+C, open PowerShell in the repository, then:
 
 ```powershell
 git pull --ff-only
