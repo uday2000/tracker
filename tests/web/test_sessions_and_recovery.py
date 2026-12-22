@@ -1,4 +1,4 @@
-"""Hashed sessions, session management and recovery-key regeneration (issue #31)."""
+"""Hashed sessions and session management (issue #31)."""
 
 from __future__ import annotations
 
@@ -17,12 +17,9 @@ from chavanni.core.db.migrate import migrate
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.web.app import create_app
 from chavanni.web.auth import (
-    _generate_recovery_key,
     create_session,
     list_sessions,
-    recovery_key_status,
     session_cookie_name,
-    verify_recovery_key,
 )
 
 HDRS = {"Origin": "https://localhost"}
