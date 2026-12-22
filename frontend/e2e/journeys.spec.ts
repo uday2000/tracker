@@ -538,65 +538,27 @@ test("opens a holding panel with its values", async ({ page, appServer }) => {
   ).toBeVisible();
 });
 
-test("registers a passkey, signs in with it and recovers with the recovery key", async ({
+test("creates the owner account, signs out and signs back in with a password", async ({
   page,
   appServer,
 }) => {
-  const client = await page.context().newCDPSession(page);
-  await client.send("WebAuthn.enable");
-  const virtualAuthenticator = {
-    protocol: "ctap2",
-    transport: "internal",
-    hasResidentKey: true,
-    hasUserVerification: true,
-    isUserVerified: true,
-    automaticPresenceSimulation: true,
-  };
-  const { authenticatorId } = await client.send("WebAuthn.addVirtualAuthenticator", {
-    options: virtualAuthenticator,
-  });
+  const username = "e2e-owner";
+  const password = "correct-horse-battery-staple-2026";
 
-  const bootstrapToken = appServer.createBootstrapToken();
   await page.goto(appServer.url);
-  await expect(
-    page.getByRole("heading", { name: "Create your owner passkey" })
-  ).toBeVisible();
-  await page.getByLabel(/Paste bootstrap token/).fill(bootstrapToken);
-  await page.getByRole("button", { name: "Register passkey" }).click();
-  await expect(page.getByText("Passkey registered. Save your recovery key.")).toBeVisible();
-  const keyLocator = page.getByText(
-    /^[A-Z2-7]{4}(?:-[A-Z2-7]{4}){5}-[A-Z2-7]{2}$/
-  );
-  const recoveryKey = (await keyLocator.textContent())?.trim() ?? "";
-  expect(recoveryKey).toMatch(/^[A-Z2-7]{4}(?:-[A-Z2-7]{4}){5}-[A-Z2-7]{2}$/);
-  await page
-    .getByRole("checkbox", { name: /I have saved this recovery key/ })
-    .check();
-  await page.getByRole("button", { name: "Continue to Ledger Workbench" }).click();
+  await expect(page.getByRole("heading", { name: "Create your owner account" })).toBeVisible();
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Confirm password").fill(password);
+  await page.getByRole("button", { name: "Create owner account" }).click();
   await expect(page.getByText("Invested Capital")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 
-  // Use the registered passkey to sign in again.
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Unlock your ledger" })).toBeVisible();
-  await page.getByRole("button", { name: "Sign in with passkey" }).click();
-  await expect(page.getByText("Invested Capital")).toBeVisible();
-
-  // Recover with the one-time key and register a replacement passkey.
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(
-    page.getByRole("button", { name: "Use 128-bit recovery key" })
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Use 128-bit recovery key" }).click();
-  await expect(page.getByRole("heading", { name: "Recover access" })).toBeVisible();
-  await page.getByLabel("Recovery key").fill(recoveryKey);
-  await page.getByRole("button", { name: "Verify recovery key" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Register replacement passkey" })
-  ).toBeVisible();
-  // The lost device's passkey is gone; register the replacement on a fresh authenticator.
-  await client.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
-  await client.send("WebAuthn.addVirtualAuthenticator", { options: virtualAuthenticator });
-  await page.getByRole("button", { name: "Register passkey" }).click();
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText("Invested Capital")).toBeVisible();
 });
 
