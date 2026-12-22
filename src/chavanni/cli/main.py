@@ -737,12 +737,6 @@ def _run_command(
         app = create_app(cfg, startup_sync=True)
         url = _browser_url(args.host, args.port)
         print(f"Chavanni web: open {url} in your browser", flush=True)
-        if not url.startswith("http://localhost:"):
-            print(
-                "Passkeys require localhost or a domain name, never an IP address: set "
-                "CHAVANNI_HOSTNAME/CHAVANNI_RP_ID and use a reverse proxy for remote access.",
-                flush=True,
-            )
         uvicorn.run(
             app,
             host=args.host,
