@@ -477,6 +477,11 @@ def test_manual_epf_without_ticker_reuses_the_same_fund_by_name(tmp_path: Path) 
 # ---------------------------------------------------------------------------
 
 def test_sgb_table_has_all_tranches_and_details_come_from_it() -> None:
+    from importlib import resources
+
+    data_dir = resources.files("chavanni").joinpath("data")
+    assert data_dir.joinpath("sgb_tranches.csv").is_file()
+    assert not resources.files("chavanni.core").joinpath("sgb_tranches.csv").is_file()
     table = load_sgb_table()
     assert len(table) == 67
     first = effective_sgb_details("IN0020150085")

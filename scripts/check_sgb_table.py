@@ -22,7 +22,7 @@ from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CSV = ROOT / "src" / "chavanni" / "core" / "sgb_tranches.csv"
+DEFAULT_CSV = ROOT / "src" / "chavanni" / "data" / "sgb_tranches.csv"
 FIELDS = (
     "isin",
     "nse_symbol",
