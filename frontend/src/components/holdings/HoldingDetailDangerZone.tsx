@@ -71,12 +71,6 @@ export const HoldingDetailDangerZone: React.FC<{
                     calculations and reconciliation snapshots. The old row stays in your history
                     and a correcting entry is added instead of overwriting it.
                   </p>
-                  {detail.events.some((e) => e.nps_scheme_change) && (
-                    <p className="text-[11px] font-semibold text-[var(--cv-warning)]">
-                      This includes an NPS scheme change: every leg of that change (including its
-                      rows on the other scheme) is reversed together.
-                    </p>
-                  )}
                   <label className="flex items-center gap-1.5 text-[11px]">
                     <input
                       type="checkbox"
