@@ -4373,14 +4373,6 @@ export interface components {
             /** Error */
             error: string | null;
         };
-        /** LoginVerifyRequest */
-        LoginVerifyRequest: {
-            /** Challenge Id */
-            challenge_id: string;
-            /** Credential */
-            credential: {
-                [key: string]: unknown;
-            };
         };
         /** LookThroughResponse */
         LookThroughResponse: {
@@ -5277,17 +5269,6 @@ export interface components {
              */
             is_primary: boolean;
         };
-        /** PasskeyDto */
-        PasskeyDto: {
-            /** Id */
-            id: number;
-            /** Label */
-            label: string;
-            /** Created At */
-            created_at: string;
-            /** Last Used At */
-            last_used_at: string | null;
-        };
         /**
          * PendingBonusDto
          * @description Bonus shares an account is entitled to but that are not credited on the date shown.
@@ -5810,45 +5791,6 @@ export interface components {
             note: string;
             quality: components["schemas"]["QualityDto"];
         };
-        /** RecoveryKeyCreatedResponse */
-        RecoveryKeyCreatedResponse: {
-            /** Recovery Key */
-            recovery_key: string;
-            /** Created At */
-            created_at: string;
-        };
-        /** RecoveryKeyStatusDto */
-        RecoveryKeyStatusDto: {
-            /** Active */
-            active: boolean;
-            /** Created At */
-            created_at: string | null;
-            /** Used At */
-            used_at: string | null;
-        };
-        /** RecoveryLoginRequest */
-        RecoveryLoginRequest: {
-            /** Recovery Key */
-            recovery_key: string;
-        };
-        /** RegisterOptionsRequest */
-        RegisterOptionsRequest: {
-            /** Bootstrap Token */
-            bootstrap_token?: string | null;
-            /**
-             * Label
-             * @default Primary Passkey
-             */
-            label: string;
-        };
-        /** RegisterVerifyRequest */
-        RegisterVerifyRequest: {
-            /** Challenge Id */
-            challenge_id: string;
-            /** Credential */
-            credential: {
-                [key: string]: unknown;
-            };
             /** Bootstrap Token */
             bootstrap_token?: string | null;
             /**
