@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import getpass
 import json
+import math
 import os
 import sqlite3
 import sys
@@ -69,6 +70,16 @@ def _port_number(value: str) -> int:
     return port
 
 
+def _poll_seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("--poll-seconds must be a finite number of at least 1") from exc
+    if not math.isfinite(seconds) or seconds < 1:
+        raise argparse.ArgumentTypeError("--poll-seconds must be a finite number of at least 1")
+    return seconds
+
+
 
 def main(argv: list[str] | None = None) -> None:
     # Everything this process creates (the raw statement `import` saves, WAL files, lock files) is
@@ -93,7 +104,7 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     p_scheduler = sub.add_parser("scheduler", help="Run the native IST schedule polling service")
-    p_scheduler.add_argument("--poll-seconds", type=float, default=20.0, help="Seconds between schedule checks (minimum 1)")
+    p_scheduler.add_argument("--poll-seconds", type=_poll_seconds, default=20.0, help="Seconds between schedule checks (minimum 1)")
 
     p_web = sub.add_parser("web", help="Run FastAPI web workbench server")
     p_web.add_argument("--host", default="127.0.0.1")
@@ -720,8 +731,6 @@ def _run_command(
         return
 
     if args.command == "scheduler":
-        if args.poll_seconds < 1:
-            raise SystemExit("Error: --poll-seconds must be at least 1.")
         cfg.ensure_dirs()
         migrate(cfg.db_path)
         from chavanni.core.scheduler import run_scheduler_loop
