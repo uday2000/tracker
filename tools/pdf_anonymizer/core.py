@@ -100,7 +100,8 @@ def redact_pdf(source: str | Path, destination: str | Path, redactions: list[Red
                         )
 
         for page in doc:
-            page.delete_links()
+            for link in page.get_links():
+                page.delete_link(link)
             for annot in list(page.annots() or []):
                 page.delete_annot(annot)
         for name in doc.embfile_names():
