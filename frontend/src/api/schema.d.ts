@@ -38,7 +38,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/auth/register/options": {
+    "/api/auth/setup": {
         parameters: {
             query?: never;
             header?: never;
@@ -47,15 +47,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Auth Register Options */
-        post: operations["auth_register_options_api_auth_register_options_post"];
+        /** Auth Setup */
+        post: operations["auth_setup_api_auth_setup_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/auth/register/verify": {
+    "/api/auth/login": {
         parameters: {
             query?: never;
             header?: never;
@@ -64,59 +64,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Auth Register Verify */
-        post: operations["auth_register_verify_api_auth_register_verify_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/auth/login/options": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Auth Login Options */
-        post: operations["auth_login_options_api_auth_login_options_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/auth/login/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Auth Login Verify */
-        post: operations["auth_login_verify_api_auth_login_verify_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/auth/recovery/login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Auth Recovery Login */
-        post: operations["auth_recovery_login_api_auth_recovery_login_post"];
+        /** Auth Login */
+        post: operations["auth_login_api_auth_login_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1291,61 +1240,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/settings/recovery-key": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Recovery Key Status */
-        get: operations["get_recovery_key_status_api_settings_recovery_key_get"];
-        put?: never;
-        /**
-         * Post Recovery Key
-         * @description Make a new recovery key; any unused earlier one stops working. Shown once.
-         */
-        post: operations["post_recovery_key_api_settings_recovery_key_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/settings/passkeys": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Passkeys */
-        get: operations["get_passkeys_api_settings_passkeys_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/settings/passkeys/{cred_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Passkey */
-        delete: operations["delete_passkey_api_settings_passkeys__cred_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/settings/secrets": {
         parameters: {
             query?: never;
@@ -1644,7 +1538,11 @@ export interface components {
              * @default real
              */
             data_mode: string;
-            /** Owner Setup Required */
+            /**
+             * Owner Setup Required
+             * @description True until the single owner username and password are created.
+             * @default false
+             */
             owner_setup_required: boolean;
         };
         /** BackupFileDto */
@@ -4373,15 +4271,6 @@ export interface components {
             /** Error */
             error: string | null;
         };
-        /** LoginVerifyRequest */
-        LoginVerifyRequest: {
-            /** Challenge Id */
-            challenge_id: string;
-            /** Credential */
-            credential: {
-                [key: string]: unknown;
-            };
-        };
         /** LookThroughResponse */
         LookThroughResponse: {
             /**
@@ -5247,6 +5136,13 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** OwnerCredentialsRequest */
+        OwnerCredentialsRequest: {
+            /** Username */
+            username: string;
+            /** Password */
+            password: string;
+        };
         /** PanDto */
         PanDto: {
             /** Pan */
@@ -5798,37 +5694,6 @@ export interface components {
              */
             note: string;
             quality: components["schemas"]["QualityDto"];
-        };
-        /** RecoveryLoginRequest */
-        RecoveryLoginRequest: {
-            /** Recovery Key */
-            recovery_key: string;
-        };
-        /** RegisterOptionsRequest */
-        RegisterOptionsRequest: {
-            /** Bootstrap Token */
-            bootstrap_token?: string | null;
-            /**
-             * Label
-             * @default Primary Passkey
-             */
-            label: string;
-        };
-        /** RegisterVerifyRequest */
-        RegisterVerifyRequest: {
-            /** Challenge Id */
-            challenge_id: string;
-            /** Credential */
-            credential: {
-                [key: string]: unknown;
-            };
-            /** Bootstrap Token */
-            bootstrap_token?: string | null;
-            /**
-             * Label
-             * @default Primary Passkey
-             */
-            label: string;
         };
         /** RemoveInstrumentRequest */
         RemoveInstrumentRequest: {
@@ -6785,7 +6650,7 @@ export interface operations {
             };
         };
     };
-    auth_register_options_api_auth_register_options_post: {
+    auth_setup_api_auth_setup_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -6794,7 +6659,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RegisterOptionsRequest"];
+                "application/json": components["schemas"]["OwnerCredentialsRequest"];
             };
         };
         responses: {
@@ -6820,7 +6685,7 @@ export interface operations {
             };
         };
     };
-    auth_register_verify_api_auth_register_verify_post: {
+    auth_login_api_auth_login_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -6829,99 +6694,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RegisterVerifyRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    auth_login_options_api_auth_login_options_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    auth_login_verify_api_auth_login_verify_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LoginVerifyRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    auth_recovery_login_api_auth_recovery_login_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecoveryLoginRequest"];
+                "application/json": components["schemas"]["OwnerCredentialsRequest"];
             };
         };
         responses: {
@@ -9278,99 +9051,6 @@ export interface operations {
             header?: never;
             path: {
                 session_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_recovery_key_status_api_settings_recovery_key_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecoveryKeyStatusDto"];
-                };
-            };
-        };
-    };
-    post_recovery_key_api_settings_recovery_key_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecoveryKeyCreatedResponse"];
-                };
-            };
-        };
-    };
-    get_passkeys_api_settings_passkeys_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasskeyDto"][];
-                };
-            };
-        };
-    };
-    delete_passkey_api_settings_passkeys__cred_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                cred_id: number;
             };
             cookie?: never;
         };
