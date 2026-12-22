@@ -20,6 +20,6 @@ Data commands accept `--sample` to use the disposable sample data set. Without i
 
 **Schema upgrades:** `migrate` and the long-running `web` service upgrade the schema on start. Every other command refuses an out-of-date existing database, exits non-zero, and points you to `chavanni migrate`. Read-only listings (`pans`, `secret list`) read only an existing current-schema database and create nothing when it is missing or older. `restore` is the explicit recovery path for older backups.
 
-Use `chavanni run --help` (or `Chavanni.exe run --help`) to list the exact one-shot job names. The normal Windows workflow does not expose a standalone scheduler command. The web app performs a due-job catch-up when it starts; it is not a continuously running scheduler. See [Operations](operations.md#scheduled-jobs-and-price-data) for the practical implications.
+Use `chavanni run --help` (or `Chavanni.exe run --help`) to list the exact one-shot job names. On Linux, `chavanni scheduler` runs the native continuously polling IST scheduler; the supplied systemd unit runs it as a user service. On Windows, the portable desktop workflow uses startup catch-up when the web app opens rather than a background service. See [Operations](operations.md#scheduled-jobs-and-price-data).
 
 For more detail, see [Getting Started](getting-started.md), [Operations](operations.md), and [Development](development.md).
