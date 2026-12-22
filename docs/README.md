@@ -2,6 +2,10 @@
 
 Chavanni is a local-first Indian portfolio and tax workbench for a multi-PAN household. The Windows quickstart offers both a portable executable bundle (no developer toolchain required) and a native Python + SQLite setup; Linux remains supported. Your ledger is stored in a local SQLite WAL database.
 
+## Start here
+
+- [Beginner’s guide](beginners-guide.md) — a step-by-step first session, from first launch through statement imports, portfolio review and backups.
+
 ## User guide
 
 | Guide | What it covers |
@@ -12,6 +16,10 @@ Chavanni is a local-first Indian portfolio and tax workbench for a multi-PAN hou
 | [CLI](cli.md) | CLI commands, job names, setup, maintenance and recovery |
 | [FAQ](faq.md) | Common setup, import, privacy and troubleshooting questions |
 | [Development](development.md) | Checks, tests, frontend commands, privacy scan and CI |
+
+## Standalone utility
+
+- [PDF anonymizer](../tools/pdf_anonymizer/README.md) — a separate local desktop tool for preparing redacted PDF fixtures; it is not included in the main Windows bundle.
 
 ## Technical reference
 
