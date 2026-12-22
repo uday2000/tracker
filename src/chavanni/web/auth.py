@@ -845,6 +845,9 @@ def create_owner_credentials(conn: sqlite3.Connection, username: str, password: 
 def verify_owner_credentials(conn: sqlite3.Connection, username: str, password: str) -> bool:
     """Verify the sole owner account with a constant-time digest comparison."""
     normalized = username.strip().lower()[:64]
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,63}", normalized):
+        _owner_password_digest(password[:1024], _OWNER_DUMMY_SALT)
+        return False
     row = conn.execute(
         "SELECT username, password_hash, salt FROM owner_credentials LIMIT 1"
     ).fetchone()
