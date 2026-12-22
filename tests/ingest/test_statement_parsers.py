@@ -1133,6 +1133,18 @@ def test_zerodha_csv_spaced_headers_and_xls_error(tmp_path: Path) -> None:
         conn.close()
 
 
+
+def test_zerodha_missing_isin_notice_explains_exchange_ticker_fallback() -> None:
+    parsed = parse_zerodha_tradebook(
+        b"Symbol,ISIN,Trade Date,Exchange,Segment,Buy/Sell,Qty.,Avg. Price,Trade ID\\n"
+        b"XYZ,,2026-06-01,NSE,EQ,buy,5,100.00,77001\\n"
+    )
+    notice = next(w for w in parsed.warnings if "ISIN" in w)
+    assert "No ISIN was supplied for XYZ on NSE" in notice
+    assert "NSE:XYZ" in notice
+    assert "less unique than ISINs" in notice
+
+
 def test_demat_cas_with_no_readable_accounts_is_refused() -> None:
     empty_nsdl = NSDLCASData(
         statement_period=StatementPeriod(**{"from": "01-Jan-2022", "to": "31-Jan-2022"}),
