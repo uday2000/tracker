@@ -2,7 +2,7 @@
 
 The Windows bundle is a self-contained **CLI executable** built on a Windows runner. It
 includes the Python runtime, Python dependencies, and the compiled browser frontend.
-It does not require Python, Node.js, uv, pnpm, or Docker on the target machine.
+It does not require Python, Node.js, uv, pnpm on the target machine.
 
 ## Build
 
