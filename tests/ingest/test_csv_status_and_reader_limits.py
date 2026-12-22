@@ -215,9 +215,9 @@ def test_frozen_reader_uses_the_executable_private_entrypoint(monkeypatch) -> No
     from chavanni.core.ingest import limited_child
 
     monkeypatch.setattr(limited_child.sys, "frozen", True, raising=False)
-    monkeypatch.setattr(limited_child.sys, "executable", r"C:\\Chavanni\\Chavanni.exe")
+    monkeypatch.setattr(limited_child.sys, "executable", r"C:\Chavanni\Chavanni.exe")
     assert limited_child._child_command() == [
-        r"C:\\Chavanni\\Chavanni.exe",
+        r"C:\Chavanni\Chavanni.exe",
         "--chavanni-ingest-child",
     ]
 
