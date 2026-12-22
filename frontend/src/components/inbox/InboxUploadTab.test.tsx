@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { InboxImportState } from "../../hooks/useInboxImport";
 import { InboxUploadTab } from "./InboxUploadTab";
 
-function state(): InboxImportState {
+function state(setSourceKind = vi.fn()): InboxImportState {
   return {
     files: [],
     dragActive: false,
@@ -12,7 +12,7 @@ function state(): InboxImportState {
     password: "",
     setPassword: vi.fn(),
     sourceKind: "",
-    setSourceKind: vi.fn(),
+    setSourceKind,
     stepText: "",
     batchItems: [],
     commitResult: null,
@@ -33,14 +33,16 @@ function state(): InboxImportState {
 
 describe("InboxUploadTab", () => {
   it("offers the HDFC Securities AGTS tradebook as a format override", () => {
-    render(<InboxUploadTab s={state()} pans={[]} accounts={[]} privacy={false} />);
+    const setSourceKind = vi.fn();
+    render(<InboxUploadTab s={state(setSourceKind)} pans={[]} accounts={[]} privacy={false} />);
 
     const format = screen.getByLabelText("Format override");
-    expect(format).toContainElement(
+    expect(
       screen.getByRole("option", {
         name: "HDFC Securities Equity Trade Report (AGTS CSV)",
       })
-    );
+    ).toBeTruthy();
     fireEvent.change(format, { target: { value: "hdfc_tradebook" } });
+    expect(setSourceKind).toHaveBeenCalledWith("hdfc_tradebook");
   });
 });
