@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import io
+import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -377,3 +379,39 @@ def test_pdf_child_keeps_password_out_of_argv_and_env_and_treats_nul_as_wrong(
         lambda: 600 * 1024 * 1024,
     )
     assert child_memory_limit() < 1024 * 1024 * 1024
+
+
+def test_pdf_memory_budget_is_larger_and_adapts_to_available_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from chavanni.core.ingest.limited_child import (
+        PDF_CHILD_MEMORY_LIMIT,
+        PDF_CHILD_MIN_MEMORY_LIMIT,
+        child_memory_limit,
+    )
+
+    monkeypatch.setattr(
+        "chavanni.core.ingest.limited_child.available_memory_bytes",
+        lambda: 8 * 1024 * 1024 * 1024,
+    )
+    assert child_memory_limit(
+        maximum=PDF_CHILD_MEMORY_LIMIT,
+        minimum=PDF_CHILD_MIN_MEMORY_LIMIT,
+    ) == PDF_CHILD_MEMORY_LIMIT
+
+    monkeypatch.setattr(
+        "chavanni.core.ingest.limited_child.available_memory_bytes",
+        lambda: 600 * 1024 * 1024,
+    )
+    assert child_memory_limit(
+        maximum=PDF_CHILD_MEMORY_LIMIT,
+        minimum=PDF_CHILD_MIN_MEMORY_LIMIT,
+    ) == PDF_CHILD_MIN_MEMORY_LIMIT
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows process RSS API")
+def test_windows_child_memory_monitor_can_read_process_rss() -> None:
+    from chavanni.core.ingest.limited_child import _process_rss_bytes
+
+    assert _process_rss_bytes(os.getpid()) is not None
+    assert _process_rss_bytes(os.getpid()) > 0
