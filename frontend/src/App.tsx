@@ -1428,7 +1428,6 @@ export const App: React.FC = () => {
                 await apiJson("/api/settings/notes/reset", { method: "POST" });
                 await refreshData();
               }}
-              onRefresh={refreshData}
             />
           )}
           </div>
