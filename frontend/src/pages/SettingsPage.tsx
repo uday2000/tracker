@@ -75,7 +75,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onRestoreIgnoredInstrument,
   onRunBackup,
   onResetNotes,
-  onRefresh,
 }) => {
   const [subTab, setSubTab] = useState<"family" | "system" | "security">(
     initialSubTab ?? "family"
@@ -124,6 +123,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div>
           <h1 className="text-[20px] font-semibold tracking-tight">Settings</h1>
           <p className="text-[13px] text-[var(--cv-ink-muted)]">
+            Manage family PANs, automated sync schedules, sessions and encrypted CAS passwords.
           </p>
         </div>
 
