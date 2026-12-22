@@ -10,7 +10,7 @@ WebAuthn only allows `localhost` or a domain name as the relying party, never an
 
 ### The bootstrap token expired or I'm locked out of recovery login.
 
-Run `uv run chavanni auth bootstrap` (inside Docker: `docker compose exec web chavanni auth bootstrap`) for a new 15-minute token. If the app is rate-limiting sign-in attempts, the owner can still get in from a host shell with `uv run chavanni auth create-session` (or restart the web server).
+Run `uv run chavanni auth bootstrap` (or `Chavanni.exe auth bootstrap` with the portable bundle; inside Docker: `docker compose exec web chavanni auth bootstrap`) for a new 15-minute token. If the app is rate-limiting sign-in attempts, the owner can still get in from a host shell with `uv run chavanni auth create-session` (or restart the web server).
 
 ### Passkeys stopped working after a hostname change or restore.
 
@@ -46,7 +46,7 @@ NPS withdrawals, exit/annuity tax and Tier II sales are not supported. NPS is le
 
 ### Where is my data stored, and how do I move or back it up?
 
-By default data is in `~/.local/share/chavanni` and settings in `~/.config/chavanni`. Use **Settings → Sync & Backups** for daily/monthly backups, a second backup folder and encrypted full backups. A complete move to a new machine needs `chavanni backup-encrypted` (which includes the master key and raw statements) followed by `chavanni restore`. See [Backups and restore](operations.md#backups-and-restore).
+On Windows, data is in `%LOCALAPPDATA%\\Chavanni` and settings in `%APPDATA%\\Chavanni` by default. On Linux, data is in `~/.local/share/chavanni` and settings in `~/.config/chavanni`. Use **Settings → Sync & Backups** for daily/monthly backups, a second backup folder and encrypted full backups. A complete move to a new machine needs `chavanni backup-encrypted` (which includes the master key and raw statements) followed by `chavanni restore`. See [Backups and restore](operations.md#backups-and-restore).
 
 ### Delete the sample data — does it touch my real portfolio?
 
@@ -54,7 +54,7 @@ No. Sample data lives in its own folder with its own database, master key and ba
 
 ### Why does a command say "run `chavanni migrate`"?
 
-Only `chavanni migrate` and the long-running services (`web`, `scheduler`) may upgrade the database schema. Other commands refuse an out-of-date database and leave it untouched. Run `uv run chavanni migrate` (or restart the services) as described in [Upgrading](getting-started.md#upgrading).
+Only `chavanni migrate` and the long-running `web` service may upgrade the database schema. Other commands refuse an out-of-date database and leave it untouched. Run `uv run chavanni migrate` (or restart the web service) as described in [Updating](getting-started.md#updating).
 
 ### The server fails to start because port 8765 is in use.
 
