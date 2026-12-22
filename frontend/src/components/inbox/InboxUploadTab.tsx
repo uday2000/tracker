@@ -5,7 +5,7 @@ import { InboxPreview } from "./InboxPreview";
 import type { InboxImportState } from "../../hooks/useInboxImport";
 import { fileId, type AccountDto, type PanDto } from "../../lib/inbox";
 import { maskPanText } from "../../lib/pan";
-import { CDSL_CSV_SOURCE_KIND, CDSL_TILDE_SOURCE_KIND, STATEMENT_FILE_ACCEPT } from "../../lib/sourceLabels";
+import { CDSL_CSV_SOURCE_KIND, CDSL_TILDE_SOURCE_KIND, HDFC_SOURCE_KIND, STATEMENT_FILE_ACCEPT } from "../../lib/sourceLabels";
 
 export const InboxUploadTab: React.FC<{
   s: InboxImportState;
@@ -64,7 +64,7 @@ export const InboxUploadTab: React.FC<{
           <form onSubmit={handlePreview} className="cv-card p-5 space-y-4">
             <div className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed">
               Drop one or multiple statements (e.g. yearly Zerodha Console CSV/XLSX exports,
-              CAMS/KFintech CAS PDFs, CDSL Easi transaction files or CSV, or Chavanni CSV). Preview
+              CAMS/KFintech CAS PDFs, HDFC Securities AGTS trade reports, CDSL Easi transaction files or CSV, or Chavanni CSV). Preview
               shows{" "}
               <span className="font-semibold text-[var(--cv-gain)]">+ New</span>,{" "}
               <span className="font-semibold text-[var(--cv-accent)]">≈ Settles broker trades</span>,{" "}
@@ -123,7 +123,7 @@ export const InboxUploadTab: React.FC<{
                   </span>
                   <span className="block text-[11px]">
                     Supports: CAMS / KFintech MF CAS PDF · NSDL / CDSL Demat CAS PDF · Zerodha
-                    Console CSV / XLSX · CDSL Easi transaction file or CSV · Chavanni CSV
+                    Console CSV / XLSX · HDFC Securities AGTS CSV · CDSL Easi transaction file or CSV · Chavanni CSV
                   </span>
                 </span>
               )}
@@ -195,6 +195,7 @@ export const InboxUploadTab: React.FC<{
                   <option value="cas">CAS PDF (CAMS / KFintech / NSDL / CDSL)</option>
                   <option value="zerodha_tradebook">Zerodha Tradebook CSV</option>
                   <option value="zerodha_xlsx">Zerodha Tradebook XLSX</option>
+                  <option value={HDFC_SOURCE_KIND}>HDFC Securities Equity Trade Report (AGTS CSV)</option>
                   <option value={CDSL_TILDE_SOURCE_KIND}>CDSL Easi transaction file (tilde-delimited)</option>
                   <option value={CDSL_CSV_SOURCE_KIND}>CDSL Easi Transaction-cum-Holding CSV</option>
                   <option value="chavanni_csv">Chavanni Universal CSV</option>

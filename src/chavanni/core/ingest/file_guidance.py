@@ -94,6 +94,14 @@ SUPPORTED_FORMATS: tuple[SupportedFormat, ...] = (
         "Zerodha Console → Reports → Tradebook, choose Segment: Equity, and export CSV or XLSX.",
     ),
     SupportedFormat(
+        "HDFC Securities Equity Trade Report",
+        "AGTS CSV",
+        (
+            "Export the Equity Trade Report / AGTS CSV from HDFC Securities. This is a securities "
+            "tradebook, not an HDFC Bank account statement."
+        ),
+    ),
+    SupportedFormat(
         "CAMS / KFintech mutual fund CAS",
         "Password-protected PDF",
         "Request a Detailed CAS PDF from CAMS, KFintech or MFCentral (not Summary), and save its "

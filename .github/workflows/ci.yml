@@ -178,3 +178,5 @@ jobs:
           uv run pytest tests/platform/test_windows_locking.py
       - name: Check HDFC CSV parser
         run: uv run pytest tests/ingest/test_hdfc_tradebook.py
+      - name: Check Windows PDF child RSS monitor
+        run: uv run pytest tests/platform/test_file_processing_limits.py -k windows_child_memory_monitor_can_read_process_rss

@@ -772,6 +772,8 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
     """Parse CAMS/KFintech MF CAS or NSDL/CDSL Demat CAS PDF bytes in the limited child."""
     from chavanni.core.ingest.child_jobs import statement_from_jsonable
     from chavanni.core.ingest.limited_child import (
+        PDF_CHILD_MEMORY_LIMIT,
+        PDF_CHILD_MIN_MEMORY_LIMIT,
         PDF_CHILD_WALL_SECONDS,
         PDF_REFUSAL,
         run_limited_job,
@@ -786,6 +788,8 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
         password=password,
         refusal_message=PDF_REFUSAL,
         timeout=PDF_CHILD_WALL_SECONDS,
+        memory_limit=PDF_CHILD_MEMORY_LIMIT,
+        minimum_memory_limit=PDF_CHILD_MIN_MEMORY_LIMIT,
     )
     if not isinstance(encoded, dict):
         raise IngestionError(PDF_REFUSAL)
