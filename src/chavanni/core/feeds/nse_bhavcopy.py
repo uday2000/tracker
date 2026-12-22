@@ -445,7 +445,7 @@ def _upsert_latest(conn: sqlite3.Connection, rows: list[BhavcopyRow]) -> int:
     # ticker fits a share still held (net units > 0). No price is stored for a share nobody holds.
     held_rows = conn.execute(
         """
-        SELECT i.id, i.isin, i.ticker, i.name, i.kind,
+        SELECT i.id, i.isin, i.ticker, i.exchange, i.name, i.kind,
                COALESCE(SUM(
                    CASE
                        WHEN le.event_type IN ('BUY', 'TRANSFER_IN', 'SWITCH_IN_MERGER',
@@ -472,6 +472,9 @@ def _upsert_latest(conn: sqlite3.Connection, rows: list[BhavcopyRow]) -> int:
     ).fetchall()
     in_use_ids = {int(r["id"]) for r in held_rows}
     held_by_ticker: dict[str, list[sqlite3.Row]] = {}
+    # Exact NSE ticker fallback is only for open NSE holdings that have no ISIN.
+    # Keep all matches so duplicate tickers are treated as ambiguous, never guessed.
+    held_nse_without_isin_by_ticker: dict[str, list[sqlite3.Row]] = {}
     held_names: list[tuple[str, sqlite3.Row]] = []
     held_isins: set[str] = set()
     held_group_ids: set[int] = set()
@@ -490,6 +493,12 @@ def _upsert_latest(conn: sqlite3.Connection, rows: list[BhavcopyRow]) -> int:
         ticker = _normalize_ticker(hr["ticker"])
         if ticker:
             held_by_ticker.setdefault(ticker, []).append(hr)
+            if (
+                not hr["isin"]
+                and str(hr["exchange"] or "").strip().upper() == "NSE"
+                and hr["kind"] in ("equity", "etf")
+            ):
+                held_nse_without_isin_by_ticker.setdefault(ticker, []).append(hr)
         full = re.sub(r"[^a-z0-9]+", "", str(hr["name"] or "").lower())
         if full:
             held_names.append((full, hr))
@@ -535,7 +544,17 @@ def _upsert_latest(conn: sqlite3.Connection, rows: list[BhavcopyRow]) -> int:
     with write_tx(conn):
         matter = instruments_that_matter(conn).priced
         for r in rows:
+            # ISIN is authoritative. HDFC trade reports often omit it, though, and
+            # their imported NSE holding is keyed by its trading symbol. Fall back only
+            # to one exact, open NSE holding with no ISIN; never use fuzzy/name matching.
             inst_row = existing_by_isin.get(r.isin)
+            if inst_row is None and r.series in ("EQ", "BE", "SM", "ST", "BZ"):
+                ticker_matches = held_nse_without_isin_by_ticker.get(
+                    _normalize_ticker(r.symbol), []
+                )
+                unique_matches = {int(match["id"]): match for match in ticker_matches}
+                if len(unique_matches) == 1:
+                    inst_row = next(iter(unique_matches.values()))
             if inst_row is None:
                 # Store EQ/ETF/SGB catalog items only for EQ/BE series to keep DB lean
                 if r.series not in ("EQ", "BE"):
