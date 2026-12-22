@@ -351,7 +351,7 @@ def run_limited_job(
             )
         if proc.returncode != 0:
             raise IngestionError(
-                "The file reader stopped unexpectedly. The file may be damaged, use an unsupported "
+                "The file reader refused or stopped unexpectedly. The file may be damaged, use an unsupported "
                 "feature, or have exhausted available memory."
             )
         try:
