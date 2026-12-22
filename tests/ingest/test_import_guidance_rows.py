@@ -89,7 +89,17 @@ def test_many_holding_changes_report_position_counts_and_before_after_units() ->
     assert len(notices) == 7
 
     conditional = _holding_change_notices(
-        [("XYZ", Decimal("26"), Decimal("0"), "equity", Decimal("100"), Decimal("126"), Decimal("100"))]
+        [
+            (
+                "XYZ",
+                Decimal("26"),
+                Decimal("0"),
+                "equity",
+                Decimal("100"),
+                Decimal("126"),
+                Decimal("100"),
+            )
+        ]
     )
     assert conditional[0] == (
         "Holdings change if added: 1 holding increases; if skipped: 1 unchanged."
