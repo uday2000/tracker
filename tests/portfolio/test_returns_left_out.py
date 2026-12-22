@@ -48,7 +48,7 @@ REL = "INE002A01018"  # bought at a broker, sold on the market (CDSL)
 
 ZERODHA_HEADER = (
     "symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,trade_id,"
-    "order_id,order_execution_time\\n"
+    "order_id,order_execution_time\n"
 )
 
 PERIODS = ("ALL", "1Y", "6M", "1M")
