@@ -22,7 +22,6 @@ export const SettingsSecurityTab: React.FC<{
   onSignOutSession: (id: number) => Promise<void>;
   setErrMsg: React.Dispatch<React.SetStateAction<string | null>>;
   setStatusMsg: React.Dispatch<React.SetStateAction<string | null>>;
-  [unusedPasskeyProps: string]: unknown;
 }> = (props) => {
   const {
     secretNames,
