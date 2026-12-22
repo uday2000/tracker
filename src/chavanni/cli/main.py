@@ -286,6 +286,12 @@ def main(argv: list[str] | None = None) -> None:
             print(f"Error: {exc}", file=sys.stderr)
             raise SystemExit(1) from exc
 
+    if args.command == "scheduler":
+        # A scheduler is a long-running service; do not hold the per-command restore lock forever.
+        # Each scheduled job uses the normal job/database locking path.
+        _run_command(args, cfg, initial_state)
+        return
+
     # Every other command may open the database: hold the shared lock so `restore` cannot swap the
     # file underneath it, and so this command does not start while a restore is running.
     with ExitStack() as stack:
