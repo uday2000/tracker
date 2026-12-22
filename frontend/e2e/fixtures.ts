@@ -262,7 +262,7 @@ export class AppServer {
   createSession(): string {
     // Migrate the disposable test database, then create a session through the same
     // authentication service used by the web app. The old auth CLI commands were removed.
-    this.runCli(["migrate"]);
+    this.runCli(["migrate", "--yes"]);
     const script = [
       "from chavanni.core.config import Config",
       "from chavanni.core.db.connect import connect_rw",
