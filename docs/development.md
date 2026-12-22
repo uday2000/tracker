@@ -26,7 +26,7 @@ Coverage includes:
 - A keyboard-only statement import (choose file, answer PAN and conflicts, commit), phone holding cards, dialog and panel focus, command palette and pop-up notes.
 - Child Python processes get a test-only `sitecustomize` hook that blocks and records outside network calls; a local proxy watcher checks the server made none. Tests never touch your real data folder or call AMFI, NSE or Yahoo.
 
-If Playwright Chromium is missing, stop and run the install command above. No system packages are needed. The size check counts both first-page route chunks (`AuthScreen` and `OverviewPage`) and their static imports/preloads, not dynamically loaded pages or ECharts.
+Playwright Chromium is a development/CI browser-test dependency only; it is not required by the application or included in the Windows portable bundle. If it is missing from a development machine, run the install command above. No system packages are needed. The size check counts both first-page route chunks (`AuthScreen` and `OverviewPage`) and their static imports/preloads, not dynamically loaded pages or ECharts.
 
 ## Test policy
 
