@@ -101,8 +101,6 @@ class BackoffLimiter:
 class AuthRateLimits:
     """The limits for each guessable secret, kept on `app.state.auth_limits`."""
 
-    RECOVERY = "recovery"
-    BOOTSTRAP = "bootstrap"
     LOGIN = "login"
 
     def __init__(self, clock: Clock = time.monotonic) -> None:
@@ -110,7 +108,7 @@ class AuthRateLimits:
         self._per_address: dict[str, BackoffLimiter] = {}
         self._everyone: dict[str, BackoffLimiter] = {}
         self._clock = clock
-        for action in (self.RECOVERY, self.BOOTSTRAP, self.LOGIN):
+        for action in (self.LOGIN,):
             self._per_address[action] = BackoffLimiter(free_failures=PER_ADDRESS_FREE_FAILURES, clock=self._now)
             self._everyone[action] = BackoffLimiter(free_failures=GLOBAL_FREE_FAILURES, clock=self._now)
 
