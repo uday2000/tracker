@@ -2,7 +2,7 @@
 
 > New to Chavanni? Start with the [Documentation index](README.md) and the [User guide](user-guide.md).
 
-Chavanni is a local-first portfolio and Indian tax workbench for a multi-PAN household. The browser application, command-line tools and optional scheduler share one Python domain library backed by a local SQLite WAL database. There is no separate database server, broker connection or cloud ledger.
+Chavanni is a local-first portfolio and Indian tax workbench for a multi-PAN household. The browser application and command-line tools share one Python domain library backed by a local SQLite WAL database. There is no separate database server, broker connection or cloud ledger.
 
 ## System overview
 
@@ -38,7 +38,7 @@ flowchart LR
 
 SQLite is used directly through Python's standard library. Connections enable foreign keys and a busy timeout; writes use explicit transactions. The database runs in WAL mode.
 
-Run `chavanni migrate` to initialize a new database or explicitly upgrade an existing one. The `web` and scheduler services also ensure the schema is current at startup. Other CLI commands inspect the schema read-only and refuse to operate on an older database rather than silently changing it. Explicit migration creates a checked pre-migration backup before applying changes.
+Run `chavanni migrate` to initialize a new database or explicitly upgrade an existing one. The `web` service also ensures the schema is current at startup. Other CLI commands inspect the schema read-only and refuse to operate on an older database rather than silently changing it. Explicit migration creates a checked pre-migration backup before applying changes.
 
 ### Real and sample data
 
@@ -52,7 +52,7 @@ The ledger is the source for holdings, FIFO lots, realized gains, income, tax sc
 
 ### Cache and background work
 
-`LedgerCache` shares parsed ledger snapshots across concurrent web requests. It checks SQLite's data version and the tables that affect ledger results, so writes from another process invalidate stale calculations. Scheduled jobs and foreground CLI jobs use the same core job implementations and record their outcomes in `job_runs`.
+`LedgerCache` shares parsed ledger snapshots across concurrent web requests. It checks SQLite's data version and the tables that affect ledger results, so writes from another process invalidate stale calculations. The web process performs a due-job catch-up when it starts; foreground `chavanni run <job>` commands use the same core job implementations. Outcomes are recorded in `job_runs`. The Windows-first workflow does not run a separate continuously polling scheduler process.
 
 ## Security boundaries
 
