@@ -16,13 +16,13 @@ Supported files:
 
 - Password-protected **CAMS / KFintech mutual-fund CAS PDFs**
 - **NSDL / CDSL demat CAS PDFs**
-- **Zerodha Console Tradebook CSV/XLSX**
+- **HDFC Securities Equity Trade Report / AGTS CSV**\n- **Zerodha Console Tradebook CSV/XLSX**
 - **CDSL Easi DPC9 and UDiFF CSV**
 - Universal **Chavanni CSV** and column-mapped CSV/Excel files
 
 ### Preview and commit
 
-Inbox & Sync previews a file before anything is written. The preview reports `+ New`, `= Duplicate`, `Already counted`, `≈ Settles existing broker trades`, `? Needs answer`, and `! Conflict` rows, plus the account/PAN routing. Commit is refused until required answers are chosen.
+Inbox & Sync previews a file before anything is written. HDFC Securities Equity Trade Report / AGTS CSV files are detected as HDFC Securities tradebooks; the parser reads the report's trade rows and charge columns. The account is identified as HDFC Securities. As with every import, inspect the detected account, PAN routing, dates, quantities, prices and fees before committing. The preview reports `+ New`, `= Duplicate`, `Already counted`, `≈ Settles existing broker trades`, `? Needs answer`, and `! Conflict` rows, plus the account/PAN routing. Commit is refused until required answers are chosen.
 
 - **Passwords:** encrypted saved CAS passwords are stored locally and can unlock later files. PDFs and workbooks are parsed in a bounded child process, so a damaged or oversized file returns a plain error without taking down the server.
 - **Duplicates and conflicts:** matching rows are detected across repeated statements and files. Conflicts show the differing old and new values; skipped conflict choices are remembered and shown as "skipped before" on later imports.
