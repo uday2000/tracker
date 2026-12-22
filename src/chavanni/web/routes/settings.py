@@ -1,4 +1,4 @@
-"""Settings, tokens, sessions, passkeys, secrets and backup routes."""
+"""Settings, tokens, sessions, secrets and backup routes."""
 
 from __future__ import annotations
 
