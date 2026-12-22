@@ -191,14 +191,16 @@ def test_hdfc_import_without_isin_receives_nse_bhavcopy_price_by_unique_ticker(t
         ["Entity Id : 123456"],
         [
             "Trd", "Trd No.", "Order No.", "Exch", "Sett", "Sett", "Trade", "Order",
-            "Scrip", "Buy", "Qty", "Mkt", "Mkt",\n        ],
+            "Scrip", "Buy", "Qty", "Mkt", "Mkt",
+        ],
         ["Dt", "", "", "", "No", "Type", "Time", "Time", "Name", "/Sell", "", "Price", "Value"],
         [],
         [],
         [
             "01-Jan-26", "", "", "NSE", "", "M", "10:00:00", "10:00:00", "HDFCBANK",
             "B", "10", "1700.00", "17000", "D", "0", "0", "0", "0", "0", "0",
-            "0", "0", "0", "0", "17000", "Cash", "N", "0",\n        ],
+            "0", "0", "0", "0", "17000", "Cash", "N", "0",
+        ],
     ]
     raw = io.StringIO()
     zip_buf = io.BytesIO()
@@ -212,7 +214,8 @@ def test_hdfc_import_without_isin_receives_nse_bhavcopy_price_by_unique_ticker(t
         preview,
         statement,
         pan_confirmations={
-            item.account_key: "ABCDE1234F" for item in preview.unconfirmed_accounts\n        },
+            item.account_key: "ABCDE1234F" for item in preview.unconfirmed_accounts
+        },
     )
     assert result.inserted_events == 1
 
