@@ -1136,8 +1136,8 @@ def test_zerodha_csv_spaced_headers_and_xls_error(tmp_path: Path) -> None:
 
 def test_zerodha_missing_isin_notice_explains_exchange_ticker_fallback() -> None:
     parsed = parse_zerodha_tradebook(
-        b"Symbol,ISIN,Trade Date,Exchange,Segment,Buy/Sell,Qty.,Avg. Price,Trade ID\\n"
-        b"XYZ,,2026-06-01,NSE,EQ,buy,5,100.00,77001\\n"
+        b"Symbol,ISIN,Trade Date,Exchange,Segment,Buy/Sell,Qty.,Avg. Price,Trade ID\n"
+        b"XYZ,,2026-06-01,NSE,EQ,buy,5,100.00,77001\n"
     )
     notice = next(w for w in parsed.warnings if "ISIN" in w)
     assert "No ISIN was supplied for XYZ on NSE" in notice
