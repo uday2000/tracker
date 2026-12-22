@@ -902,10 +902,12 @@ def parse_zerodha_tradebook(
             by_exchange[exchange].append(symbol)
         for exchange, symbols in sorted(by_exchange.items()):
             ticker_list = ", ".join(symbols)
+            exchange_tickers = ", ".join(f"{exchange}:{symbol}" for symbol in symbols)
             warnings.append(
                 f"No ISIN was supplied for {ticker_list} on {exchange}. Tracker matched "
-                f"using the {exchange} exchange ticker(s) instead ({', '.join(f'{exchange}:{s}' for s in symbols)}). "
-                "Check the instrument details before committing; ticker matches are less unique than ISINs."
+                f"using the {exchange} exchange ticker(s) instead ({exchange_tickers}). "
+                "Check the instrument details before committing; ticker matches are less unique "
+                "than ISINs."
             )
 
     accounts = [
