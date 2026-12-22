@@ -27,7 +27,6 @@ export const HoldingsEventsTab: React.FC<{
     setDeleteShortfall,
     filteredEvents,
     eventColumns,
-    selectedHasSchemeChange,
     confirmDeleteEvId,
     setConfirmDeleteEvId,
     onDeleteEvent,
@@ -64,9 +63,7 @@ export const HoldingsEventsTab: React.FC<{
             renderExpandedRow={(evRow) => (
               <div className="flex flex-wrap items-center gap-2 text-[12px]">
                 <span className="font-semibold text-[var(--cv-ink)]">
-                  {evRow.nps_scheme_change
-                    ? "Delete the whole NPS scheme change (all its rows)?"
-                    : "Delete this transaction?"}
+"Delete this transaction?"
                 </span>
                 <button
                   type="button"
@@ -84,9 +81,7 @@ export const HoldingsEventsTab: React.FC<{
                         return next;
                       });
                       setActionMsg(
-                        evRow.nps_scheme_change
-                          ? "Deleted the whole NPS scheme change (all its rows)."
-                          : `Deleted transaction #${evRow.id}.`
+                        `Deleted transaction #${evRow.id}.`
                       );
                     } catch (err) {
                       if (
@@ -184,11 +179,6 @@ export const HoldingsEventsTab: React.FC<{
                       </button>
                     ) : (
                       <span className="inline-flex flex-wrap items-center gap-1">
-                        {selectedHasSchemeChange && (
-                          <span className="text-[11px] font-semibold text-[var(--cv-warning)]">
-                            Includes NPS scheme changes: all rows of each change will be deleted.
-                          </span>
-                        )}
                         <button
                           type="button"
                           disabled={actionBusy}
@@ -202,9 +192,7 @@ export const HoldingsEventsTab: React.FC<{
                               setSelectedEventIds(new Set());
                               setConfirmBulkDelete(false);
                               setActionMsg(
-                                selectedHasSchemeChange
-                                  ? "Deleted the selected transactions, including every row of each NPS scheme change."
-                                  : `Deleted ${ids.length} selected transaction(s).`
+                                `Deleted ${ids.length} selected transaction(s).`
                               );
                             } catch (err) {
                               if (
