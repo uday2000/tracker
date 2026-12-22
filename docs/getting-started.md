@@ -77,7 +77,8 @@ By default on Windows:
 - Data and SQLite database: `%LOCALAPPDATA%\Chavanni`
 - Configuration and encryption key: `%APPDATA%\Chavanni`
 - Python virtual environment: `.venv\` inside the cloned repository
-- Frontend packages/build inputs: `frontend\node_modules\` and `frontend\`
+- Frontend packages/build inputs: `frontend
+ode_modules\` and `frontend\`
 
 Set custom locations before running **every** Chavanni command and the server:
 
