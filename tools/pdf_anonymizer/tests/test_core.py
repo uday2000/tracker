@@ -48,3 +48,18 @@ def test_refuses_to_overwrite_source(tmp_path):
     make_pdf(source)
     with pytest.raises(ValueError, match="new output path"):
         redact_pdf(source, source, [Redaction(0, fitz.Rect(40, 60, 200, 90))])
+
+def test_replacement_is_added_after_original_content_is_removed(tmp_path):
+    source, output = tmp_path / "sample.pdf", tmp_path / "replacement.pdf"
+    make_pdf(source)
+    _, suggestions = inspect_pdf(source)
+    pan = next(s for s in suggestions if s.label == "PAN")
+    redact_pdf(
+        source, output,
+        [Redaction(pan.page_index, pan.rect, "ABCDE0000Z")],
+    )
+    with fitz.open(output) as doc:
+        text = "\\n".join(page.get_text() for page in doc)
+    assert "ABCDE1234F" not in text
+    assert "ABCDE0000Z" in text
+
