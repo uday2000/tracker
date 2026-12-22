@@ -15,7 +15,7 @@ not yet a graphical installer. Follow [the bundle instructions](../packaging/win
 for first-time database migration, passkey bootstrap and startup. Your data and encryption
 key remain in the normal Windows user-profile folders, separate from the extracted app.
 
-## What you need
+New to the app? Follow the [Beginner’s Guide](beginners-guide.md) for a complete first session, including statement import, portfolio checks and backups.\n\n## What you need
 
 Install these once:
 
@@ -101,7 +101,7 @@ Avoid `uv run chavanni seed-demo` on an installation containing real data: that 
 
 No broker login, trading API, paid API or cloud account is needed. The app can download public market/NAV/benchmark data when sync jobs run. Some optional per-holding price lookups request the ticker or mutual-fund scheme code for a holding; turn off **Per-holding price lookups** in Settings → Sync & Backups if you do not want those identifiers sent. See [Operations — What leaves your machine](operations.md#what-leaves-your-machine).
 
-The basic web server binds to `127.0.0.1`, so other computers on your network cannot connect. It does not install itself as a Windows service or start at login. It runs only while the terminal process is running.
+The basic web server binds to `127.0.0.1`, so other computers on your network cannot connect. It does not install itself as a Windows service or start at login. It runs only while the terminal process is running. Scheduled sync and backup jobs are checked for catch-up when the web server starts; there is no continuously running scheduler in this Windows-first workflow. See [Operations](operations.md#scheduled-jobs-and-price-data).
 
 ## HTTPS, hostname and passkeys
 
