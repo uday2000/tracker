@@ -16,7 +16,8 @@ Supported files:
 
 - Password-protected **CAMS / KFintech mutual-fund CAS PDFs**
 - **NSDL / CDSL demat CAS PDFs**
-- **HDFC Securities Equity Trade Report / AGTS CSV**\n- **Zerodha Console Tradebook CSV/XLSX**
+- **HDFC Securities Equity Trade Report / AGTS CSV**
+- **Zerodha Console Tradebook CSV/XLSX**
 - **CDSL Easi DPC9 and UDiFF CSV**
 - Universal **Chavanni CSV** and column-mapped CSV/Excel files
 
