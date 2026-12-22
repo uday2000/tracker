@@ -48,7 +48,9 @@ Import HDFC Securities Equity Trade Report / AGTS CSV files, CAMS/KFintech CAS P
 
 ## Documentation
 
-- [Beginner’s guide](docs/beginners-guide.md) — a step-by-step first-day walkthrough.\n- [Documentation index](docs/README.md) — getting started, user guide, backups, security, CLI and FAQ.\n- [PDF anonymizer](tools/pdf_anonymizer/README.md) — separate local desktop utility for preparing synthetic/redacted PDF fixtures.
+- [Beginner’s guide](docs/beginners-guide.md) — a step-by-step first-day walkthrough.
+- [Documentation index](docs/README.md) — getting started, user guide, backups, security, CLI and FAQ.
+- [PDF anonymizer](tools/pdf_anonymizer/README.md) — separate local desktop utility for preparing synthetic/redacted PDF fixtures.
 - [Changelog](CHANGELOG.md)
 - [Architecture](docs/architecture.md) · [Tax rules](docs/tax-rules.md) · [Tax examples](docs/tax-examples.md) · [Design language](docs/design-language.md) · [NPS](docs/nps.md) · [AMFI fund class decisions](docs/amfi-fund-class-decisions.md)
 - [GitHub Issues](https://github.com/shantanugoel/chavanni/issues)
