@@ -27,5 +27,4 @@ and configuration remain in the normal Windows user-profile locations, not besid
 the executable. Keep the extracted application directory intact while running it.
 
 This is an initial packaging target. A signed installer and a friendlier desktop
-launcher (automatic startup, browser launch, first-run bootstrap handoff, and clean
-shutdown) are follow-up work; do not treat this artifact as a polished installer.
+launcher (automatic startup, browser launch, and clean shutdown) are follow-up work; do not treat this artifact as a polished installer.
