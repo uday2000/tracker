@@ -293,6 +293,7 @@ LEFT_OUT_TABLES: dict[str, str] = {
         "Passkeys are authentication state tied to the address the app runs at; the encrypted full "
         "backup includes them."
     ),
+    "owner_credentials": "Owner login credentials are authentication secrets and are never included in a plain ledger export.",
     "sessions": "Browser sessions are temporary authentication state and are not exported.",
     "recovery_keys": "Recovery keys are authentication state; the encrypted full backup includes them.",
     "bootstrap_tokens": "One-time bootstrap tokens are temporary authentication state.",
