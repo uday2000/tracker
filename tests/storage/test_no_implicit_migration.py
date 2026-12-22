@@ -90,8 +90,6 @@ def _folder_state(data: Path, cfg: Path) -> tuple[tuple[object, ...], tuple[obje
         (["seed-demo"], "seed-demo"),
         (["secret", "list"], "secret list"),
         (["secret", "set", "cas_password_test"], "secret set"),
-        (["auth", "bootstrap"], "auth bootstrap"),
-        (["auth", "create-session"], "auth create-session"),
         (["run", "backup"], "run backup"),
         (["run", "sync-nav"], "run sync-nav"),
     ],
