@@ -173,7 +173,7 @@ export const HoldingDetailTransactions: React.FC<{
                         </td>
                         <td>
                           <span className="inline-flex flex-wrap items-center gap-0.5 sm:gap-1.5">
-                            {needsCostOrDate(ev) && !ev.nps_scheme_change && (
+                            {needsCostOrDate(ev) && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -190,14 +190,8 @@ export const HoldingDetailTransactions: React.FC<{
                             <button
                               type="button"
                               aria-label={`Edit transaction ${ev.id}`}
-                              title={
-                                ev.nps_scheme_change
-                                  ? "Scheme change rows can't be edited; delete the change and enter it again"
-                                  : "Edit transaction"
-                              }
-                              disabled={ev.nps_scheme_change}
+                              title="Edit transaction"
                               onClick={() => {
-                                if (ev.nps_scheme_change) return;
                                 setMutErr(null);
                                 setEditShortfall(null);
                                 setConfirmDeleteEvId(null);
@@ -229,9 +223,7 @@ export const HoldingDetailTransactions: React.FC<{
                           <td colSpan={5} className="bg-[var(--cv-surface-sunken)]">
                             <div className="flex flex-wrap items-center gap-2 py-1 text-[11px]">
                               <span className="font-semibold text-[var(--cv-ink)]">
-                                {ev.nps_scheme_change
-                                  ? "Delete the whole NPS scheme change (all its rows)?"
-                                  : "Delete this transaction?"}
+"Delete this transaction?"
                               </span>
                               <button
                                 type="button"
