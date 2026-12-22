@@ -360,11 +360,14 @@ test("axe: sign-in screen in light and dark at 390 and 1280 px", async ({ browse
         await page.addInitScript((t) => localStorage.setItem("chavanni_theme", t), theme);
         await page.goto(defaultServer.url);
         await expect(
-          page.getByRole("heading", { name: "Create your owner passkey" })
+          page.getByRole("heading", { name: "Create your owner account" })
         ).toBeVisible();
+        await expect(page.getByLabel("Username")).toBeVisible();
+        await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+        await expect(page.getByLabel("Confirm password")).toBeVisible();
         await addOverflowFailures(page, `AuthScreen @${viewport.width} ${theme}`, failures);
         await addAxeFailures(page, `AuthScreen @${viewport.width} ${theme}`, failures);
-        const themeButton = page.getByRole("button", { name: /Switch theme/ });
+        const themeButton = page.locator('button[title^="Theme:"]');
         const card = page.locator("section .cv-card");
         const buttonBox = await themeButton.boundingBox();
         const cardBox = await card.boundingBox();
