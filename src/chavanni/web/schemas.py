@@ -103,10 +103,15 @@ class AuthStatusResponse(BaseModel):
         description="WebAuthn RP ID for this host; null when passkeys cannot be used here.",
     )
     passkey_count: int = 0
-    webauthn_error: str | None = Field(
-        default=None,
-        description="Why passkey registration and sign-in are unavailable on this host, if they are.",
+    webauthn_error: str | None = Field(default=None)
+    owner_setup_required: bool = Field(
+        default=False, description="True until the single owner username and password are created."
     )
+
+
+class OwnerCredentialsRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=1, max_length=1024)
 
 
 class RecoveryLoginRequest(BaseModel):

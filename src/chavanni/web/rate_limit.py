@@ -103,13 +103,14 @@ class AuthRateLimits:
 
     RECOVERY = "recovery"
     BOOTSTRAP = "bootstrap"
+    LOGIN = "login"
 
     def __init__(self, clock: Clock = time.monotonic) -> None:
         self._lock = Lock()
         self._per_address: dict[str, BackoffLimiter] = {}
         self._everyone: dict[str, BackoffLimiter] = {}
         self._clock = clock
-        for action in (self.RECOVERY, self.BOOTSTRAP):
+        for action in (self.RECOVERY, self.BOOTSTRAP, self.LOGIN):
             self._per_address[action] = BackoffLimiter(free_failures=PER_ADDRESS_FREE_FAILURES, clock=self._now)
             self._everyone[action] = BackoffLimiter(free_failures=GLOBAL_FREE_FAILURES, clock=self._now)
 

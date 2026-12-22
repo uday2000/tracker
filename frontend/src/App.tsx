@@ -810,10 +810,7 @@ export const App: React.FC = () => {
           }
         >
           <AuthScreen
-            hasPasskeys={auth.has_passkeys}
-            rpId={auth.rp_id ?? ""}
-            webauthnError={auth.webauthn_error ?? null}
-            scope={auth.scope}
+            setupRequired={auth.owner_setup_required}
             dataMode={dataMode}
             themeMode={themeMode}
             onCycleTheme={cycleTheme}
