@@ -209,3 +209,24 @@ def test_formatted_empty_last_row_in_an_unknown_workbook_is_read_quickly() -> No
         detect_and_parse(out.getvalue(), "book.xlsx")
     assert time.monotonic() - started < 10
 
+
+
+def test_frozen_reader_uses_the_executable_private_entrypoint(monkeypatch) -> None:
+    from chavanni.core.ingest import limited_child
+
+    monkeypatch.setattr(limited_child.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(limited_child.sys, "executable", r"C:\Chavanni\Chavanni.exe")
+    assert limited_child._child_command() == [
+        r"C:\Chavanni\Chavanni.exe",
+        "--chavanni-ingest-child",
+    ]
+
+
+def test_source_reader_uses_python_code_mode(monkeypatch) -> None:
+    from chavanni.core.ingest import limited_child
+
+    monkeypatch.setattr(limited_child.sys, "frozen", False, raising=False)
+    monkeypatch.setattr(limited_child.sys, "executable", "/usr/bin/python")
+    assert limited_child._child_command() == [
+        "/usr/bin/python", "-P", "-c", limited_child._CHILD_CODE
+    ]

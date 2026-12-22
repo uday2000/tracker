@@ -205,6 +205,15 @@ def _process_rss_bytes(pid: int) -> int | None:
     return None
 
 
+def _child_command() -> list[str]:
+    """Start the reader using the correct entry point in source and frozen builds."""
+    if getattr(sys, "frozen", False):
+        # In a PyInstaller build sys.executable is Chavanni.exe, not python.exe.
+        # The Windows entry point recognizes this private mode and runs _CHILD_CODE.
+        return [sys.executable, "--chavanni-ingest-child"]
+    return [sys.executable, "-P", "-c", _CHILD_CODE]
+
+
 def run_limited_job(
     job: str,
     data: bytes,
@@ -241,7 +250,7 @@ def run_limited_job(
     with _child_turn():
         try:
             proc = subprocess.Popen(
-                [sys.executable, "-P", "-c", _CHILD_CODE],
+                _child_command(),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,

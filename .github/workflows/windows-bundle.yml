@@ -130,6 +130,24 @@ jobs:
           & dist/Chavanni/Chavanni.exe migrate --yes
           if ($LASTEXITCODE -ne 0) { throw "A second migration run was not idempotent." }
 
+          # Verify the frozen executable can start its isolated reader worker. An unknown
+          # job intentionally returns a small refusal envelope; the important part is that
+          # the executable dispatches the private mode instead of treating it as a CLI command.
+          @'
+          import json
+          import subprocess
+          from pathlib import Path
+
+          exe = Path("dist/Chavanni/Chavanni.exe").resolve()
+          header = json.dumps({"job": "smoke_test_unknown", "options": {}, "memory_bytes": 0, "cpu_seconds": 0}).encode("ascii")
+          payload = len(header).to_bytes(4, "big") + header
+          child = subprocess.run([str(exe), "--chavanni-ingest-child"], input=payload, capture_output=True, timeout=30)
+          assert child.returncode == 0, child.stderr.decode(errors="replace")
+          result = json.loads(child.stdout.decode("utf-8"))
+          assert result.get("ok") is False and result.get("kind") == "refused", result
+          print("Frozen reader child-process smoke test passed")
+          '@ | uv run python -
+
           @'
           import os
           import sqlite3
