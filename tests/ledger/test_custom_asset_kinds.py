@@ -419,7 +419,7 @@ def test_custom_preview_counts_units_not_rupees(tmp_path: Path) -> None:
     ).encode()
     prev = preview_import(conn, raw, "silver.csv")
     text = " ".join(prev.warnings) + " " + " ".join(d.reason for d in prev.diff_events)
-    assert "Holdings for Silver bars: adds 10 units." in text
+    assert "Silver bars: 0 → 10 units (adds 10 units)." in text
     assert "₹10." not in text
     commit_import(conn, cfg, prev, raw)
     raw2 = (
