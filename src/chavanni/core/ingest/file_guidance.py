@@ -96,7 +96,10 @@ SUPPORTED_FORMATS: tuple[SupportedFormat, ...] = (
     SupportedFormat(
         "HDFC Securities Equity Trade Report",
         "AGTS CSV",
-        "Export the Equity Trade Report / AGTS CSV from HDFC Securities. This is a securities tradebook, not an HDFC Bank account statement.",
+        (
+            "Export the Equity Trade Report / AGTS CSV from HDFC Securities. This is a securities "
+            "tradebook, not an HDFC Bank account statement."
+        ),
     ),
     SupportedFormat(
         "CAMS / KFintech mutual fund CAS",
