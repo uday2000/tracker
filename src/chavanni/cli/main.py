@@ -92,6 +92,9 @@ def main(argv: list[str] | None = None) -> None:
         help="Upgrade an existing database without asking for confirmation (for scripts)",
     )
 
+    p_scheduler = sub.add_parser("scheduler", help="Run the native IST schedule polling service")
+    p_scheduler.add_argument("--poll-seconds", type=float, default=20.0, help="Seconds between schedule checks (minimum 1)")
+
     p_web = sub.add_parser("web", help="Run FastAPI web workbench server")
     p_web.add_argument("--host", default="127.0.0.1")
     p_web.add_argument("--port", type=_port_number, default=8765)
@@ -196,7 +199,7 @@ def main(argv: list[str] | None = None) -> None:
                 file=sys.stderr,
             )
             raise SystemExit(1)
-        if args.command in ("web", "migrate", "export-openapi"):
+        if args.command in ("web", "scheduler", "migrate", "export-openapi"):
             print(
                 f"Error: --sample cannot be used with `chavanni {args.command}`. "
                 "Use it with data commands such as pans, import, run, secret, restore and backup.",
@@ -304,7 +307,7 @@ def main(argv: list[str] | None = None) -> None:
 
 
 # Long-running services are the only commands besides `migrate` that may upgrade the schema.
-_UPGRADE_COMMANDS = frozenset({"web"})
+_UPGRADE_COMMANDS = frozenset({"web", "scheduler"})
 
 
 def _existing_schema_error(cfg: Config, version: int) -> SchemaVersionError:
@@ -708,6 +711,15 @@ def _run_command(
             f"Wrote encrypted full backup to {args.file} ({size} bytes). "
             "Keep the passphrase safe: it cannot be recovered."
         )
+        return
+
+    if args.command == "scheduler":
+        if args.poll_seconds < 1:
+            raise SystemExit("Error: --poll-seconds must be at least 1.")
+        cfg.ensure_dirs()
+        migrate(cfg.db_path)
+        from chavanni.core.scheduler import run_scheduler_loop
+        run_scheduler_loop(cfg, poll_seconds=args.poll_seconds)
         return
 
     if args.command == "web":
