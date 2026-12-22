@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import io
 import zipfile
 from datetime import date
@@ -196,8 +197,6 @@ def test_hdfc_import_without_isin_receives_nse_bhavcopy_price_by_unique_ticker(t
     ]
     raw = io.StringIO()
     zip_buf = io.BytesIO()
-    import csv
-
     csv.writer(raw).writerows(rows)
     statement = raw.getvalue().encode()
     preview = preview_import(conn, statement, "HDFC Equity Trade Report.csv")
