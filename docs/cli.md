@@ -2,7 +2,7 @@
 
 For a source installation, run commands from the repository with `uv run chavanni ...`. For the Windows portable bundle, run `Chavanni.exe ...` from its extracted folder.
 
-Data commands accept `--sample` to use the disposable sample data set. Without it they use your real data and print `Data source: real data (...)` at the start. Read-only `--sample pans` and `--sample secret list` do not create sample data; if none exists they print `No sample data yet. Open the app and choose Explore with sample data first` and create nothing. Authentication and recovery always belong to the real installation and refuse `--sample`.
+Data commands accept `--sample` to use the disposable sample data set. Without it they use your real data and print `Data source: real data (...)` at the start. Read-only `--sample pans` and `--sample secret list` do not create sample data; if none exists they print `No sample data yet. Open the app and choose Explore with sample data first` and create nothing. Authentication is handled in the browser and always uses the real installation; there is no authentication CLI command.
 
 | Command | Purpose |
 | --- | --- |
