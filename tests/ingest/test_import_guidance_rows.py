@@ -45,6 +45,7 @@ from tests.ingest.test_reread_import_guidance import (
     reread_api,
 )
 
+
 def test_ticker_fallback_does_not_match_a_different_exchange(tmp_path: Path) -> None:
     _cfg, conn = setup(tmp_path)
     try:
