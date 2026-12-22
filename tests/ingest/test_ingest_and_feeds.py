@@ -173,3 +173,121 @@ def test_amfi_nav_and_nse_bhavcopy_parsers_and_backup(tmp_path: Path) -> None:
     jres = run_job(cfg, "backup")
     assert jres.status == "ok"
     assert Path(str(jres.summary["backup_path"])).exists()
+
+
+def test_hdfc_import_without_isin_receives_nse_bhavcopy_price_by_unique_ticker(tmp_path: Path) -> None:
+    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
+    cfg.ensure_dirs()
+    migrate(cfg.db_path)
+    conn = connect_rw(cfg.db_path)
+
+    rows = [
+        ["Equity Trade Report/AGTS for the period 01/01/26 to 31/01/26"],
+        [],
+        ["Name of client", "Test Investor"],
+        [],
+        [],
+        ["Entity Id : 123456"],
+        ["Trd", "Trd No.", "Order No.", "Exch", "Sett", "Sett", "Trade", "Order", "Scrip", "Buy", "Qty", "Mkt", "Mkt"],
+        ["Dt", "", "", "", "No", "Type", "Time", "Time", "Name", "/Sell", "", "Price", "Value"],
+        [],
+        [],
+        ["01-Jan-26", "", "", "NSE", "", "M", "10:00:00", "10:00:00", "HDFCBANK", "B", "10", "1700.00", "17000", "D", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "17000", "Cash", "N", "0"],
+    ]
+    raw = io.StringIO()
+    zip_buf = io.BytesIO()
+    import csv
+
+    csv.writer(raw).writerows(rows)
+    statement = raw.getvalue().encode()
+    preview = preview_import(conn, statement, "HDFC Equity Trade Report.csv")
+    assert preview.source_kind == "hdfc_tradebook"
+    result = commit_import(
+        conn,
+        cfg,
+        preview,
+        statement,
+        pan_confirmations={item.account_key: "ABCDE1234F" for item in preview.unconfirmed_accounts},
+    )
+    assert result.inserted_events == 1
+
+    holding = conn.execute(
+        "SELECT id, isin, ticker, exchange FROM instruments WHERE ticker = 'HDFCBANK'"
+    ).fetchone()
+    assert holding is not None
+    assert holding["isin"] is None
+    assert holding["exchange"] == "NSE"
+
+    bhav_csv = (
+        "TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,ClsPric,PrvsClsgPric\\n"
+        "2026-12-15,2026-12-15,CM,NSE,STK,1333,INE040A01034,HDFCBANK,EQ,1792.40,1780.10\\n"
+    )
+    with zipfile.ZipFile(zip_buf, "w") as zf:
+        zf.writestr("BhavCopy_NSE_CM_0_0_0_20261215_F_0000.csv", bhav_csv)
+    synced = sync_nse_bhavcopy(conn, zip_bytes=zip_buf.getvalue())
+    assert synced["prices_upserted"] == 1
+    price = conn.execute(
+        "SELECT price, source FROM prices WHERE instrument_id = ?",
+        (int(holding["id"]),),
+    ).fetchone()
+    assert price["price"] == "1792.40"
+    assert price["source"] == "nse_bhavcopy"
+    # A second catalogue instrument with the Bhavcopy ISIN must not be created.
+    assert conn.execute(
+        "SELECT count(*) FROM instruments WHERE isin = 'INE040A01034'"
+    ).fetchone()[0] == 0
+    conn.close()
+
+
+def test_nse_bhavcopy_does_not_guess_when_no_isin_ticker_is_ambiguous(tmp_path: Path) -> None:
+    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
+    cfg.ensure_dirs()
+    migrate(cfg.db_path)
+    conn = connect_rw(cfg.db_path)
+    now = "2026-12-01T00:00:00+00:00"
+
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES ('ABCDE1234F', 'Me', 1, ?)",
+            (now,),
+        )
+        account = int(
+            conn.execute(
+                "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at) "
+                "VALUES ('demat', 'HDFC Securities', 'HDFC-PRIMARY', 'ABCDE1234F', ?)",
+                (now,),
+            ).lastrowid
+        )
+        instrument_ids = []
+        for suffix in ("A", "B"):
+            instrument_ids.append(
+                int(
+                    conn.execute(
+                        "INSERT INTO instruments (kind, ticker, exchange, name, currency) "
+                        "VALUES ('equity', 'AMBIG', 'NSE', ?, 'INR')",
+                        (f"Ambiguous {suffix}",),
+                    ).lastrowid
+                )
+            )
+        for index, instrument_id in enumerate(instrument_ids):
+            conn.execute(
+                "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity, "
+                "price, amount, fees, source_kind, dedup_key, created_at) "
+                "VALUES ('BUY', ?, ?, '2026-04-10', '10', '100', '1000', '0', 'hdfc_tradebook', ?, ?)",
+                (account, instrument_id, f"ambig-{index}", now),
+            )
+
+    bhav_csv = (
+        "TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,ClsPric,PrvsClsgPric\\n"
+        "2026-12-15,2026-12-15,CM,NSE,STK,9999,INE123A01016,AMBIG,EQ,250.00,245.00\\n"
+    )
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w") as zf:
+        zf.writestr("BhavCopy_NSE_CM_0_0_0_20261215_F_0000.csv", bhav_csv)
+    synced = sync_nse_bhavcopy(conn, zip_bytes=zip_buf.getvalue())
+    assert synced["prices_upserted"] == 0
+    for instrument_id in instrument_ids:
+        assert conn.execute(
+            "SELECT count(*) FROM prices WHERE instrument_id = ?", (instrument_id,)
+        ).fetchone()[0] == 0
+    conn.close()
