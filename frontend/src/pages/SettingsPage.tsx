@@ -117,13 +117,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [issuedPasskeyRecoveryKey, setIssuedPasskeyRecoveryKey] = useState<string | null>(null);
   const [confirmRecoveryKey, setConfirmRecoveryKey] = useState(false);
   const [confirmSignOutOthers, setConfirmSignOutOthers] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [copyFailedKey, setCopyFailedKey] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   // Confirmations
-  const [confirmRevokeId, setConfirmRevokeId] = useState<number | null>(null);
   const [confirmPasskeyId, setConfirmPasskeyId] = useState<number | null>(null);
   const [confirmSecretName, setConfirmSecretName] = useState<string | null>(null);
 
@@ -158,19 +155,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       setCronDraft(nextCron);
     }
   }, [summary]);
-
-  const copyText = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      setCopyFailedKey(null);
-      setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1500);
-    } catch {
-      // Clipboard may be unavailable on plain HTTP; show a hint to copy by hand.
-      setCopiedKey(null);
-      setCopyFailedKey(key);
-    }
-  };
 
   const handleRegisterExtraPasskey = async () => {
     setBusy(true);
@@ -277,11 +261,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 setSubTab(id);
                 setErrMsg(null);
                 setStatusMsg(null);
-                setConfirmRevokeId(null);
                 setConfirmPasskeyId(null);
                 setConfirmSecretName(null);
-                setCopiedKey(null);
-                setCopyFailedKey(null);
               }}
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
                 subTab === id
