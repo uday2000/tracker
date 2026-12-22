@@ -15,7 +15,9 @@ not yet a graphical installer. Follow [the bundle instructions](../packaging/win
 for first-time database migration, passkey bootstrap and startup. Your data and encryption
 key remain in the normal Windows user-profile folders, separate from the extracted app.
 
-New to the app? Follow the [Beginner’s Guide](beginners-guide.md) for a complete first session, including statement import, portfolio checks and backups.\n\n## What you need
+New to the app? Follow the [Beginner’s Guide](beginners-guide.md) for a complete first session, including statement import, portfolio checks and backups.
+
+## What you need
 
 Install these once:
 
@@ -75,7 +77,8 @@ By default on Windows:
 - Data and SQLite database: `%LOCALAPPDATA%\Chavanni`
 - Configuration and encryption key: `%APPDATA%\Chavanni`
 - Python virtual environment: `.venv\` inside the cloned repository
-- Frontend packages/build inputs: `frontend\node_modules\` and `frontend\`
+- Frontend packages/build inputs: `frontend
+ode_modules\` and `frontend\`
 
 Set custom locations before running **every** Chavanni command and the server:
 
