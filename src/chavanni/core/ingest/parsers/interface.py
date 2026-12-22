@@ -49,7 +49,7 @@ def detect(raw_bytes: bytes, filename: str, source_kind: str | None = None) -> D
         if kind is not None:
             raise IngestionError(f"Unsupported source_kind '{source_kind}'.")
         raise IngestionError(
-            f"Unrecognized file format for '{filename}'. Supported: CAS PDF, Zerodha CSV/XLSX, "
+            f"Unrecognized file format for '{filename}'. Supported: CAS PDF, Zerodha CSV/XLSX, HDFC Securities AGTS CSV, "
             "CDSL DPC9/CSV, Chavanni CSV."
         )
     return best
