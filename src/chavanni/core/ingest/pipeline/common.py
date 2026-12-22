@@ -208,10 +208,29 @@ def _find_existing_instrument(conn: sqlite3.Connection, inst: ParsedInstrument) 
         if row:
             return row
     if inst.ticker:
-        row = conn.execute(
-            "SELECT * FROM instruments WHERE ticker = ? AND kind = ? ORDER BY id LIMIT 1",
-            (inst.ticker, inst.kind),
-        ).fetchone()
+        if inst.exchange:
+            # Without an ISIN, a ticker is only a safe fallback within its exchange. A same-named
+            # ticker on another exchange must not silently attach trades to the wrong instrument.
+            row = conn.execute(
+                """
+                SELECT * FROM instruments
+                WHERE ticker = ? AND kind = ?
+                  AND (
+                    upper(trim(COALESCE(exchange, ''))) = ?
+                    OR trim(COALESCE(exchange, '')) = ''
+                  )
+                ORDER BY
+                    CASE WHEN upper(trim(COALESCE(exchange, ''))) = ? THEN 0 ELSE 1 END,
+                    id
+                LIMIT 1
+                """,
+                (inst.ticker, inst.kind, inst.exchange.strip().upper(), inst.exchange.strip().upper()),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM instruments WHERE ticker = ? AND kind = ? ORDER BY id LIMIT 1",
+                (inst.ticker, inst.kind),
+            ).fetchone()
         if row:
             return row
     if not inst.isin and not inst.amfi_code and not inst.ticker:
