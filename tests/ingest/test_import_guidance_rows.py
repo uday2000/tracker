@@ -43,6 +43,28 @@ from tests.ingest.test_reread_import_guidance import (
 )
 
 
+
+def test_many_holding_changes_report_position_counts_and_before_after_units() -> None:
+    from chavanni.core.ingest.pipeline.preview import _holding_change_notices
+
+    affected = [
+        (
+            f"Security {index}",
+            Decimal("26"),
+            Decimal("26"),
+            "equity",
+            Decimal("100"),
+            Decimal("126"),
+            Decimal("126"),
+        )
+        for index in range(6)
+    ]
+    notices = _holding_change_notices(affected)
+    assert notices[0] == "Holdings change: 6 holdings increase."
+    assert "Security 0: 100 → 126 units (adds 26 units)." in notices
+    assert len(notices) == 7
+
+
 def _import(conn, cfg, raw: bytes, name: str, *, pan: str = PAN, **extra):
     prev = preview_import(conn, raw, name)
     return commit_import(
