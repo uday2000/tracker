@@ -189,11 +189,16 @@ def test_hdfc_import_without_isin_receives_nse_bhavcopy_price_by_unique_ticker(t
         [],
         [],
         ["Entity Id : 123456"],
-        [\n            "Trd", "Trd No.", "Order No.", "Exch", "Sett", "Sett", "Trade", "Order",\n            "Scrip", "Buy", "Qty", "Mkt", "Mkt",\n        ],
+        [
+            "Trd", "Trd No.", "Order No.", "Exch", "Sett", "Sett", "Trade", "Order",
+            "Scrip", "Buy", "Qty", "Mkt", "Mkt",\n        ],
         ["Dt", "", "", "", "No", "Type", "Time", "Time", "Name", "/Sell", "", "Price", "Value"],
         [],
         [],
-        [\n            "01-Jan-26", "", "", "NSE", "", "M", "10:00:00", "10:00:00", "HDFCBANK",\n            "B", "10", "1700.00", "17000", "D", "0", "0", "0", "0", "0", "0",\n            "0", "0", "0", "0", "17000", "Cash", "N", "0",\n        ],
+        [
+            "01-Jan-26", "", "", "NSE", "", "M", "10:00:00", "10:00:00", "HDFCBANK",
+            "B", "10", "1700.00", "17000", "D", "0", "0", "0", "0", "0", "0",
+            "0", "0", "0", "0", "17000", "Cash", "N", "0",\n        ],
     ]
     raw = io.StringIO()
     zip_buf = io.BytesIO()
@@ -206,7 +211,8 @@ def test_hdfc_import_without_isin_receives_nse_bhavcopy_price_by_unique_ticker(t
         cfg,
         preview,
         statement,
-        pan_confirmations={\n            item.account_key: "ABCDE1234F" for item in preview.unconfirmed_accounts\n        },
+        pan_confirmations={
+            item.account_key: "ABCDE1234F" for item in preview.unconfirmed_accounts\n        },
     )
     assert result.inserted_events == 1
 
