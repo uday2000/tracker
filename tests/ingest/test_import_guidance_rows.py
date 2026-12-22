@@ -44,7 +44,6 @@ from tests.ingest.test_reread_import_guidance import (
 )
 
 
-
 def test_many_holding_changes_report_position_counts_and_before_after_units() -> None:
     affected = [
         (
