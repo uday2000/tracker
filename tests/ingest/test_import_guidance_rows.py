@@ -19,6 +19,7 @@ from chavanni.core.ingest.pipeline import (
     reread_import_preview,
     reverse_import,
 )
+from chavanni.core.ingest.pipeline.preview import _holding_change_notices
 from chavanni.core.ledger.mutations import delete_events, edit_event, remove_instrument_events
 from tests.ingest.test_import_guidance import (
     HDFC,
@@ -45,8 +46,6 @@ from tests.ingest.test_reread_import_guidance import (
 
 
 def test_many_holding_changes_report_position_counts_and_before_after_units() -> None:
-    from chavanni.core.ingest.pipeline.preview import _holding_change_notices
-
     affected = [
         (
             f"Security {index}",
