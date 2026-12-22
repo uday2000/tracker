@@ -205,8 +205,6 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
       const lot = detail.lots.find(
         (l) =>
           l.event_id !== null &&
-          !l.cost_unknown_from_charge &&
-          !schemeChangeEventIds.has(String(l.event_id)) &&
           (l.quality.reasons ?? []).some(
             (r) => r.code === "cost_unknown" || r.code === "purchase_date_unknown"
           )
