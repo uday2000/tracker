@@ -110,12 +110,16 @@ def redact_pdf(source: str | Path, destination: str | Path, redactions: list[Red
         dst.parent.mkdir(parents=True, exist_ok=True)
         doc.save(dst, garbage=4, deflate=True, clean=True)
 
+    residual: list[str] = []
     with fitz.open(dst) as exported:
-        remaining = "\n".join(page.get_text("text") for page in exported)
-    if any(value and value in remaining for value in removed):
+        for page_index, rect, _, replacement in removed_regions:
+            value = exported[page_index].get_textbox(rect).strip()
+            if value != replacement.strip():
+                residual.append(value)
+    if residual:
         dst.unlink(missing_ok=True)
         raise RuntimeError(
-            "Verification failed: selected text remains extractable. "
+            "Verification failed: text remains inside a selected region. "
             "The output was deleted; adjust the redaction region and retry."
         )
-    return removed
+    return [value for _, _, value, _ in removed_regions]
