@@ -45,8 +45,6 @@ from tests.ingest.test_reread_import_guidance import (
     reread_api,
 )
 
-
-
 def test_ticker_fallback_does_not_match_a_different_exchange(tmp_path: Path) -> None:
     _cfg, conn = setup(tmp_path)
     try:
@@ -81,12 +79,14 @@ def test_many_holding_changes_report_position_counts_and_before_after_units() ->
             Decimal("126"),
             Decimal("126"),
         )
-        for index in range(6)
+        for index in range(5)
     ]
     notices = _holding_change_notices(affected)
-    assert notices[0] == "Holdings change: 6 holdings increase."
+    assert notices[0] == "Holdings change: 5 holdings increase."
     assert "Security 0: 100 → 126 units (adds 26 units)." in notices
-    assert len(notices) == 7
+    assert len(notices) == 6
+    assert _holding_change_notices(affected + affected)[0] == "Holdings change: 10 holdings increase."
+    assert len(_holding_change_notices(affected + affected)) == 1
 
     conditional = _holding_change_notices(
         [
