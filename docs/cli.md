@@ -1,6 +1,6 @@
 # Command-line interface
 
-Run commands from the repository with `uv run chavanni ...` (outside Docker), or inside Docker with `docker compose exec web chavanni ...` / `docker compose run --rm web chavanni ...`.
+For a source installation, run commands from the repository with `uv run chavanni ...`. For the Windows portable bundle, run `Chavanni.exe ...` from its extracted folder. Existing Docker deployments can use `docker compose exec web chavanni ...` / `docker compose run --rm web chavanni ...`.
 
 Data commands accept `--sample` to use the disposable sample data set. Without it they use your real data and print `Data source: real data (...)` at the start. Read-only `--sample pans` and `--sample secret list` do not create sample data; if none exists they print `No sample data yet. Open the app and choose Explore with sample data first` and create nothing. Authentication and recovery always belong to the real installation and refuse `--sample`.
 
@@ -19,6 +19,6 @@ Data commands accept `--sample` to use the disposable sample data set. Without i
 | `chavanni restore <file> [--yes]` | Replace the database with a checked backup (or decrypt an encrypted full backup, prompting for its passphrase). The current state is saved first. |
 | `chavanni backup-encrypted <file> [--overwrite]` | Write one complete encrypted backup containing database, master key, config, installation id and raw statements. Alias: `backup-full`. |
 
-**Schema upgrades:** `migrate` and long-running services (`web`, `scheduler`) upgrade the schema on start. Every other command refuses an out-of-date existing database, exits non-zero, and points you to `chavanni migrate`. Read-only listings (`pans`, `secret list`) read only an existing current-schema database and create nothing when it is missing or older. `restore` is the explicit recovery path for older backups.
+**Schema upgrades:** `migrate` and the long-running `web` service upgrade the schema on start. Every other command refuses an out-of-date existing database, exits non-zero, and points you to `chavanni migrate`. Read-only listings (`pans`, `secret list`) read only an existing current-schema database and create nothing when it is missing or older. `restore` is the explicit recovery path for older backups.
 
-For more detail, see [Getting Started](getting-started.md), [Operations](operations.md), and [Development](development.md).
+The normal Windows workflow does not expose a standalone scheduler command. The web app performs a due-job catch-up when it starts; it is not a continuously running scheduler. See [Operations](operations.md#scheduled-jobs-and-price-data) for the practical implications.\n\nFor more detail, see [Getting Started](getting-started.md), [Operations](operations.md), and [Development](development.md).
