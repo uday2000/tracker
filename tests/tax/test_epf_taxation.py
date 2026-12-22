@@ -1,13 +1,12 @@
 """EPF interest must keep its taxable/exempt split the right way round (issue #9).
 
 The ledger records each FY's EPF interest split and the income report, the income CSV
-and the MCP tool ``get_income_summary`` must all show it unchanged. The amounts are
+and the income API endpoint must all show it unchanged. The amounts are
 deliberately unequal so that a swapped split cannot pass.
 """
 
 from __future__ import annotations
 
-import asyncio
 import csv
 import io
 import json
@@ -28,7 +27,6 @@ from chavanni.core.db.migrate import migrate
 from chavanni.core.ledger.engine import load_ledger, replay_lots
 from chavanni.core.ledger.models import FyInterestSplit
 from chavanni.core.pans import pan_ids
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -36,7 +34,6 @@ FY = "2024-25"
 # Made-up PANs.
 PAN_SPLIT = "AAAAA1111A"  # 5,000 taxable / 55,000 exempt
 PAN_EXEMPT = "BBBBB2222B"  # 15,000 fully exempt
-
 
 def _add_epf(
     conn: sqlite3.Connection,
@@ -78,7 +75,6 @@ def _add_epf(
         (acc_id, inst_id, interest, f"i-{pan}"),
     )
 
-
 def _init(tmp_path: Path) -> Config:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
     cfg.ensure_dirs()
@@ -117,10 +113,8 @@ def _init(tmp_path: Path) -> Config:
     conn.close()
     return cfg
 
-
 def _csv_rows(text: str) -> dict[str, dict[str, str]]:
     return {r["PAN"]: r for r in csv.DictReader(io.StringIO(text))}
-
 
 def test_ledger_records_named_split(tmp_path: Path) -> None:
     cfg = _init(tmp_path)
@@ -134,7 +128,6 @@ def test_ledger_records_named_split(tmp_path: Path) -> None:
         taxable=Decimal("5000.00"), exempt=Decimal("55000.00")
     )
     assert splits[PAN_EXEMPT] == FyInterestSplit(taxable=Decimal("0"), exempt=Decimal("15000"))
-
 
 def test_compute_income_and_csv_keep_unequal_split(tmp_path: Path) -> None:
     cfg = _init(tmp_path)
@@ -171,7 +164,6 @@ def test_compute_income_and_csv_keep_unequal_split(tmp_path: Path) -> None:
     assert rows[PAN_EXEMPT]["Exempt Amount (INR)"] == "15000.00"
     assert rows[PAN_EXEMPT]["Tax Classification"] == "exempt"
 
-
 def test_income_api_and_csv_endpoint_keep_unequal_split(tmp_path: Path) -> None:
     cfg = _init(tmp_path)
     conn = connect_rw(cfg.db_path)
@@ -203,38 +195,11 @@ def test_income_api_and_csv_endpoint_keep_unequal_split(tmp_path: Path) -> None:
     assert rows[PAN_EXEMPT]["Taxable Amount (INR)"] == "0.00"
     assert rows[PAN_EXEMPT]["Exempt Amount (INR)"] == "15000.00"
 
-
 def _tool_payload(res: object) -> object:
     sc = getattr(res, "structured_content", None)
     if isinstance(sc, dict) and "result" in sc:
         return sc["result"]
     return sc
-
-
-def test_mcp_income_summary_keeps_unequal_split(tmp_path: Path) -> None:
-    cfg = _init(tmp_path)
-    mcp = create_mcp_server(cfg)
-
-    def call(args: dict[str, str]) -> dict:
-        out = _tool_payload(asyncio.run(mcp.call_tool("get_income_summary", args)))
-        assert isinstance(out, dict)
-        return out
-
-    split = call({"pan": PAN_SPLIT, "fy": FY})
-    assert split["taxable_interest"] == "5000.00"
-    assert split["exempt_interest"] == "55000.00"
-    assert split["by_instrument"][0]["taxable_amount"] == "5000.00"
-    assert split["by_instrument"][0]["exempt_amount"] == "55000.00"
-
-    exempt = call({"pan": PAN_EXEMPT, "fy": FY})
-    assert exempt["taxable_interest"] == "0.00"
-    assert exempt["exempt_interest"] == "15000.00"
-
-    family = call({"fy": FY})
-    assert family["taxable_interest"] == "5000.00"
-    assert family["exempt_interest"] == "70000.00"
-
-
 def test_income_default_fy_follows_the_clock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """With no `fy`, /api/income uses the current IST FY, not a hard-coded one."""
     cfg = _init(tmp_path)
@@ -262,9 +227,7 @@ def test_income_default_fy_follows_the_clock(tmp_path: Path, monkeypatch: pytest
     assert r.json()["fy"] == FY
     assert r.json()["taxable_interest"] == "5000.00"
 
-
 PAN = "QQQQQ1111Q"
-
 
 @pytest.fixture
 def env(
@@ -285,7 +248,6 @@ def env(
     with client:
         yield cfg, conn, client
     conn.close()
-
 
 def _add(
     conn: sqlite3.Connection, kind: str, rows: list[tuple[str, str, str]], price: str | None = None
@@ -314,23 +276,13 @@ def _add(
                 (inst, price),
             )
 
-
-def _shown(cfg: Config, client: TestClient, pid: str | None, bucket: str) -> tuple[str, str, str]:
-    """The percentage on Overview, in MCP, and as the Holdings page adds it up."""
+def _shown(cfg: Config, client: TestClient, pid: str | None, bucket: str) -> tuple[str, str]:
     scope = {"bucket": bucket} | ({"pan_id": pid} if pid else {})
     overview = client.get("/api/overview", params=scope | {"period": "1Y"}).json()
-    args = {"bucket": bucket} | ({"pan": PAN} if pid else {})
-    answer = asyncio.run(create_mcp_server(cfg).call_tool("get_overview", args))
-    mcp = answer.structured_content
-    assert mcp is not None
     rows = client.get("/api/holdings", params=scope).json()
     cost = sum(Decimal(h["cost_basis"]) for h in rows)
     gain = sum(Decimal(h["unrealized_gain"]) for h in rows)
-    return (
-        overview["total_gain_pct"],
-        mcp.get("result", mcp)["unrealized_gain_pct"],
-        f"{gain / cost * 100:.1f}",
-    )
+    return overview["total_gain_pct"], f"{gain / cost * 100:.1f}"
 
 
 @pytest.mark.parametrize(
@@ -349,5 +301,5 @@ def test_gain_percentage_counts_epf_and_ppf_contributions(
     for kind in kinds:
         _add(conn, kind, [("CONTRIBUTION", "2026-01-10", "100"), ("INTEREST", "2026-03-31", "10")])
     for pid in (pan_ids(conn)[PAN], None):  # the person, and the family
-        assert _shown(cfg, client, pid, "all") == (everything,) * 3
-        assert _shown(cfg, client, pid, "fixed_gold") == ("10.0",) * 3
+        assert _shown(cfg, client, pid, "all") == (everything,) * 2
+        assert _shown(cfg, client, pid, "fixed_gold") == ("10.0",) * 2

@@ -16,13 +16,14 @@ Supported files:
 
 - Password-protected **CAMS / KFintech mutual-fund CAS PDFs**
 - **NSDL / CDSL demat CAS PDFs**
+- **HDFC Securities Equity Trade Report / AGTS CSV**
 - **Zerodha Console Tradebook CSV/XLSX**
 - **CDSL Easi DPC9 and UDiFF CSV**
 - Universal **Chavanni CSV** and column-mapped CSV/Excel files
 
 ### Preview and commit
 
-Inbox & Sync previews a file before anything is written. The preview reports `+ New`, `= Duplicate`, `Already counted`, `≈ Settles existing broker trades`, `? Needs answer`, and `! Conflict` rows, plus the account/PAN routing. Commit is refused until required answers are chosen.
+Inbox & Sync previews a file before anything is written. HDFC Securities Equity Trade Report / AGTS CSV files are detected as HDFC Securities tradebooks; the parser reads the report's trade rows and charge columns. The account is identified as HDFC Securities. As with every import, inspect the detected account, PAN routing, dates, quantities, prices and fees before committing. The preview reports `+ New`, `= Duplicate`, `Already counted`, `≈ Settles existing broker trades`, `? Needs answer`, and `! Conflict` rows, plus the account/PAN routing. Commit is refused until required answers are chosen.
 
 - **Passwords:** encrypted saved CAS passwords are stored locally and can unlock later files. PDFs and workbooks are parsed in a bounded child process, so a damaged or oversized file returns a plain error without taking down the server.
 - **Duplicates and conflicts:** matching rows are detected across repeated statements and files. Conflicts show the differing old and new values; skipped conflict choices are remembered and shown as "skipped before" on later imports.
@@ -89,5 +90,5 @@ Tax rules, evidence levels and known differences are documented in [Tax rules](t
 - **Family:** add or edit PANs and labels, choose the primary PAN, and manage account ownership.
 - **Accounts and links:** each account shows its owner's masked PAN. Broker accounts can be assigned to a demat ("Settles into"), and mutual-fund broker-to-folio links can be chosen per broker account and fund, or explicitly marked "these are separate units". Chavanni never guesses these links where doing so would change figures; Data Health asks only when a choice matters.
 - **Sync & Backups:** per-feed schedule and enable/disable controls, feed staleness thresholds, per-holding price lookups toggle, backup and restore, second backup folder, encrypted full backup download, raw statement storage info, and ignored instruments.
-- **Security & Secrets:** passkeys, recovery key regeneration, active sessions (sign out one or all others), encrypted secrets, and MCP tokens with expiry and optional PAN limits.
+- **Security & Secrets:** passkeys, recovery key regeneration, active sessions (sign out one or all others), encrypted secrets.
 - **Appearance:** light, dark or system theme. The design system is documented in [Design language](design-language.md).

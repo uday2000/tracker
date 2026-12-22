@@ -21,7 +21,6 @@ dependencies = [
     "casparser-isin>=2024.1.1",
     "openpyxl>=3.1.5",
     "zstandard>=0.23.0",
-    "mcp>=2.0.0",
 ]
 
 [dependency-groups]

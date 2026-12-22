@@ -14,7 +14,7 @@ JSON described below.
   asset class and tier.
 - **Account (`kind = 'nps'`).** One account per PRAN and tier. `institution` is `NPS Tier I`
   or `NPS Tier II` and `external_id` is the 12-character PRAN. A PRAN is a personal number:
-  screens, previews, logs, errors and MCP output mask it to `******XXXX` (last four
+  screens, previews, logs, errors and API output mask it to `******XXXX` (last four
   characters only); the raw value stays in the database and in the full ledger archive so a
   restore brings the account back.
 - **Contributions.** Stored as `BUY` events with units (and an amount equal to units × NAV).
@@ -77,7 +77,7 @@ JSON described below.
   exports and imports them.
 - **Returns.** After a scheme change, a scheme's own XIRR is left out with the reason
   "units moved between NPS schemes" (`nps_scheme_change`), shown in the holding, NPS panel,
-  API and MCP. Person, family and whole NPS bucket returns still count both sides of the
+  API. Person, family and whole NPS bucket returns still count both sides of the
   move. A contribution cannot silently change an existing scheme's manager or asset class;
   `DIVIDEND` and `INTEREST` for NPS are refused; contribution amounts use the same plain
   decimal limits as other event forms, names are length-limited with no control characters,
@@ -102,7 +102,7 @@ NPS withdrawals, exit and annuity tax, and Tier II sales are **not supported**. 
 shows **"NPS tax isn't supported yet"** and never a figure or ₹0 as if it were known. NPS is
 left out of realized capital gains, loss set-off, harvesting suggestions and bonus stripping.
 Tier I is marked **Locked** and no screen offers to take money out of it. The holding detail,
-NPS panel, tax report row and MCP output carry the same wording.
+NPS panel, tax report row and API output carry the same wording.
 
 ## Official bulk NAV source (off by default)
 

@@ -93,7 +93,11 @@ def write_active_mode(config: Config, mode: str) -> None:
     tmp = config.data_dir / f".{ACTIVE_MODE_FILENAME}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
         ensure_private_dir(config.data_dir)
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, PRIVATE_FILE_MODE)
+        fd = os.open(
+            tmp,
+            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0),
+            PRIVATE_FILE_MODE,
+        )
         try:
             os.write(fd, (mode + "\n").encode("ascii"))
             os.fsync(fd)
@@ -252,7 +256,11 @@ def _write_sample_marker(sdir: Path) -> None:
     marker = sdir / SAMPLE_MARKER_FILENAME
     tmp = sdir / f".{SAMPLE_MARKER_FILENAME}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, PRIVATE_FILE_MODE)
+        fd = os.open(
+            tmp,
+            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0),
+            PRIVATE_FILE_MODE,
+        )
         try:
             os.write(fd, SAMPLE_MARKER_CONTENT.encode("ascii"))
             os.fsync(fd)

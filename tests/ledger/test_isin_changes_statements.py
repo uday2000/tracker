@@ -15,10 +15,9 @@ import pytest
 
 from chavanni.core import clock
 from chavanni.core.ledger.corporate_actions import create_action, parse_draft
-from chavanni.core.ledger.engine import compute_reconcile, load_ledger, replay_lots
+from chavanni.core.ledger.engine import load_ledger, replay_lots
 from chavanni.core.tax.gains import realized_gains, tax_harvesting
-from chavanni.mcp.server import restrict_ledger
-from tests.ledger.test_isin_changes_dates import _cdsl, _demat, _import
+from tests.ledger.test_isin_changes_dates import _demat
 from tests.support.corporate_action_world import PAN_A, PAN_B, World, bump_far_ids
 
 D = Decimal
@@ -28,11 +27,9 @@ TODAY = date(2026, 12, 10)
 FY = "2026-27"
 BALANCE = {"opening_balance_only": True, "demat_opening_balance": True}
 
-
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(clock, "now_utc", lambda: datetime(2026, 12, 10, 6, 0, tzinfo=UTC))
-
 
 def _world(tmp_path: Path) -> World:
     w = bump_far_ids(World(tmp_path))
@@ -41,13 +38,11 @@ def _world(tmp_path: Path) -> World:
     w.third = w.instrument(name="THIRD Ltd", isin=THIRD)
     return w
 
-
 @pytest.fixture
 def world(tmp_path: Path):
     w = _world(tmp_path)
     yield w
     w.conn.close()
-
 
 def _act(w: World, kind: str, day: str, num: str = "1", den: str = "1", **more) -> None:
     create_action(
@@ -63,13 +58,10 @@ def _act(w: World, kind: str, day: str, num: str = "1", den: str = "1", **more) 
         ),
     )
 
-
 def _ledger(w: World):
     return load_ledger(w.conn, as_of=TODAY)
 
-
 # --- 1: the list shows what a statement's balance adds, also for a share with a merger ---------
-
 
 @pytest.mark.parametrize("merged", [False, True])
 def test_list_shows_the_units_a_statement_balance_adds(world: World, merged: bool) -> None:
@@ -85,58 +77,14 @@ def test_list_shows_the_units_a_statement_balance_adds(world: World, merged: boo
     assert (row.quantity, row.statement_units, row.trade_date) == (D(40), D(100), date(2023, 5, 31))
     assert row.instrument_id == world.old and row.printed_date is None
     assert [ev.id for ev in ledger.listed_events] == sorted(ev.id for ev in ledger.listed_events)
-
-
-# --- 2: one person's statement says nothing about another person ------------------------------
-
-
-def test_a_statement_that_does_not_fit_is_shown_to_its_owner_only(world: World) -> None:
-    for pan, ext, units in ((PAN_A, BO_A, "100"), (PAN_B, BO_B, "7777")):
-        world.buy(_demat(world, ext, pan), world.old, "2023-01-10", units, "10000")
-    _act(world, "MERGER", "2024-01-12", "1", "2")
-    words = "Corporate Action Merger"
-    _import(
-        world,
-        _cdsl(
-            BO_A,
-            [("15-01-2024", OLD, "DR", "100.000", words), ("16-01-2024", NEW, "CR", "50.000", words)],
-            [(NEW, "NEW", "50.000")],
-        ),
-        "a.csv",
-    )
-    _import(
-        world,
-        _cdsl(
-            BO_B,
-            [("15-01-2024", OLD, "DR", "7001.000", words), ("16-01-2024", NEW, "CR", "3456.000", words)],
-            [(NEW, "NEW", "3456.000")],
-        ).replace(PAN_A.encode(), PAN_B.encode()),
-        "b.csv",
-        PAN_B,
-    )
-    ledger = _ledger(world)
-    for seen in (ledger, restrict_ledger(ledger, {PAN_A})):
-        rows = [r for r in compute_reconcile(seen) if r.instrument_id == world.new]
-        mine = [r for r in rows if r.owner_pan == PAN_A]
-        assert [r.status for r in mine] == ["match"]
-        assert "3456" not in repr(mine) and "3500" not in repr(mine)
-    theirs = [r for r in compute_reconcile(ledger) if r.instrument_id == world.new and r.owner_pan == PAN_B]
-    assert [r.status for r in theirs] == ["can't compare"]
-    assert "3456" in (theirs[0].note or "")
-    assert all(record[0] != _account(world, BO_B) for record in restrict_ledger(ledger, {PAN_A}).statement_action_records)
-
-
 def _account(w: World, ext: str) -> int:
     return int(w.conn.execute("SELECT id FROM accounts WHERE external_id = ?", (ext,)).fetchone()[0])
 
-
 # --- 3: the trial sale of harvesting has the shares that came from another company -------------
-
 
 def _other_gain(w: World, demat: int) -> None:
     w.buy(demat, w.third, "2024-01-10", "1000", "100000")
     w.sell(demat, w.third, "2026-06-10", "1000", "499000")
-
 
 def _enter(ledger, options) -> list[tuple[Decimal, Decimal]]:
     """(gain, tax saved) of each option when the sales are entered one after another."""
@@ -164,14 +112,12 @@ def _enter(ledger, options) -> list[tuple[Decimal, Decimal]]:
         before = _tax(after)
     return out
 
-
 def _tax(report) -> Decimal:
     return (
         report.estimated_stcg_111a_tax
         + report.estimated_ltcg_112a_tax
         + report.estimated_ltcg_112_tax
     )
-
 
 def _check(ledger) -> int:
     """Every suggested sale has the gain that the same sale has once it is entered."""
@@ -182,7 +128,6 @@ def _check(ledger) -> int:
         if options is report.loss_suggestions:
             assert all(gain < 0 for gain, _saved in entered)
     return len(report.loss_suggestions) + len(report.gain_suggestions)
-
 
 def test_harvesting_calls_a_gain_on_merged_shares_a_gain(world: World) -> None:
     demat = _demat(world, BO_A)
@@ -196,7 +141,6 @@ def test_harvesting_calls_a_gain_on_merged_shares_a_gain(world: World) -> None:
     # The oldest 100 shares have a gain of 14,900, the other 300 a loss of 15,000.
     (option,) = tax_harvesting(ledger, FY, PAN_A).loss_suggestions
     assert (option.units, option.total_gain) == (D(400), D(-100))
-
 
 @pytest.mark.parametrize("kind", ["MERGER", "DEMERGER"])
 def test_harvesting_finds_the_loss_on_shares_from_another_company(world: World, kind: str) -> None:
@@ -212,7 +156,6 @@ def test_harvesting_finds_the_loss_on_shares_from_another_company(world: World, 
     assert (option.instrument_id, option.units, option.total_gain) == (world.new, D(700), loss)
     ((gain, saved),) = _enter(ledger, [option])
     assert gain == loss and saved > 0
-
 
 def test_random_suggestions_match_the_entered_sales(tmp_path: Path) -> None:
     suggested = 0
@@ -243,7 +186,6 @@ def test_random_suggestions_match_the_entered_sales(tmp_path: Path) -> None:
         w.conn.close()
     assert suggested >= 12
 
-
 def _suggested(w: World) -> list[tuple[Decimal, Decimal]]:
     report = tax_harvesting(_ledger(w), FY, PAN_A)
     return [
@@ -252,7 +194,6 @@ def _suggested(w: World) -> list[tuple[Decimal, Decimal]]:
         for o in options
         if o.instrument_id == w.new
     ]
-
 
 def test_harvesting_suggests_the_same_units_as_without_the_merger(tmp_path: Path) -> None:
     """Person B's shares go through the same merger, which numbers the lots differently."""

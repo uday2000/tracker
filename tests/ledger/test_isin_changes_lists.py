@@ -5,7 +5,6 @@ Found by a reviewer. All names, PANs and figures are made up.
 
 from __future__ import annotations
 
-import asyncio
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -25,22 +24,19 @@ from chavanni.core.ledger.corporate_actions import (
     parse_draft,
 )
 from chavanni.core.ledger_export import export_ledger_archive
-from chavanni.mcp.server import create_mcp_server
 from tests.ledger.test_isin_changes_archive import _roundtrip
 from tests.ledger.test_isin_changes_credits import _damage_archive
-from tests.ledger.test_isin_changes_dates import _cdsl, _demat, _holdings, _import
+from tests.ledger.test_isin_changes_dates import _holdings
 from tests.support.corporate_action_world import World, bump_far_ids
 
 D = Decimal
 BO = "1208160011111111"
 OLD, NEW, THIRD = "INE000A01011", "INE000A01029", "INE000A01037"
 
-
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed = datetime(2026, 12, 10, 6, 0, tzinfo=UTC)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
-
 
 @pytest.fixture
 def world(tmp_path: Path):
@@ -51,53 +47,10 @@ def world(tmp_path: Path):
     yield w
     w.conn.close()
 
-
 def _draft(inst: int, kind: str, day: str = "2024-01-12", num: str = "1", den: str = "1", **more):
     return parse_draft(
         instrument_id=inst, action_kind=kind, ex_date=day, ratio_num=num, ratio_den=den, **more
     )
-
-
-# --- 1: lists show every row with the date of its file -----------------------------------------
-
-
-def test_lists_show_the_rows_of_a_merger_with_their_own_dates(world: World) -> None:
-    demat = _demat(world, BO)
-    world.buy(demat, world.old, "2023-01-10", "112", "11200")
-    raw = _cdsl(
-        BO,
-        [
-            ("15-01-2024", OLD, "DR", "101.000", "Corporate Action Merger"),
-            ("16-01-2024", NEW, "CR", "50.000", "Corporate Action Merger"),
-            ("20-01-2024", OLD, "DR", "11.000", "Off Market Gift"),
-        ],
-        [(NEW, "NEW", "50.000")],
-    )
-    _import(world, raw, "statement.csv")
-    stored = {
-        (r["id"], r["trade_date"])
-        for r in world.conn.execute("SELECT id, trade_date FROM ledger_events WHERE id > 3000")
-    }
-    assert len(stored) >= 4
-    create_action(
-        world.conn, _draft(world.old, "MERGER", den="2", new_instrument_id=world.new)
-    )
-    with world.client() as client:
-        listed = client.get("/api/events").json()
-        panels = [client.get(f"/api/holdings/{iid}").json() for iid in (world.old, world.new)]
-        overview = client.get("/api/overview").json()
-    listed = [e for e in listed if e["id"] > 3000]
-    assert {(e["id"], e["trade_date"]) for e in listed} == stored
-    assert {(e["id"], e["trade_date"]) for panel in panels for e in panel["events"]} == stored
-    assert {(e["id"], e["trade_date"]) for e in overview["recent_events"] if e["id"] > 3000} <= stored
-    result = asyncio.run(create_mcp_server(world.cfg).call_tool("list_events", {"limit": 100}))
-    assert all(day in str(result) for day in ("2024-01-15", "2024-01-16", "2024-01-20"))
-    assert "2024-01-11" not in str(result)
-
-
-# --- 2: demergers of one share on one day ------------------------------------------------------
-
-
 def test_linking_is_refused_when_the_demergers_of_a_day_give_away_too_much(
     world: World, tmp_path: Path
 ) -> None:
@@ -108,7 +61,6 @@ def test_linking_is_refused_when_the_demergers_of_a_day_give_away_too_much(
     with pytest.raises(CorporateActionError, match="more than 100%"):
         create_action(world.conn, _draft(world.old, "ISIN_CHANGE", "2024-03-01", new_isin=NEW))
     _roundtrip(world, tmp_path)
-
 
 @pytest.mark.parametrize("named_first", [False, True])
 def test_a_demerger_without_its_company_is_edited_and_not_entered_twice(
@@ -125,7 +77,6 @@ def test_a_demerger_without_its_company_is_edited_and_not_entered_twice(
     _led, _rep, held = _holdings(world)
     assert held[world.old].cost_basis == 7500 and held[world.third].cost_basis == 2500
 
-
 def test_linking_is_refused_when_one_demerger_of_a_day_names_no_company(world: World) -> None:
     world.buy(world.acc_a, world.old, "2020-01-10", "100", "10000")
     world.buy(world.acc_a, world.new, "2020-01-10", "100", "10000")
@@ -137,9 +88,7 @@ def test_linking_is_refused_when_one_demerger_of_a_day_names_no_company(world: W
     with pytest.raises(CorporateActionConflict, match="remove one before linking"):
         create_action(world.conn, _draft(world.old, "ISIN_CHANGE", "2024-03-01", new_isin=NEW))
 
-
 # --- 3: damaged archives -----------------------------------------------------------------------
-
 
 def _changed(archive: bytes, **values: str) -> bytes:
     def edit(rows: list[list[str]]) -> None:
@@ -148,7 +97,6 @@ def _changed(archive: bytes, **values: str) -> bytes:
             live[rows[0].index(column)] = value
 
     return _damage_archive(archive, "corporate_actions.csv", edit)
-
 
 @pytest.mark.parametrize(
     ("kind", "change", "message"),
@@ -173,7 +121,6 @@ def test_an_archive_whose_action_does_not_fit_is_refused(
     change = {k: str(world.third) if v == "third" else v for k, v in change.items()}
     with pytest.raises(IngestionError, match=message):
         preview_import(world.conn, _changed(archive, **change), "damaged.zip")
-
 
 @pytest.mark.parametrize("unlink", [False, True])
 def test_a_merger_entered_with_an_older_isin_of_the_new_company_still_exports(

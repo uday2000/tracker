@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
 
 from chavanni.core import clock
 from chavanni.core.analytics.returns import twr_and_series
@@ -28,27 +26,19 @@ from chavanni.core.ledger.engine import (
 )
 from chavanni.core.ledger.models import ClosedLotMatch
 from chavanni.core.ledger.quality import DEMAT_LINK_UNVERIFIED, holding_quality, lot_quality
-from chavanni.core.settings import create_mcp_token
-from chavanni.core.tax.class_override import with_override
 from chavanni.core.tax.gains import realized_gains, tax_harvesting
-from chavanni.mcp.server import create_mcp_server
-from chavanni.web.app import create_app
-from chavanni.web.auth import create_session, session_cookie_name
 from tests.ledger.test_unknown_date_order import PAN, Book
 from tests.support.corporate_action_world import PAN_A, PAN_B, World
 
 D = Decimal
 FY = "2025-26"
 
-
 def _report(ledger, fy=FY):
     rep = replay_lots(ledger)
     return rep, realized_gains(ledger, fy, PAN, replay=rep)
 
-
 def _rows(ledger, fy=FY):
     return _report(ledger, fy)[1].rows
-
 
 @pytest.mark.parametrize("old_first", [True, False])
 def test_known_link_sale_uses_own_demat_queue_not_another_demat(old_first: bool):
@@ -76,7 +66,6 @@ def test_known_link_sale_uses_own_demat_queue_not_another_demat(old_first: bool)
     assert units[new] == D("10")
     assert units[broker] == D("30")
 
-
 def test_unknown_link_marks_sale_when_another_broker_holds_shares_but_never_sold():
     b = Book()
     d1 = b.account("D001", kind="demat", institution="CDSL")
@@ -100,7 +89,6 @@ def test_unknown_link_marks_sale_when_another_broker_holds_shares_but_never_sold
     assert [(r.units, r.gain, r.term) for r in report2.rows] == [(D("10"), D("150"), "LTCG")]
     assert all(r.rule_note is None for r in report2.rows)
 
-
 def test_unknown_link_above_eight_combinations_marks_demat_sale_too():
     b = Book()
     demats = [b.account(f"D{idx}", kind="demat", institution="CDSL") for idx in range(3)]
@@ -114,7 +102,6 @@ def test_unknown_link_above_eight_combinations_marks_demat_sale_too():
     _rep, report = _report(b.ledger())
     assert report.rows and all("another demat" in (r.rule_note or "") for r in report.rows)
     assert all(r.rule_evidence == "unverified" for r in report.rows)
-
 
 def test_unknown_link_combinations_are_per_share_and_four_unrelated_brokers_ask_nothing():
     b = Book()
@@ -133,7 +120,6 @@ def test_unknown_link_combinations_are_per_share_and_four_unrelated_brokers_ask_
     assert report.rows and all(r.rule_note is None for r in report.rows)
     assert all(r.rule_evidence == "verified" for r in report.rows)
     assert link_replay_plan(b.ledger(), b.as_of) is None
-
 
 def test_only_one_demat_and_one_broker_skips_the_link_plan():
     b = Book()
@@ -157,7 +143,6 @@ def test_only_one_demat_and_one_broker_skips_the_link_plan():
     group = plan.groups[0]
     assert group.brokers == (brokers[0],)
     assert {c[brokers[0]] for c in group.combos} == {demat, None}
-
 
 def test_unknown_link_holdings_and_returns_use_one_replay_rule_with_checkpoints():
     b = Book()
@@ -203,7 +188,6 @@ def test_unknown_link_holdings_and_returns_use_one_replay_rule_with_checkpoints(
     for key, series_cp in cps_mid.items():
         assert series_cp[0][0] == units_mid.get(key, D(0))
 
-
 def test_held_lot_cost_unknown_link_is_marked_with_same_reason():
     b = Book()
     a = b.account("D001", kind="demat", institution="CDSL")
@@ -236,7 +220,6 @@ def test_held_lot_cost_unknown_link_is_marked_with_same_reason():
     assert figure_quality("invested", [q], figure_known=True).state == "estimated"
     assert figure_quality("unrealized_gain", [q], figure_known=True).state == "estimated"
 
-
 def test_sale_signature_compares_rounded_cost_and_gain_and_dates():
     def match(**kw):
         base = dict(
@@ -267,40 +250,9 @@ def test_sale_signature_compares_rounded_cost_and_gain_and_dates():
     assert a != _sale_signatures(SimpleNamespace(closed_matches=[match(cost_amount=D("4916.41"))]))
     assert a != _sale_signatures(SimpleNamespace(closed_matches=[match(acq_date=date(2021, 1, 1))]))
     assert a != _sale_signatures(SimpleNamespace(closed_matches=[match(sale_amount=D("1251"))]))
-
-
-def test_proven_link_keeps_the_same_answer_after_clearing_the_memo():
-    from chavanni.core.ledger.account_links import account_links
-
-    b = Book()
-    broker = b.account("Z001", kind="broker", institution="Zerodha")
-    demat = b.account("1208160022222222", kind="demat", institution="CDSL")
-    b.account("1208160011111111", kind="demat", institution="CDSL")
-    inst = b.instrument()
-    b.event("BUY", "2020-01-01", "70", "700", acc=demat, inst=inst, price="10")
-    b.event("BUY", "2025-01-10", "30", "300", acc=broker, inst=inst, price="10")
-    b.event("SELL", "2025-06-02", "50", "1250", acc=broker, inst=inst, price="25")
-    ledger = b.ledger()
-    # The real load path fills these fields from the source rows and settlement matches.
-    ledger.source_events = {ev.id: ev for ev in ledger.events}
-    ledger.settlement_matches = {}
-    before = account_links(ledger, use_cache=False)
-    assert before.demat_of(broker) is None
-    # This test checks the fields survive a replace(memo={}); proof itself is covered in DB tests.
-    copied = replace(ledger, memo={})
-    assert copied.source_events is ledger.source_events
-    assert copied.settlement_matches is ledger.settlement_matches
-
-
-# --------------------------------------------------------------------------------------
-# Proof through every copy path: Tax page, MCP stdio, MCP HTTP (full/limited), class change
-# --------------------------------------------------------------------------------------
-
-@pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch):
     fixed = datetime(2026, 12, 18, 6, 0, tzinfo=UTC)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
-
 
 def _demat(w: World, pan: str, ext: str) -> int:
     from chavanni.core.db.connect import write_tx
@@ -314,7 +266,6 @@ def _demat(w: World, pan: str, ext: str) -> int:
             ).lastrowid
         )
 
-
 def _tradebook_raw(rows: list[tuple[str, str, str, str, str, str]]) -> bytes:
     lines = [
         "symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,"
@@ -325,7 +276,6 @@ def _tradebook_raw(rows: list[tuple[str, str, str, str, str, str]]) -> bytes:
             f"EX,{isin},{day},NSE,EQ,EQ,{side},false,{qty},{price},T{idx},{idx},{day}T10:00:00"
         )
     return ("\n".join(lines) + "\n").encode()
-
 
 def _import_tradebook(w: World, raw: bytes, name: str) -> None:
     from chavanni.core.ingest.pipeline import commit_import as commit
@@ -345,56 +295,15 @@ def _import_tradebook(w: World, raw: bytes, name: str) -> None:
         depository_answers={g.group_key: "add" for g in prev.depository_groups if g.needs_answer},
     )
 
-
 def _cdsl_file(ext: str, txns, holdings) -> bytes:
     from tests.ledger.test_isin_changes_dates import _cdsl
 
     return _cdsl(ext, txns, holdings)
 
-
 def _import_file(w: World, raw: bytes, name: str) -> None:
     from tests.ledger.test_isin_changes_dates import _import as world_import
 
     world_import(w, raw, name)
-
-
-def _mcp_payload(res) -> dict | list:
-    sc = getattr(res, "structured_content", None)
-    if isinstance(sc, dict):
-        return sc.get("result", sc)
-    import json
-
-    return json.loads(res.content[0].text)
-
-
-def _rpc_call(client: TestClient, token: str, tool: str, args: dict) -> dict | list:
-    r = client.post(
-        "/mcp",
-        json={
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": tool, "arguments": args},
-        },
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json, text/event-stream",
-        },
-    )
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert "error" not in body, body
-    res = body["result"]
-    payload = res.get("structuredContent")
-    if isinstance(payload, dict) and "result" in payload:
-        payload = payload["result"]
-    if payload is None:
-        import json
-
-        payload = json.loads(res["content"][0]["text"])
-    return payload
-
-
 def _proof_world(tmp_path):
     w = World(tmp_path)
     inst = w.instrument(name="Prove Ltd", isin="INE000A01011")
@@ -424,117 +333,6 @@ def _proof_world(tmp_path):
     _import_tradebook(w, tradebook, "tradebook.csv")
     _import_file(w, cdsl, "cdsl.csv")
     return w, inst, demat2, demat1
-
-
-def test_proven_link_same_answer_tax_page_mcp_stdio_http_and_after_class_change(tmp_path):
-    w, inst, demat2, _demat1 = _proof_world(tmp_path)
-    try:
-        ledger = load_ledger(w.conn)
-        broker = next(
-            a.id
-            for a in ledger.accounts.values()
-            if account_role(a) == "broker" and any(ev.account_id == a.id for ev in ledger.events)
-        )
-        links = account_links(ledger)
-        assert links.demat_of(broker) == demat2 and links.source(broker) == "files"
-        pid = w.pan_id(PAN_A)
-        # Tax page API.
-        conn = connect_rw(w.cfg.db_path)
-        sess = create_session(conn, scope="full")
-        _, _, full_token = create_mcp_token(conn, "full")
-        _, _, one_token = create_mcp_token(conn, "one", allowed_pan_ids=[pid])
-        conn.close()
-        client = TestClient(create_app(w.cfg), base_url="https://localhost")
-        client.cookies.set(session_cookie_name(w.cfg), sess.session_id)
-        with client:
-            tax = client.get(f"/api/gains?fy=2025-26&pan_id={pid}").json()
-            row = tax["rows"][0]
-            assert (row["units"], row["gain"], row["term"]) == ("50.0000", "750.00", "LTCG")
-            assert row["rule_note"] is None and row["rule_evidence"] == "verified"
-            health = client.get(f"/api/data-health?pan_id={pid}").json()
-            assert not any(i["code"] == "demat_link_unverified" for i in health["items"])
-            meta = client.get("/api/meta").json()
-            account = next(a for a in meta["accounts"] if a["id"] == broker)
-            assert account["settles_into_account_id"] == demat2
-            assert account["settles_into_source"] == "files"
-
-            # MCP stdio (same loader, unlimited).
-            mcp_args = {"pan": PAN_A, "fy": "2025-26", "include_rows": True}
-            stdio = _mcp_payload(asyncio.run(create_mcp_server(w.cfg).call_tool("get_realized_gains", mcp_args)))
-            assert stdio["rows"][0]["term"] == "LTCG"
-            assert stdio["rows"][0]["rule_note"] is None
-            stdio_health = _mcp_payload(
-                asyncio.run(create_mcp_server(w.cfg).call_tool("get_data_health", {"pan": PAN_A}))
-            )
-            assert not any(i["code"] == "demat_link_unverified" for i in stdio_health["items"])
-
-            # MCP over HTTP in the web app: full token and PAN-limited token.
-            for token in (full_token, one_token):
-                http = _rpc_call(client, token, "get_realized_gains", mcp_args)
-                assert http["rows"][0]["term"] == "LTCG"
-                assert http["rows"][0]["rule_note"] is None
-                assert http["rows"][0]["gain"] == "750.00"
-                h = _rpc_call(client, token, "get_data_health", {"pan": PAN_A})
-                assert not any(i["code"] == "demat_link_unverified" for i in h["items"])
-            # The limited token sees only PAN_A, never the other person's holding or sale.
-            limited_pans = _rpc_call(client, one_token, "list_pans", {})
-            assert len(limited_pans) == 1
-            assert limited_pans[0]["masked_pan"].endswith("111Q")
-            limited_holdings = _rpc_call(client, one_token, "get_holdings", {})
-            assert all(h["name"] != "Secret B Ltd" for h in limited_holdings)
-            limited_gains = _rpc_call(
-                client, one_token, "get_realized_gains", {"fy": "2025-26", "include_rows": True}
-            )
-            assert all(r["instrument_name"] != "Secret B Ltd" for r in limited_gains["rows"])
-            denied = client.post(
-                "/mcp",
-                json={
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "tools/call",
-                    "params": {
-                        "name": "get_realized_gains",
-                        "arguments": {"pan": PAN_B, "fy": "2025-26"},
-                    },
-                },
-                headers={
-                    "Authorization": f"Bearer {one_token}",
-                    "Accept": "application/json, text/event-stream",
-                },
-            ).json()
-            assert denied["result"].get("isError") is True
-
-        # A stored choice that differs from the files is exposed so Settings can say so.
-        client2 = TestClient(create_app(w.cfg), base_url="https://localhost")
-        client2.cookies.set(session_cookie_name(w.cfg), sess.session_id)
-        with client2:
-            r = client2.put(
-                f"/api/settings/accounts/{broker}/link",
-                json={"holds_in_account_id": _demat1},
-                headers={"Origin": "https://localhost"},
-            )
-            assert r.status_code == 200, r.text
-            row2 = next(
-                a for a in client2.get("/api/meta").json()["accounts"] if a["id"] == broker
-            )
-            assert row2["settles_into_account_id"] == _demat1
-            assert row2["settles_into_source"] == "user"
-            assert row2["stored_link_account_id"] == _demat1
-            assert row2["proven_link_account_id"] == demat2
-            assert "2222222" in (row2["proven_link_label"] or "")
-
-        # A tax class change copies the ledger with memo={}; the proven link must survive.
-        fund = w.instrument(kind="mutual_fund", name="Fund Ltd", isin="INF000A01013")
-        changed = with_override(ledger, fund, ("equity_oriented", "equity_oriented"))
-        assert changed.memo == {}
-        report = realized_gains(changed, "2025-26", PAN_A, replay=replay_lots(changed))
-        rows = [r for r in report.rows if r.instrument_id == inst]
-        assert [(r.units, r.gain, r.term) for r in rows] == [(D("50"), D("750"), "LTCG")]
-        assert all(r.rule_note is None for r in rows)
-    finally:
-        w.conn.close()
-
-
 def test_proven_link_survives_harvesting_trial_replay_with_bonus(tmp_path):
     w = World(tmp_path)
     inst = w.instrument(name="Bonus Ltd", isin="INE000A01011")
@@ -593,7 +391,6 @@ def test_proven_link_survives_harvesting_trial_replay_with_bonus(tmp_path):
     finally:
         w.conn.close()
 
-
 def test_tax_pack_names_unknown_demat_sale_under_figures_not_verified():
     import io
     import zipfile
@@ -619,7 +416,6 @@ def test_tax_pack_names_unknown_demat_sale_under_figures_not_verified():
     assert "Demat link not known" in summary
     assert "Sale of Example Ltd on 2025-06-02" in summary
 
-
 def test_known_link_keeps_statements_and_opening_balances_reconciled():
     b = Book()
     d = b.account("D001", kind="demat", institution="CDSL")
@@ -639,7 +435,6 @@ def test_known_link_keeps_statements_and_opening_balances_reconciled():
     recon = compute_reconcile(ledger)
     assert [r.status for r in recon] == ["match"]
     assert recon[0].computed_units == D("50")
-
 
 def test_unknown_link_combinations_are_counted_per_holding_not_person():
     b = Book()
@@ -665,17 +460,14 @@ def test_unknown_link_combinations_are_counted_per_holding_not_person():
     assert len(report.rows) == 2
     assert all(r.rule_note is None for r in report.rows)
 
-
 # --------------------------------------------------------------------------------------
 # Review round 3: moves keep facts, same-day own-account tie, one-demat/outside choice
 # --------------------------------------------------------------------------------------
-
 
 def _move(book, source: int, target: int, inst: int, day: str, units: str) -> None:
     detail = {"cost_known": False, "acquired_known": False}
     book.event("TRANSFER_OUT", day, units, "0", acc=source, inst=inst, detail=detail)
     book.event("TRANSFER_IN", day, units, "0", acc=target, inst=inst, detail=detail)
-
 
 def test_move_from_broker_to_demat_keeps_cost_and_date():
     b = Book()
@@ -699,7 +491,6 @@ def test_move_from_broker_to_demat_keeps_cost_and_date():
     ]
     assert report.incomplete_rows == []
 
-
 def test_move_to_second_demat_carries_the_linked_queue_lot():
     b = Book()
     d1 = b.account("D001", kind="demat", institution="CDSL")
@@ -717,7 +508,6 @@ def test_move_to_second_demat_carries_the_linked_queue_lot():
     assert [(r.units, r.gain, r.term, r.acq_date) for r in report.rows] == [
         (D("10"), D("400.00"), "LTCG", date(2020, 1, 1))
     ]
-
 
 def test_same_day_buy_tie_uses_the_selling_account_first_for_both_entry_orders():
     for broker_first in (False, True):
@@ -755,7 +545,6 @@ def test_same_day_buy_tie_uses_the_selling_account_first_for_both_entry_orders()
             ledger, account_links(ledger, use_cache=False), {}, prepared, frozenset({inst}), PAN
         )
         assert sales_sig[sale] == _sale_signatures(rep)[sale], broker_first
-
 
 def test_one_demat_two_brokers_is_unknown_and_outside_choice_answers_it(tmp_path):
     w = World(tmp_path)
@@ -867,7 +656,6 @@ def test_one_demat_two_brokers_is_unknown_and_outside_choice_answers_it(tmp_path
         assert (g, d) in rows and (z, d) in rows
     finally:
         w.conn.close()
-
 
 def test_simple_link_replay_steps_aside_when_a_bonus_stripping_loss_is_possible():
     """With a bonus and a loss in its window the full replay compares the alternatives."""

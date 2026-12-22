@@ -632,20 +632,6 @@ def test_a_split_preview_and_a_consolidation_note(world: World) -> None:
     assert reverse["units_after"] == "10" and "consolidation" in reverse["warnings"][0]
 
 
-def test_mcp_and_overview_see_the_whole_bonus_shares(world: World) -> None:
-    import asyncio
-
-    from chavanni.mcp.server import create_mcp_server
-
-    inst = world.instrument()
-    world.buy(world.acc_a, inst, "2020-01-10", "15", "15000")
-    world.price(inst, "600")
-    with world.client() as client:
-        client.post("/api/corporate-actions", json=_body(inst, ratio_den="2"), headers=ORIGIN)
-    res = asyncio.run(create_mcp_server(world.cfg).call_tool("get_lots", {}))
-    lots = res.structured_content.get("result", res.structured_content)
-    assert sorted(Decimal(lot["remaining_units"]) for lot in lots) == [Decimal(7), Decimal(15)]
-
 
 # ---------------------------------------------------------------------------------------
 # The form's words match the API's meaning

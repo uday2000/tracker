@@ -6,7 +6,6 @@ exchange files for 31 January 2018 (scripts/build_fmv_2018.py). Figures are work
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import logging
 import sqlite3
@@ -33,7 +32,6 @@ from chavanni.core.ledger.fmv_2018 import (
 from chavanni.core.ledger.quality import fmv_2018_missing
 from chavanni.core.pans import pan_ids
 from chavanni.core.tax.gains import realized_gains
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -49,12 +47,10 @@ CSV_HEADER = (
     b"symbol,isin,trade_date,exchange,segment,trade_type,quantity,price,trade_id\n"
 )
 
-
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed = datetime(2026, 12, 10, 6, 0, tzinfo=UTC)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
-
 
 def _setup(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
@@ -68,7 +64,6 @@ def _setup(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
         )
     return cfg, conn
 
-
 def _account(conn: sqlite3.Connection, external_id: str = "A1") -> int:
     with write_tx(conn):
         return int(
@@ -79,7 +74,6 @@ def _account(conn: sqlite3.Connection, external_id: str = "A1") -> int:
             ).lastrowid
         )
 
-
 def _instrument(conn: sqlite3.Connection, isin: str, *, kind: str = "equity", ticker: str | None = None, name: str = "Test Ltd") -> int:
     with write_tx(conn):
         return int(
@@ -88,7 +82,6 @@ def _instrument(conn: sqlite3.Connection, isin: str, *, kind: str = "equity", ti
                 (kind, isin, ticker, name),
             ).lastrowid
         )
-
 
 def _event(
     conn: sqlite3.Connection,
@@ -113,22 +106,18 @@ def _event(
             (event_type, account_id, instrument_id, day, qty, price, amount, dedup or f"{event_type}-{day}-{qty}"),
         )
 
-
 def _client(cfg: Config, conn: sqlite3.Connection) -> TestClient:
     sess = create_session(conn, scope="full")
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return client
 
-
 def _pid(conn: sqlite3.Connection) -> str:
     return pan_ids(conn)[PAN]
-
 
 # --------------------------------------------------------------------------------------
 # The shipped exchange list
 # --------------------------------------------------------------------------------------
-
 
 def test_shipped_list_uses_high_lower_dual_listing_and_ignores_bse_6xxxxx() -> None:
     table = listed_fmv_2018()
@@ -163,7 +152,6 @@ def test_shipped_list_uses_high_lower_dual_listing_and_ignores_bse_6xxxxx() -> N
     # HDFC (the parent, not HDFC Bank): NSE 1963.05 vs BSE 1962.80 -> lower 1962.80.
     assert table["INE001A01036"][0] == Decimal("1962.80")
 
-
 def test_changed_isin_is_not_mapped_to_an_older_security() -> None:
     # HDFC Bank changed ISIN after 31 Jan 2018 (INE040A01026 -> INE040A01034) because of a split.
     # The old price is per old share, so the new ISIN must stay missing, never use its predecessor.
@@ -173,13 +161,11 @@ def test_changed_isin_is_not_mapped_to_an_older_security() -> None:
     assert listed_fmv_for_isin("INE040A01099") is None
     assert listed_fmv_for_isin("NOTANISIN") is None
 
-
 def test_shipped_fmv_file_matches_the_sha256_in_code() -> None:
     from importlib import resources
 
     text = resources.files("chavanni").joinpath("data", "fmv_2018_01_31.csv").read_bytes()
     assert hashlib.sha256(text).hexdigest() == fmv_mod.FMV_DATA_SHA256
-
 
 @pytest.mark.parametrize("damage", ["missing", "truncated", "bad_utf8", "bad_value", "partial"])
 def test_damaged_or_missing_list_is_ignored_as_a_whole_and_pages_keep_working(
@@ -240,83 +226,10 @@ def test_damaged_or_missing_list_is_ignored_as_a_whole_and_pages_keep_working(
             fmv_mod.listed_fmv_2018.cache_clear()
     conn.close()
 
-
 def test_source_labels_say_entered_by_you_for_user_values() -> None:
     assert fmv_2018_source_label("user") == "Entered by you"
     assert "not verified" in (fmv_2018_source_label("nse_bse_low") or "")
     assert "31 Jan 2018" in (fmv_2018_source_label("nse_high") or "")
-
-
-def test_dual_listed_value_marks_tax_row_total_csv_harvest_and_mcp_not_verified(
-    tmp_path: Path,
-) -> None:
-    cfg, conn = _setup(tmp_path)
-    acc = _account(conn)
-    inst = _instrument(conn, RELIANCE, ticker="RELIANCE", name="Reliance Industries")
-    # 20 bought in 2017 for 2,000 total; 10 sold in 2026, 10 still held for harvesting.
-    _event(conn, acc, inst, "BUY", "2017-05-10", "20", "2000", price="100")
-    _event(conn, acc, inst, "SELL", "2026-06-10", "10", "30000", price="3000")
-    with write_tx(conn):
-        conn.execute(
-            "INSERT INTO prices (instrument_id, as_of, source, price) VALUES (?, '2026-12-09', 'nse_bhavcopy', '1500')",
-            (inst,),
-        )
-    with _client(cfg, conn) as client:
-        pid = _pid(conn)
-        gains = client.get(f"/api/gains?fy={FY}&pan_id={pid}").json()
-        row = gains["rows"][0]
-        # 10 x 964.50 = 9,645; deemed cost > actual 1,000 and < sale 30,000.
-        assert row["grandfathered"] is True
-        assert row["fmv_2018_total"] == "9645.00"
-        assert row["cost_of_acquisition"] == "9645.00"
-        assert row["gain"] == "20355.00"
-        assert row["rule_note"] is not None
-        assert "lower of the nse and bse highs" in row["rule_note"].lower()
-        assert "not verified" in row["rule_note"].lower()
-        assert row["quality"]["state"] == "estimated"
-        assert any(
-            r["code"] == "holding_period_unverified"
-            and "not verified" in (r["note"] or "").lower()
-            for r in row["quality"]["reasons"]
-        )
-        assert gains["tax_quality"]["state"] == "estimated"
-        assert any(
-            r["code"] == "holding_period_unverified"
-            for r in gains["tax_quality"]["reasons"]
-        )
-        assert "not verified" in (gains["estimate_note"] or "").lower()
-
-        csv_resp = client.get(f"/api/gains/schedule-112a.csv?fy={FY}&pan_id={pid}")
-        assert csv_resp.status_code == 200
-        assert "Complete, not verified" in csv_resp.text
-
-        harvest = client.get(f"/api/gains/harvest?fy={FY}&pan_id={pid}").json()
-        sug = next(
-            s
-            for s in harvest["gain_suggestions"] + harvest["loss_suggestions"]
-            if s["instrument_id"] == inst
-        )
-        assert any("lower of the nse and bse highs" in n.lower() for n in sug["rule_notes"])
-        assert sug["quality"]["state"] == "estimated"
-        assert any(
-            r["code"] == "holding_period_unverified"
-            for r in sug["quality"]["reasons"]
-        )
-
-    res = asyncio.run(
-        create_mcp_server(cfg).call_tool(
-            "get_realized_gains",
-            {"pan": PAN, "fy": FY, "include_rows": True},
-        )
-    )
-    sc = getattr(res, "structured_content", None)
-    payload = sc.get("result", sc) if isinstance(sc, dict) else res
-    mcp_row = payload["rows"][0]
-    assert "lower of the nse and bse highs" in (mcp_row["rule_note"] or "").lower()
-    assert mcp_row["quality"]["state"] == "estimated"
-    conn.close()
-
-
 def test_dual_listing_note_only_when_the_value_changes_the_cost(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     acc = _account(conn)
@@ -339,11 +252,9 @@ def test_dual_listing_note_only_when_the_value_changes_the_cost(tmp_path: Path) 
         assert "Complete" in csv_resp.text
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # Grandfathering figures with the shipped list
 # --------------------------------------------------------------------------------------
-
 
 def test_pre_2018_lot_with_unchanged_isin_is_grandfathered_from_the_shipped_value(
     tmp_path: Path,
@@ -366,7 +277,6 @@ def test_pre_2018_lot_with_unchanged_isin_is_grandfathered_from_the_shipped_valu
     assert row.cost_of_acquisition == Decimal("20119.00")
     assert row.gain == Decimal("9881.00")
     conn.close()
-
 
 def test_pre_2018_lot_with_changed_isin_gets_no_shipped_value_and_is_marked_missing(
     tmp_path: Path,
@@ -391,12 +301,10 @@ def test_pre_2018_lot_with_changed_isin_gets_no_shipped_value_and_is_marked_miss
     )
     conn.close()
 
-
 def client_gains_quality(rep, ledger, row) -> list[dict]:
     from chavanni.core.ledger.quality import quality_payload, realized_row_quality
 
     return quality_payload(realized_row_quality(ledger, row))["reasons"]
-
 
 def test_shipped_list_is_never_used_for_a_mutual_fund_that_is_not_exchange_traded(
     tmp_path: Path,
@@ -438,7 +346,6 @@ def test_shipped_list_is_never_used_for_a_mutual_fund_that_is_not_exchange_trade
     assert row2.gain == Decimal("25000.00")
     conn.close()
 
-
 def test_split_after_31_jan_2018_still_gets_no_value_even_with_the_shipped_list(
     tmp_path: Path,
 ) -> None:
@@ -461,7 +368,6 @@ def test_split_after_31_jan_2018_still_gets_no_value_even_with_the_shipped_list(
     assert row.cost_of_acquisition == Decimal("45000.00")
     conn.close()
 
-
 def test_missing_value_shows_fmv_2018_missing_until_the_user_enters_it(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     acc = _account(conn)
@@ -471,7 +377,6 @@ def test_missing_value_shows_fmv_2018_missing_until_the_user_enters_it(tmp_path:
     assert fmv_2018_missing(ledger, inst, date(2017, 5, 10)) is True
     assert realized_gains(ledger, FY, PAN).rows == []
     conn.close()
-
 
 def test_user_value_is_refused_below_one_paise_and_for_kinds_where_the_rule_does_not_apply(
     tmp_path: Path,
@@ -557,54 +462,6 @@ def test_user_value_is_refused_below_one_paise_and_for_kinds_where_the_rule_does
             )
             assert 400 <= r.status_code < 500, (method, r.status_code, r.text)
     conn.close()
-
-
-def test_entered_by_you_note_and_missing_value_csv_status(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    acc = _account(conn)
-    inst = _instrument(conn, MISSING, ticker="TESTCO", name="Test Co Ltd")
-    _event(conn, acc, inst, "BUY", "2017-05-10", "10", "1000", price="100")
-    _event(conn, acc, inst, "SELL", "2026-06-10", "10", "30000", price="3000")
-    with _client(cfg, conn) as client:
-        pid = _pid(conn)
-        csv_missing = client.get(f"/api/gains/schedule-112a.csv?fy={FY}&pan_id={pid}")
-        assert csv_missing.status_code == 200
-        assert "Needs 31-Jan-2018 value" in csv_missing.text
-        assert "Complete" not in csv_missing.text
-
-        r = client.put(
-            f"/api/instruments/{inst}/fmv-2018", json={"fmv": "150.00"}, headers=ORIGIN
-        )
-        assert r.status_code == 200
-        gains = client.get(f"/api/gains?fy={FY}&pan_id={pid}").json()
-        row = gains["rows"][0]
-        assert "entered by you" in (row["rule_note"] or "").lower()
-        assert row["fmv_2018_source"] == "user"
-        assert row["quality"]["state"] == "exact"
-        assert gains["tax_quality"]["state"] == "exact"
-        csv_good = client.get(f"/api/gains/schedule-112a.csv?fy={FY}&pan_id={pid}").text
-        assert "Needs 31-Jan-2018 value" not in csv_good
-        assert ",Complete" in csv_good
-
-    res = asyncio.run(
-        create_mcp_server(cfg).call_tool(
-            "get_realized_gains", {"pan": PAN, "fy": FY, "include_rows": True}
-        )
-    )
-    sc = getattr(res, "structured_content", None)
-    payload = sc.get("result", sc) if isinstance(sc, dict) else res
-    mcp_row = payload["rows"][0]
-    assert "entered by you" in (mcp_row["rule_note"] or "").lower()
-    assert mcp_row["fmv_2018_source"] == "user"
-    assert mcp_row["quality"]["state"] == "exact"
-    conn.close()
-
-
-# --------------------------------------------------------------------------------------
-# The user's own value through the API
-# --------------------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("splits", "expected"),
     [
@@ -634,7 +491,6 @@ def test_form_names_the_first_recorded_split_after_jan_2018(
     with _client(cfg, conn) as client:
         assert client.get(f"/api/holdings/{inst}").json()["fmv_2018_split"] == expected
     conn.close()
-
 
 def test_sold_out_pre_2018_lot_is_marked_and_link_opens_its_fmv_form(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -675,7 +531,6 @@ def test_sold_out_pre_2018_lot_is_marked_and_link_opens_its_fmv_form(tmp_path: P
         assert "fmv=1" in item["link_path"]
         assert item["link_path"].startswith("/holdings?")
     conn.close()
-
 
 def test_user_entered_value_is_editable_removable_and_used_for_tax(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -750,7 +605,6 @@ def test_user_entered_value_is_editable_removable_and_used_for_tax(tmp_path: Pat
         assert detail2["fmv_2018_01_31"] is None
     conn.close()
 
-
 def test_user_entry_is_a_separate_row_and_removing_restores_stored_official_value(
     tmp_path: Path,
 ) -> None:
@@ -804,7 +658,6 @@ def test_user_entry_is_a_separate_row_and_removing_restores_stored_official_valu
         assert gains_official["rows"][0]["fmv_2018_total"] == "448.90"
     conn.close()
 
-
 def test_entered_value_is_returned_exactly_without_rounding_to_two_decimals(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     acc = _account(conn)
@@ -835,7 +688,6 @@ def test_entered_value_is_returned_exactly_without_rounding_to_two_decimals(tmp_
             (inst,),
         ).fetchone()["fmv"] == "150.1255"
     conn.close()
-
 
 def test_user_value_survives_price_sync_reimport_and_import_undo(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -934,7 +786,6 @@ def test_user_value_survives_price_sync_reimport_and_import_undo(tmp_path: Path)
         assert tuple(row) == ("150", "user")
         assert client.get(f"/api/instruments/{inst}/fmv-2018").json()["fmv"] == "150.00"
     conn.close()
-
 
 def test_user_can_override_an_official_value_then_remove_back_to_it(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)

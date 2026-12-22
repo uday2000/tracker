@@ -78,6 +78,10 @@ def open_private_lock_file(path: Path, mode: str = "a") -> IO[str]:
 
 
 def _tighten_fd(fd: int) -> None:
+    # Windows uses inherited NTFS ACLs rather than POSIX mode bits. Keep the data
+    # under the current user's profile and let Windows enforce those ACLs.
+    if os.name == "nt":
+        return
     st = os.fstat(fd)
     mode = stat.S_IMODE(st.st_mode)
     if mode & _GROUP_OTHER:
@@ -106,10 +110,13 @@ def _require_owner(st: os.stat_result) -> None:
 
 
 def _tighten(path: Path) -> None:
-    """Clear the group and other bits of `path`, leaving the owner's bits alone.
+    """Clear POSIX group/other bits; Windows relies on the containing folder's NTFS ACLs.
 
-    Raises OSError if that is needed but not possible, including for a path owned by someone else.
+    Raises OSError on POSIX if tightening is needed but not possible, including for a path
+    owned by someone else. Windows does not expose equivalent POSIX ownership/mode semantics.
     """
+    if os.name == "nt":
+        return
     st = path.stat()
     current = stat.S_IMODE(st.st_mode)
     if current & _GROUP_OTHER:

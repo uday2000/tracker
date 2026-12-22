@@ -1,8 +1,7 @@
-"""Follow-up fixes for #29: immediate price refresh triggers, CLI foreground fetch, MCP cache safety."""
+"""Follow-up fixes for #29: immediate price refresh triggers, CLI foreground fetch, API cache safety."""
 
 from __future__ import annotations
 
-import json
 import threading
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -20,8 +19,6 @@ from chavanni.core.db.migrate import migrate
 from chavanni.core.feeds import immediate
 from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.seed_demo import seed_demo_data
-from chavanni.core.settings import create_mcp_token
-from chavanni.mcp.server import restrict_ledger
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -31,7 +28,6 @@ def _cfg(tmp_path: Path) -> Config:
     cfg.ensure_dirs()
     migrate(cfg.db_path)
     return cfg
-
 
 def _seed_base(conn) -> None:
     now = "2026-01-01T00:00:00+00:00"
@@ -45,7 +41,6 @@ def _seed_base(conn) -> None:
         (now,),
     )
 
-
 def _event(conn, acc: int, inst: int, key: str, *, qty: str = "10", price: str = "100") -> None:
     conn.execute(
         "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity, "
@@ -53,7 +48,6 @@ def _event(conn, acc: int, inst: int, key: str, *, qty: str = "10", price: str =
         "VALUES ('BUY', ?, ?, '2026-04-10', ?, ?, ?, '0', 'manual', ?, 0, '2026-01-01')",
         (acc, inst, qty, price, str(Decimal(qty) * Decimal(price)), key),
     )
-
 
 def test_instruments_needing_prices_are_event_instruments_without_any_price(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -89,7 +83,6 @@ def test_instruments_needing_prices_are_event_instruments_without_any_price(tmp_
     assert immediate.instruments_needing_prices(conn) == sorted([missing, sold_out])
     assert unheld not in immediate.instruments_needing_prices(conn)
     conn.close()
-
 
 def test_web_manual_add_edit_and_undo_schedule_refresh_only_for_unpriced(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -174,7 +167,6 @@ UNDOCO,INEUNDO00029,2026-10-05,NSE,buy,5,100.00,U29
         assert r.status_code == 200, r.text
         assert len(calls) == 1
 
-
 def test_web_import_schedules_refresh_only_for_new_unpriced_holding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -223,7 +215,6 @@ NEWCO,INENEW00029,2026-10-05,NSE,buy,5,100.00,Z29B
             "new.csv",
         )
         assert len(calls) == 1
-
 
 def test_refresh_missing_prices_fetches_latest_and_history_and_records_network_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -286,7 +277,6 @@ def test_refresh_missing_prices_fetches_latest_and_history_and_records_network_f
     assert res2["errors"]
     conn.close()
 
-
 def test_cli_import_commits_then_fetches_prices_in_foreground(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -335,7 +325,6 @@ def test_cli_import_commits_then_fetches_prices_in_foreground(
     failure_lines = [ln for ln in captured.err.splitlines() if "Price fetch failed" in ln]
     assert len(failure_lines) == 1
     assert chr(10) not in failure_lines[0]
-
 
 def test_refresh_scheduler_is_single_flight_and_reruns_once_for_new_work(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -389,60 +378,3 @@ def test_refresh_scheduler_is_single_flight_and_reruns_once_for_new_work(
     assert done_second.is_set()
     assert len(calls) == 2
     assert max_active == 1
-
-
-def test_mcp_restricted_memo_is_fresh_and_mcp_does_not_mutate_shared_cached_ledger(
-    tmp_path: Path,
-) -> None:
-    cfg = _cfg(tmp_path)
-    conn = connect_rw(cfg.db_path)
-    seed_demo_data(conn)
-    ids = {r["pan"]: r["pan_id"] for r in conn.execute("SELECT pan, pan_id FROM pans")}
-    _, _, full = create_mcp_token(conn, "full")
-    _, _, only_a = create_mcp_token(conn, "a", allowed_pan_ids=[ids["ABCDE1234F"]])
-    sess = create_session(conn, scope="full")
-    conn.close()
-    app = create_app(cfg)
-    client = TestClient(app, base_url="https://localhost")
-    client.cookies.set(session_cookie_name(cfg), sess.session_id)
-    hdr = {"Accept": "application/json, text/event-stream"}
-    with client:
-        assert client.get("/api/overview").status_code == 200
-        assert client.get("/api/holdings").status_code == 200
-        cached = app.state.ledger_cache.get()
-        cached.memo["events_by_inst"] = {}
-        cached.memo.pop("statement_values", None)
-        before_keys = set(cached.memo)
-        restricted = restrict_ledger(cached, {"ABCDE1234F"})
-        assert set(restricted.memo) == {"mcp_restricted"}
-        assert "events_by_inst" not in restricted.memo
-
-        def call(tok: str, tool: str, args: dict) -> object:
-            r = client.post(
-                "/mcp",
-                json={
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "tools/call",
-                    "params": {"name": tool, "arguments": args},
-                },
-                headers={"Authorization": f"Bearer {tok}", **hdr},
-            )
-            assert r.status_code == 200, r.text
-            body = r.json()["result"]
-            assert not body.get("isError"), body
-            payload = body.get("structuredContent") or json.loads(body["content"][0]["text"])
-            return payload.get("result", payload) if isinstance(payload, dict) else payload
-
-        events = call(only_a, "list_events", {"limit": 500})
-        assert events and all(e["owner_pan"] == "******234F" for e in events)
-        assert set(cached.memo) == before_keys
-        assert cached.memo["events_by_inst"] == {}
-        # Drop the sentinel so a full MCP read that memoised on the shared ledger would add it back.
-        cached.memo.pop("events_by_inst", None)
-        full_before = set(cached.memo)
-        call(full, "list_events", {"limit": 500})
-        call(full, "get_holdings", {})
-        call(full, "get_overview", {})
-        assert set(cached.memo) == full_before
-        assert "events_by_inst" not in cached.memo

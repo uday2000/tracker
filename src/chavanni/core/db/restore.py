@@ -37,8 +37,12 @@ Restore steps
 
 from __future__ import annotations
 
-import fcntl
 import os
+
+if os.name == "nt":  # pragma: no cover - exercised on Windows CI
+    import msvcrt
+else:
+    import fcntl
 import shutil
 import sqlite3
 import tempfile
@@ -70,6 +74,29 @@ _SIDECARS = ("-wal", "-shm", "-journal")
 _NOTHING_CHANGED = "Nothing was changed."
 # How long restore waits for a lock held by a program outside the CLI before giving up.
 LOCK_TIMEOUT_SECONDS = 5.0
+
+
+def _lock_database_file(fh, *, exclusive: bool) -> None:
+    """Lock the database for this process; Windows byte-range locks are exclusive only."""
+    if os.name == "nt":
+        # msvcrt locks one byte at the current file position. Ensure the byte exists first.
+        fh.seek(0, os.SEEK_END)
+        if fh.tell() == 0:
+            fh.write("\\0")
+            fh.flush()
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        return
+    operation = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+    fcntl.flock(fh.fileno(), operation | fcntl.LOCK_NB)
+
+
+def _unlock_database_file(fh) -> None:
+    if os.name == "nt":
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
 class RestoreError(RuntimeError):
@@ -104,8 +131,13 @@ def database_access_lock(
     fh = open_private_lock_file(config.locks_dir / LOCK_FILENAME, "a")
     try:
         try:
-            fcntl.flock(fh.fileno(), (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
+            _lock_database_file(fh, exclusive=exclusive)
+        except (BlockingIOError, OSError) as exc:
+            if os.name == "nt":
+                raise DatabaseInUseError(
+                    "Another Chavanni process is using the database. Windows serializes database "
+                    "commands; wait for it to finish, then try again."
+                ) from exc
             if exclusive:
                 raise DatabaseInUseError(
                     "The database is in use by another Chavanni process (web server, scheduler, MCP "
@@ -124,7 +156,7 @@ def database_access_lock(
                 )
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            _unlock_database_file(fh)
     finally:
         fh.close()
 

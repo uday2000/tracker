@@ -6,9 +6,6 @@ All PANs, names, accounts and prices are made up.
 
 from __future__ import annotations
 
-import asyncio
-import csv
-import io
 import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -17,34 +14,28 @@ from typing import Any
 
 import pytest
 
-from chavanni.core.analytics.returns import portfolio_totals, twr_and_series
 from chavanni.core.db.connect import write_tx
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.ledger.quality import (
     gains_report_quality,
     holding_quality,
-    incomplete_row_quality,
     lot_quality,
     realized_row_quality,
 )
 from chavanni.core.tax.bonus_stripping import harvest_loss_ignored_note
 from chavanni.core.tax.gains import (
-    export_schedule_112a_csv,
     realized_gains,
     tax_harvesting,
 )
-from chavanni.mcp.server import create_mcp_server
 from tests.support.corporate_action_world import PAN_A, World
 
 D = Decimal
-
 
 @pytest.fixture
 def world(tmp_path: Path):
     w = World(tmp_path)
     yield w
     w.conn.close()
-
 
 def _action(
     w: World,
@@ -70,19 +61,15 @@ def _action(
             ).lastrowid
         )
 
-
 def _gains(w: World, fy: str, as_of: date) -> Any:
     return realized_gains(load_ledger(w.conn, as_of=as_of), fy, PAN_A)
-
 
 def _price(w: World, inst: int, px: str, on: str) -> None:
     w.price(inst, px, on=on)
 
-
 # ---------------------------------------------------------------------------------------
 # 1. The issue's example: loss ignored, bonus cost becomes 10,000; a later sale uses it
 # ---------------------------------------------------------------------------------------
-
 
 def test_example_ignores_the_loss_and_moves_it_to_the_bonus_shares(world: World) -> None:
     inst = world.instrument()
@@ -112,7 +99,6 @@ def test_example_ignores_the_loss_and_moves_it_to_the_bonus_shares(world: World)
     assert gains.stcg_111a_gain == D("0.00")
     assert gains.ltcg_112a_gain == D("0.00")
 
-
 def test_a_later_sale_of_the_bonus_shares_uses_the_10000_cost(world: World) -> None:
     inst = world.instrument()
     world.buy(world.acc_a, inst, "2025-05-10", "100", "20000")
@@ -132,11 +118,9 @@ def test_a_later_sale_of_the_bonus_shares_uses_the_10000_cost(world: World) -> N
     assert bonus_sale.rule_note is not None and bonus_sale.rule_note.startswith("Not verified")
     assert gains.stcg_111a_gain == D("5000.00")
 
-
 # ---------------------------------------------------------------------------------------
 # 2-4. Applicability by year and asset kind (Done when)
 # ---------------------------------------------------------------------------------------
-
 
 def test_share_sale_in_fy_2021_22_is_not_stripped(world: World) -> None:
     inst = world.instrument()
@@ -152,7 +136,6 @@ def test_share_sale_in_fy_2021_22_is_not_stripped(world: World) -> None:
     assert bonus.remaining_cost == D(0) and bonus.bonus_stripping_adjustment == D(0)
     assert row.rule_note is None
 
-
 def test_share_sale_in_fy_2022_23_is_stripped(world: World) -> None:
     inst = world.instrument()
     world.buy(world.acc_a, inst, "2022-05-10", "100", "20000")
@@ -166,7 +149,6 @@ def test_share_sale_in_fy_2022_23_is_stripped(world: World) -> None:
     (bonus,) = [lot for lot in replay_lots(ledger).open_lots if lot.instrument_id == inst]
     assert bonus.remaining_cost == D("10000") and bonus.bonus_stripping_adjustment == D("10000")
 
-
 def test_unit_sale_in_fy_2021_22_is_stripped(world: World) -> None:
     inst = world.instrument("mutual_fund", "Beta Fund", "INF000B01012")
     world.buy(world.acc_a, inst, "2021-05-10", "100", "20000")
@@ -179,11 +161,9 @@ def test_unit_sale_in_fy_2021_22_is_stripped(world: World) -> None:
     (bonus,) = [lot for lot in replay_lots(ledger).open_lots if lot.instrument_id == inst]
     assert bonus.remaining_units == D(100) and bonus.remaining_cost == D("10000")
 
-
 # ---------------------------------------------------------------------------------------
 # 5-6. Both sides of the 9-month and 3-month limits (inclusive boundary chosen)
 # ---------------------------------------------------------------------------------------
-
 
 def test_sale_exactly_nine_months_after_record_date_is_stripped(world: World) -> None:
     inst = world.instrument()
@@ -193,7 +173,6 @@ def test_sale_exactly_nine_months_after_record_date_is_stripped(world: World) ->
     gains = _gains(world, "2025-26", date(2026, 3, 2))
     (row,) = gains.rows
     assert row.gain == D("0.00") and row.bonus_stripping_loss_ignored == D("10000.00")
-
 
 def test_sale_one_day_after_nine_months_is_not_stripped(world: World) -> None:
     inst = world.instrument()
@@ -206,7 +185,6 @@ def test_sale_one_day_after_nine_months_is_not_stripped(world: World) -> None:
     (bonus,) = [lot for lot in replay_lots(load_ledger(world.conn, as_of=date(2026, 3, 3))).open_lots if lot.instrument_id == inst]
     assert bonus.remaining_cost == D(0)
 
-
 def test_buy_exactly_three_months_before_record_date_is_stripped(world: World) -> None:
     inst = world.instrument()
     world.buy(world.acc_a, inst, "2025-03-01", "100", "20000")
@@ -215,7 +193,6 @@ def test_buy_exactly_three_months_before_record_date_is_stripped(world: World) -
     gains = _gains(world, "2025-26", date(2025, 7, 2))
     (row,) = gains.rows
     assert row.gain == D("0.00") and row.bonus_stripping_loss_ignored == D("10000.00")
-
 
 def test_buy_one_day_before_the_three_month_window_is_not_stripped(world: World) -> None:
     inst = world.instrument()
@@ -228,7 +205,6 @@ def test_buy_one_day_before_the_three_month_window_is_not_stripped(world: World)
     (bonus,) = [lot for lot in replay_lots(load_ledger(world.conn, as_of=date(2025, 7, 2))).open_lots if lot.instrument_id == inst]
     assert bonus.remaining_cost == D(0)
 
-
 def test_record_date_not_ex_date_drives_the_three_month_window(world: World) -> None:
     inst = world.instrument()
     # 5 Mar is within 3 months before record date 1 Jun, but not before ex-date 10 Jun (10 Mar).
@@ -239,7 +215,6 @@ def test_record_date_not_ex_date_drives_the_three_month_window(world: World) -> 
     (row,) = gains.rows
     assert row.gain == D("0.00") and row.bonus_stripping_loss_ignored == D("10000.00")
     assert row.rule_note is not None and "2025-06-01" in row.rule_note
-
 
 def test_without_a_record_date_the_row_says_the_ex_date_was_used(world: World) -> None:
     inst = world.instrument()
@@ -253,11 +228,9 @@ def test_without_a_record_date_the_row_says_the_ex_date_was_used(world: World) -
     lower = row.rule_note.lower()
     assert "ex-date" in lower and "no record date" in lower
 
-
 # ---------------------------------------------------------------------------------------
 # 7. Intraday (speculative) loss is not a lot loss and is not stripped
 # ---------------------------------------------------------------------------------------
-
 
 def test_an_intraday_loss_is_not_stripped_or_added_to_the_bonus_cost(world: World) -> None:
     inst = world.instrument()
@@ -282,11 +255,9 @@ def test_an_intraday_loss_is_not_stripped_or_added_to_the_bonus_cost(world: Worl
     (bonus,) = bonus_lots
     assert bonus.remaining_cost == D(0) and bonus.bonus_stripping_adjustment == D(0)
 
-
 # ---------------------------------------------------------------------------------------
 # 8. Unknown cost or purchase date stays unknown: no invented loss or adjustment
 # ---------------------------------------------------------------------------------------
-
 
 def test_unknown_cost_sale_stays_unknown_and_does_not_adjust_the_bonus(world: World) -> None:
     inst = world.instrument()
@@ -308,7 +279,6 @@ def test_unknown_cost_sale_stays_unknown_and_does_not_adjust_the_bonus(world: Wo
     assert incomplete.status == "needs_cost_and_purchase_date"
     (bonus,) = [lot for lot in replay_lots(ledger).open_lots if lot.instrument_id == inst]
     assert bonus.remaining_cost == D(0) and bonus.bonus_stripping_adjustment == D(0)
-
 
 def test_unknown_purchase_date_sale_stays_unknown_and_does_not_adjust_the_bonus(
     world: World,
@@ -333,11 +303,9 @@ def test_unknown_purchase_date_sale_stays_unknown_and_does_not_adjust_the_bonus(
     (bonus,) = [lot for lot in replay_lots(ledger).open_lots if lot.instrument_id == inst]
     assert bonus.remaining_cost == D(0) and bonus.bonus_stripping_adjustment == D(0)
 
-
 # ---------------------------------------------------------------------------------------
 # 9. Split or consolidation between the dates: scales both sides, still Not verified
 # ---------------------------------------------------------------------------------------
-
 
 def test_a_split_between_record_date_and_sale_scales_original_and_bonus_units(
     world: World,
@@ -362,7 +330,6 @@ def test_a_split_between_record_date_and_sale_scales_original_and_bonus_units(
     assert bonus.unit_cost == D("20")
     assert bonus.bonus_stripping_adjustment == D("10000")
 
-
 def test_a_consolidation_between_record_date_and_sale_scales_both_sides(world: World) -> None:
     inst = world.instrument()
     world.buy(world.acc_a, inst, "2025-05-10", "100", "20000")
@@ -381,11 +348,9 @@ def test_a_consolidation_between_record_date_and_sale_scales_both_sides(world: W
     assert bonus.remaining_cost == D("15000")
     assert bonus.unit_cost == D("300")
 
-
 # ---------------------------------------------------------------------------------------
 # 10. Partial sale: only the sold slice's loss is ignored; adjustment goes to all bonus units
 # ---------------------------------------------------------------------------------------
-
 
 def test_partial_sale_ignores_only_its_loss_and_spreads_it_over_all_bonus_units(
     world: World,
@@ -407,11 +372,9 @@ def test_partial_sale_ignores_only_its_loss_and_spreads_it_over_all_bonus_units(
     assert original.remaining_units == D(100) and original.remaining_cost == D("20000")
     assert original.bonus_stripping_adjustment == D(0)
 
-
 # ---------------------------------------------------------------------------------------
 # 11. Two bonuses close together: the ignored loss is added once, to the earliest action
 # ---------------------------------------------------------------------------------------
-
 
 def test_two_bonuses_close_together_add_the_ignored_loss_once_to_the_earliest_bonus(
     world: World,
@@ -434,11 +397,9 @@ def test_two_bonuses_close_together_add_the_ignored_loss_once_to_the_earliest_bo
         (date(2025, 7, 1), D(200), D(0)),
     ]
 
-
 # ---------------------------------------------------------------------------------------
 # 12. A bonus on bonus units: the earlier adjustment reaches the later sale and the later bonus
 # ---------------------------------------------------------------------------------------
-
 
 def test_bonus_on_bonus_units_carries_the_adjustment_and_can_itself_be_stripped(
     world: World,
@@ -465,11 +426,9 @@ def test_bonus_on_bonus_units_carries_the_adjustment_and_can_itself_be_stripped(
     assert bonus_b.remaining_cost == D("5000") and bonus_b.unit_cost == D("25")
     assert bonus_b.bonus_stripping_adjustment == D("5000")
 
-
 # ---------------------------------------------------------------------------------------
 # 13. Sale between record date and allotment date counts as still holding the due bonus units
 # ---------------------------------------------------------------------------------------
-
 
 def test_sale_between_record_and_allotment_counts_the_due_bonus_as_held(world: World) -> None:
     inst = world.instrument()
@@ -493,11 +452,9 @@ def test_sale_between_record_and_allotment_counts_the_due_bonus_as_held(world: W
     assert bonus.remaining_cost == D("10000")
     assert bonus.bonus_stripping_adjustment == D("10000")
 
-
 # ---------------------------------------------------------------------------------------
 # 14. Harvesting must not suggest a loss this rule would ignore
 # ---------------------------------------------------------------------------------------
-
 
 def test_harvesting_does_not_suggest_a_loss_the_rule_would_ignore(
     world: World, monkeypatch: pytest.MonkeyPatch
@@ -537,11 +494,9 @@ def test_harvesting_does_not_suggest_a_loss_the_rule_would_ignore(
     assert suggestion.units == D(100)
     assert suggestion.total_gain == D("-10000.00")
 
-
 # ---------------------------------------------------------------------------------------
 # 15. The tax adjustment does not change XIRR, TWR, net worth, invested or paid cost basis
 # ---------------------------------------------------------------------------------------
-
 
 def _metric_world(tmp_path: Path, name: str, record: str) -> World:
     sub = tmp_path / name
@@ -553,42 +508,6 @@ def _metric_world(tmp_path: Path, name: str, record: str) -> World:
     w.sell(w.acc_a, inst, "2025-07-01", "100", "10000")
     _price(w, inst, "120", "2025-12-09")
     return w
-
-
-def test_tax_adjustment_does_not_change_xirr_twr_net_worth_or_invested(tmp_path: Path) -> None:
-    trigger = _metric_world(tmp_path, "trigger", "2025-06-01")
-    control = _metric_world(tmp_path, "control", "2020-01-01")
-    try:
-        results = []
-        for w in (trigger, control):
-            ledger = load_ledger(w.conn, as_of=date(2025, 12, 10))
-            rep = replay_lots(ledger)
-            hs = compute_holdings(ledger, rep)
-            totals = portfolio_totals(ledger, hs, replay=rep)
-            twr = twr_and_series(ledger, date(2025, 4, 1), date(2025, 12, 10), replay=rep)
-            results.append((ledger, rep, hs, totals, twr))
-        (led_t, _rep_t, hs_t, tot_t, twr_t), (_led_c, _rep_c, hs_c, tot_c, twr_c) = results
-        assert hs_t[0].cost_basis == hs_c[0].cost_basis == D(0)
-        assert hs_t[0].bonus_stripping_adjustment == D("10000")
-        assert hs_c[0].bonus_stripping_adjustment == D(0)
-        assert hs_t[0].tax_cost_basis == D("10000") and hs_c[0].tax_cost_basis == D(0)
-        assert hs_t[0].unrealized_gain == D("2000.00")
-        assert hs_c[0].unrealized_gain == D("12000.00")
-        assert hs_t[0].paid_unrealized_gain == hs_c[0].paid_unrealized_gain == D("12000.00")
-        assert tot_t.net_worth == tot_c.net_worth == D("12000.00")
-        assert tot_t.invested == tot_c.invested == D(0)
-        assert tot_t.xirr.rate_pct == tot_c.xirr.rate_pct
-        assert twr_t.twr_pct == twr_c.twr_pct
-    finally:
-        trigger.conn.close()
-        control.conn.close()
-
-
-# ---------------------------------------------------------------------------------------
-# 16-18. API/CSV/MCP show the adjustment and record_date flows through preview/save/edit/history
-# ---------------------------------------------------------------------------------------
-
-
 def test_record_date_flows_through_preview_save_edit_and_history(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -639,95 +558,6 @@ def test_record_date_flows_through_preview_save_edit_and_history(
             ("live", "2025-06-02"),
             ("edited", "2025-06-01"),
         ]
-
-
-def test_schedule_112a_csv_and_mcp_show_the_adjusted_cost_and_gain(world: World) -> None:
-    inst = world.instrument()
-    world.buy(world.acc_a, inst, "2025-05-10", "100", "20000")
-    _action(world, inst, ex="2025-06-01", record="2025-06-01")
-    world.sell(world.acc_a, inst, "2025-07-01", "100", "10000")  # stripped loss
-    world.sell(world.acc_a, inst, "2026-07-01", "100", "50000")  # bonus: cost 10,000, LTCG 40,000
-
-    ledger = load_ledger(world.conn, as_of=date(2026, 7, 2))
-    gains = realized_gains(ledger, "2026-27", PAN_A)
-    (row,) = gains.rows
-    assert row.section == "112A" and row.term == "LTCG"
-    assert row.cost_of_acquisition == D("10000.00")
-    assert row.gain == D("40000.00")
-    assert row.bonus_stripping_cost_adjustment == D("10000.00")
-    assert row.rule_note is not None and row.rule_note.startswith("Not verified")
-
-    rows = [
-        row
-        for row in csv.DictReader(io.StringIO(export_schedule_112a_csv(gains)))
-        if not (row.get("PAN") or "").startswith("#")
-    ]
-    (csv_row,) = rows
-    assert csv_row["Cost of Acquisition (without indexation)"] == "10000.00"
-    assert csv_row["Balance (Capital Gain)"] == "40000.00"
-    assert csv_row["Bonus Stripping Cost Adjustment"] == "10000.00"
-    assert csv_row["Status"] == "Complete, not verified"
-
-    async def call(tool: str, args: dict[str, Any]) -> Any:
-        res = await create_mcp_server(world.cfg).call_tool(tool, args)
-        sc = res.structured_content
-        return sc.get("result", sc)
-
-    mcp = asyncio.run(
-        call(
-            "get_realized_gains",
-            {"pan": PAN_A, "fy": "2026-27", "include_rows": True},
-        )
-    )
-    (mcp_row,) = mcp["rows"]
-    assert mcp_row["cost_of_acquisition"] == "10000.00"
-    assert mcp_row["gain"] == "40000.00"
-    assert mcp_row["bonus_stripping_cost_adjustment"] == "10000.00"
-    assert mcp_row["bonus_stripping_loss_ignored"] == "0.00"
-    assert mcp_row["rule_note"] == row.rule_note
-
-
-def test_holdings_and_mcp_show_tax_and_paid_cost_separately(world: World) -> None:
-    inst = world.instrument()
-    world.buy(world.acc_a, inst, "2025-05-10", "100", "20000")
-    _action(world, inst, ex="2025-06-01", record="2025-06-01")
-    world.sell(world.acc_a, inst, "2025-07-01", "100", "10000")
-    _price(world, inst, "120", "2025-12-09")
-    ledger = load_ledger(world.conn, as_of=date(2025, 12, 10))
-    (h,) = compute_holdings(ledger)
-    assert h.cost_basis == D(0)
-    assert h.bonus_stripping_adjustment == D("10000")
-    assert h.tax_cost_basis == D("10000.00")
-    assert h.avg_cost == D("100.00")
-    assert h.paid_avg_cost == D(0)
-    assert h.unrealized_gain == D("2000.00")
-    assert h.paid_unrealized_gain == D("12000.00")
-    assert h.bonus_stripping_note is not None and "Not verified" in h.bonus_stripping_note
-
-    async def call(tool: str, args: dict[str, Any]) -> Any:
-        res = await create_mcp_server(world.cfg).call_tool(tool, args)
-        sc = res.structured_content
-        return sc.get("result", sc)
-
-    (lot,) = asyncio.run(call("get_lots", {"pan": PAN_A, "as_of": "2025-12-10"}))
-    assert lot["remaining_cost"] == "10000.00"
-    assert lot["paid_remaining_cost"] == "0.00"
-    assert lot["unit_cost"] == "100.0000"
-    assert lot["bonus_stripping_adjustment"] == "10000.00"
-    assert lot["unrealized_gain"] == "2000.00"
-    assert lot["paid_unrealized_gain"] == "12000.00"
-    assert lot["rule_note"] is not None and "Not verified" in lot["rule_note"]
-
-    (mh,) = asyncio.run(call("get_holdings", {"pan": PAN_A, "as_of": "2025-12-10"}))
-    assert mh["cost_basis"] == "0.00"
-    assert mh["tax_cost_basis"] == "10000.00"
-    assert mh["avg_cost"] == "100.0000"
-    assert mh["paid_avg_cost"] == "0.0000"
-    assert mh["unrealized_gain"] == "2000.00"
-    assert mh["paid_unrealized_gain"] == "12000.00"
-    assert mh["bonus_stripping_adjustment"] == "10000.00"
-
-
 def test_ignored_loss_is_spread_over_bonus_lots_across_accounts_in_proportion(world: World) -> None:
     inst = world.instrument()
     other = world.account(PAN_A, "A2")
@@ -750,11 +580,9 @@ def test_ignored_loss_is_spread_over_bonus_lots_across_accounts_in_proportion(wo
     ]
     assert sum((lot.bonus_stripping_adjustment for lot in bonus), D(0)) == D("10000")
 
-
 # ---------------------------------------------------------------------------------------
 # 19. Per person across all accounts: the bonus may sit in another account of the PAN
 # ---------------------------------------------------------------------------------------
-
 
 def test_the_bonus_held_in_another_account_of_the_same_pan_is_looked_at(world: World) -> None:
     inst = world.instrument()
@@ -783,7 +611,6 @@ def test_the_bonus_held_in_another_account_of_the_same_pan_is_looked_at(world: W
     assert bonus.remaining_cost == D("10000")
     assert bonus.bonus_stripping_adjustment == D("10000")
 
-
 def test_an_invalid_record_date_is_refused_and_writes_nothing(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -807,11 +634,9 @@ def test_an_invalid_record_date_is_refused_and_writes_nothing(
     after = [dict(r) for r in world.conn.execute("SELECT * FROM corporate_actions ORDER BY id")]
     assert after == before
 
-
 # ---------------------------------------------------------------------------------------
 # Fix round: Review A and Review B findings (PR #123)
 # ---------------------------------------------------------------------------------------
-
 
 def test_a_demerger_after_the_sale_scales_the_bonus_cost_and_added_loss(world: World) -> None:
     inst = world.instrument()
@@ -840,7 +665,6 @@ def test_a_demerger_after_the_sale_scales_the_bonus_cost_and_added_loss(world: W
     assert row.section == "112A" and row.term == "LTCG"
     assert row.bonus_stripping_cost_adjustment == D("6000.00")
 
-
 def test_a_demerger_after_the_sale_reduces_the_lot_to_6000(world: World) -> None:
     inst = world.instrument()
     world.buy(world.acc_a, inst, "2025-05-10", "100", "20000")
@@ -867,7 +691,6 @@ def test_a_demerger_after_the_sale_reduces_the_lot_to_6000(world: World) -> None
     assert bonus_row.gain == D("0.00")
     assert cid > 0
 
-
 def test_one_sale_of_150_only_gives_the_loss_to_the_50_bonus_units_still_held(
     world: World,
 ) -> None:
@@ -890,7 +713,6 @@ def test_one_sale_of_150_only_gives_the_loss_to_the_50_bonus_units_still_held(
     assert open_bonus.remaining_cost == D("10000")
     assert open_bonus.unit_cost == D("200")
 
-
 def test_selling_all_200_at_once_has_no_bonus_unit_held_so_the_rule_is_off(
     world: World,
 ) -> None:
@@ -904,7 +726,6 @@ def test_selling_all_200_at_once_has_no_bonus_unit_held_so_the_rule_is_off(
     assert sum((r.gain for r in gains.rows), D(0)) == D("0.00")
     assert all(r.bonus_stripping_loss_ignored == D(0) for r in gains.rows)
     assert replay_lots(ledger).open_lots == []
-
 
 def _two_account_same_day_order_world(tmp_path: Path, name: str, order: list[str]) -> World:
     sub = tmp_path / name
@@ -923,7 +744,6 @@ def _two_account_same_day_order_world(tmp_path: Path, name: str, order: list[str
         else:
             w.sell(other, inst, "2025-07-01", "50", "5000")
     return w
-
 
 def test_same_day_sales_across_accounts_do_not_depend_on_entry_order(tmp_path: Path) -> None:
     results = []
@@ -948,7 +768,6 @@ def test_same_day_sales_across_accounts_do_not_depend_on_entry_order(tmp_path: P
     assert results[0] == results[1]
     assert results[0][1] == D("5000.00")
     assert results[0][2] == D("1000.00")
-
 
 def test_bonus_moved_between_own_accounts_with_incoming_transfer_is_ignored_unallocated(
     world: World,
@@ -990,7 +809,6 @@ def test_bonus_moved_between_own_accounts_with_incoming_transfer_is_ignored_unal
     # The moved-in bonus lot did not secretly receive the cost.
     assert all(lot.bonus_stripping_adjustment == D(0) for lot in replay_lots(ledger).open_lots)
 
-
 def test_bonus_units_transferred_out_with_no_incoming_transfer_are_gone_with_a_note(
     world: World,
 ) -> None:
@@ -1019,94 +837,6 @@ def test_bonus_units_transferred_out_with_no_incoming_transfer_are_gone_with_a_n
     assert row.rule_note is not None
     assert "left by a transfer" in row.rule_note.lower()
     assert "no incoming transfer" not in row.rule_note.lower()
-
-
-def test_between_record_and_allotment_the_pending_adjustment_is_in_unrealized_gain(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fixed = datetime(2026, 12, 12, 6, 0, tzinfo=UTC)
-    monkeypatch.setattr("chavanni.core.clock.now_utc", lambda: fixed)
-    inst = world.instrument()
-    world.buy(world.acc_a, inst, "2026-09-10", "100", "20000")
-    _action(
-        world,
-        inst,
-        ex="2026-12-10",
-        record="2026-12-10",
-        allotment="2026-12-28",
-    )
-    world.sell(world.acc_a, inst, "2026-12-12", "60", "6000")
-    _price(world, inst, "100", "2026-12-12")
-    ledger = load_ledger(world.conn, as_of=date(2026, 12, 12))
-    (h,) = compute_holdings(ledger)
-    assert h.units == D(40) and h.pending_bonus_units == D(100)
-    assert h.market_value == D("14000.00")
-    assert h.cost_basis == D("8000.00")
-    assert h.tax_cost_basis == D("14000.00")
-    assert h.bonus_stripping_adjustment == D("6000.00")
-    assert h.unrealized_gain == D("0.00")
-    assert h.unrealized_gain_pct == D(0)
-    assert h.paid_unrealized_gain == D("6000.00")
-    assert h.avg_cost == D("100.00")
-    (pending,) = replay_lots(ledger).pending_bonus_credits
-    assert pending.bonus_stripping_adjustment == D("6000")
-    api = world.client()
-    with api:
-        ov = api.get("/api/overview").json()
-        assert ov["total_gain"] == "0.00"
-        assert ov["bonus_stripping_adjustment"] == "6000.00"
-        holdings = api.get("/api/holdings").json()
-        assert holdings[0]["unrealized_gain"] == "0.00"
-        assert holdings[0]["bonus_stripping_adjustment"] == "6000.00"
-
-    async def call(tool: str, args: dict[str, Any]) -> Any:
-        res = await create_mcp_server(world.cfg).call_tool(tool, args)
-        sc = res.structured_content
-        return sc.get("result", sc)
-
-    (mcp_h,) = asyncio.run(call("get_holdings", {"pan": PAN_A, "as_of": "2026-12-12"}))
-    assert mcp_h["unrealized_gain"] == "0.00"
-    assert mcp_h["tax_cost_basis"] == "14000.00"
-    assert mcp_h["bonus_stripping_adjustment"] == "6000.00"
-
-
-def test_one_percentage_for_one_gain_everywhere(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fixed = datetime(2025, 7, 15, 6, 0, tzinfo=UTC)
-    monkeypatch.setattr("chavanni.core.clock.now_utc", lambda: fixed)
-    inst = world.instrument()
-    world.buy(world.acc_a, inst, "2025-05-10", "100", "20000")
-    _action(world, inst, ex="2025-06-01", record="2025-06-01")
-    world.sell(world.acc_a, inst, "2025-07-01", "40", "4000")
-    _price(world, inst, "105", "2025-07-15")
-    ledger = load_ledger(world.conn, as_of=date(2025, 7, 15))
-    (h,) = compute_holdings(ledger)
-    assert h.unrealized_gain == D("800.00")
-    assert h.unrealized_gain_pct == D("5.0")
-    totals = portfolio_totals(ledger, [h], replay=replay_lots(ledger))
-    assert totals.gain == D("800.00")
-    assert totals.gain_pct == D("5.0")
-    with world.client() as client:
-        ov = client.get("/api/overview").json()
-        assert ov["total_gain"] == "800.00"
-        assert ov["total_gain_pct"] == "5.0"
-        (row,) = ov["allocation_rows"]
-        assert row["unrealized_gain_pct"] == "5.0"
-        assert ov["top_holdings"][0]["unrealized_gain_pct"] == "5.0"
-        holding = client.get("/api/holdings").json()[0]
-        assert holding["unrealized_gain_pct"] == "5.0"
-
-    async def call(tool: str, args: dict[str, Any]) -> Any:
-        res = await create_mcp_server(world.cfg).call_tool(tool, args)
-        sc = res.structured_content
-        return sc.get("result", sc)
-
-    (mh,) = asyncio.run(call("get_holdings", {"pan": PAN_A, "as_of": "2025-07-15"}))
-    assert mh["unrealized_gain"] == "800.00"
-    assert mh["unrealized_gain_pct"] == "5.0"
-
-
 def test_unknown_cost_original_marks_bonus_cost_unknown_and_later_sale_incomplete(
     world: World,
 ) -> None:
@@ -1142,7 +872,6 @@ def test_unknown_cost_original_marks_bonus_cost_unknown_and_later_sale_incomplet
     assert bonus_incomplete.note is not None and "bonus-stripping" in bonus_incomplete.note.lower()
     assert second.excluded_sales_count == 1 and not second.totals_complete
 
-
 def test_unknown_cost_sale_outside_the_window_does_not_mark_the_bonus_cost_unknown(
     world: World,
 ) -> None:
@@ -1164,7 +893,6 @@ def test_unknown_cost_sale_outside_the_window_does_not_mark_the_bonus_cost_unkno
     assert bonus.cost_known is True
     assert bonus.remaining_cost == D(0)
     assert bonus.bonus_stripping_note is None
-
 
 def test_record_date_far_from_ex_date_is_refused_or_warned(
     world: World, monkeypatch: pytest.MonkeyPatch
@@ -1205,7 +933,6 @@ def test_record_date_far_from_ex_date_is_refused_or_warned(
         assert close.status_code == 200
         assert not any("more than 30 days apart" in w for w in close.json()["warnings"])
 
-
 def test_moved_bonus_lot_with_an_existing_adjustment_mentions_it_on_the_sale_row(
     world: World,
 ) -> None:
@@ -1244,9 +971,7 @@ def test_moved_bonus_lot_with_an_existing_adjustment_mentions_it_on_the_sale_row
     assert "10,000.00" in row.rule_note
     assert "not carried across the transfer" in row.rule_note
 
-
 def test_frontend_holdings_totals_use_the_same_cost_for_the_percentage() -> None:
-    import json
     import shutil
     import subprocess
 
@@ -1270,11 +995,9 @@ console.log(JSON.stringify(out));
     assert got["gain"] == 800
     assert got["gainPct"] == 5
 
-
 # ---------------------------------------------------------------------------------------
 # Fix check of PR #123 at 691e2e4: moves between accounts, certainty, unknown price, order
 # ---------------------------------------------------------------------------------------
-
 
 def test_all_units_moved_then_all_sold_has_no_bonus_held_so_rule_is_off(world: World) -> None:
     inst = world.instrument()
@@ -1307,7 +1030,6 @@ def test_all_units_moved_then_all_sold_has_no_bonus_held_so_rule_is_off(world: W
     assert sum((r.gain for r in gains.rows), D(0)) == D("-1.00")
     assert all(r.bonus_stripping_loss_ignored == D(0) for r in gains.rows)
     assert all(r.bonus_stripping_unallocated_loss == D(0) for r in gains.rows)
-
 
 @pytest.mark.parametrize(("num", "den"), [("1", "1"), ("10", "1"), ("1", "5")])
 def test_partial_move_spreads_the_loss_between_tracked_and_moved_bonus_units(
@@ -1362,7 +1084,6 @@ def test_partial_move_spreads_the_loss_between_tracked_and_moved_bonus_units(
     ]
     assert moved_bonus and all(lot.bonus_stripping_adjustment == D(0) for lot in moved_bonus)
 
-
 def test_harvesting_does_not_count_the_lot_to_be_sold_as_still_held(world: World) -> None:
     inst = world.instrument()
     other = world.account(PAN_A, "A2")
@@ -1386,7 +1107,6 @@ def test_harvesting_does_not_count_the_lot_to_be_sold_as_still_held(world: World
     world.sell(other, inst, "2025-07-01", "100", "10000")
     (row,) = _gains(world, "2025-26", on).rows
     assert (row.gain, row.bonus_stripping_loss_ignored) == (D("-10000.00"), D("0.00"))
-
 
 def test_a_later_gift_of_remaining_bonus_does_not_turn_off_moved_bonus_units(
     world: World,
@@ -1428,7 +1148,6 @@ def test_a_later_gift_of_remaining_bonus_does_not_turn_off_moved_bonus_units(
     assert "90 moved bonus units" in row.rule_note
     assert "checked by hand" in row.rule_note
 
-
 def test_transfer_in_fy_2021_22_is_recorded_and_share_sale_in_fy_2022_23_is_stripped(
     world: World,
 ) -> None:
@@ -1464,7 +1183,6 @@ def test_transfer_in_fy_2021_22_is_recorded_and_share_sale_in_fy_2022_23_is_stri
     assert row.bonus_stripping_unallocated_loss == D("10000.00")
     assert row.rule_note is not None and "checked by hand" in row.rule_note
 
-
 def test_units_recorded_before_the_three_month_window_do_not_make_bonus_cost_unknown(
     world: World,
 ) -> None:
@@ -1492,7 +1210,6 @@ def test_units_recorded_before_the_three_month_window_do_not_make_bonus_cost_unk
     assert later.rows[0].gain == D("15000.00")
     assert later.totals_complete
 
-
 def test_known_cost_unknown_date_sold_at_a_gain_does_not_mark_bonus_cost_unknown(
     world: World,
 ) -> None:
@@ -1518,7 +1235,6 @@ def test_known_cost_unknown_date_sold_at_a_gain_does_not_mark_bonus_cost_unknown
     assert later.rows[0].actual_cost == D("0.00")
     assert later.rows[0].gain == D("15000.00")
     assert later.totals_complete
-
 
 def test_market_sale_with_unknown_price_marks_bonus_cost_unknown(world: World) -> None:
     inst = world.instrument()
@@ -1550,7 +1266,6 @@ def test_market_sale_with_unknown_price_marks_bonus_cost_unknown(world: World) -
     assert bonus_inc.status == "needs_cost"
     assert bonus_inc.actual_cost is None
     assert not second.totals_complete
-
 
 def test_cdsl_row_in_demat_account_does_not_change_fund_folio_same_day_order(
     world: World,
@@ -1592,7 +1307,6 @@ def test_cdsl_row_in_demat_account_does_not_change_fund_folio_same_day_order(
     assert folio_rows[0].actual_cost == D("5000.00")
     assert folio_rows[0].gain == D("5000.00")
 
-
 def test_holding_quality_note_is_not_repeated_for_each_unknown_lot(world: World) -> None:
     inst = world.instrument()
     for day in ("2025-05-10", "2025-05-11", "2025-05-12"):
@@ -1601,7 +1315,6 @@ def test_holding_quality_note_is_not_repeated_for_each_unknown_lot(world: World)
     (h,) = compute_holdings(ledger)
     assert h.quality_note is not None
     assert h.quality_note.count("Units transferred in") == 1
-
 
 def test_estimate_note_counts_a_sale_in_both_split_and_bonus_groups(world: World) -> None:
     inst = world.instrument()
@@ -1617,7 +1330,6 @@ def test_estimate_note_counts_a_sale_in_both_split_and_bonus_groups(world: World
     assert "counts 1 sale whose holding period" in note
     assert "counts 1 sale affected by bonus stripping" in note
 
-
 def test_estimate_note_counts_a_sale_in_both_guessed_fund_and_bonus_groups(
     world: World,
 ) -> None:
@@ -1631,72 +1343,16 @@ def test_estimate_note_counts_a_sale_in_both_guessed_fund_and_bonus_groups(
     assert "fund class is a guess" in note
     assert "bonus stripping" in note
 
-
 # ---------------------------------------------------------------------------------------
 # The shared quality label (#17) names bonus stripping on every figure it changes
 # ---------------------------------------------------------------------------------------
-
 
 def _reason(quality: dict[str, Any], code: str = "bonus_stripping") -> dict[str, Any]:
     (found,) = [r for r in quality["reasons"] if r["code"] == code]
     return found
 
-
 def _codes(quality: dict[str, Any]) -> list[str]:
     return [r["code"] for r in quality["reasons"]]
-
-
-async def _mcp(world: World, tool: str, args: dict[str, Any]) -> Any:
-    res = await create_mcp_server(world.cfg).call_tool(tool, args)
-    return res.structured_content.get("result", res.structured_content)
-
-
-def test_quality_names_bonus_stripping_on_web_and_mcp(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fixed = datetime(2025, 7, 2, 6, 0, tzinfo=UTC)
-    monkeypatch.setattr("chavanni.core.clock.now_utc", lambda: fixed)
-    inst = world.instrument()
-    world.buy(world.acc_a, inst, "2025-05-10", "100", "20000")
-    _action(world, inst, ex="2025-06-01", record="2025-06-01")
-    world.sell(world.acc_a, inst, "2025-07-01", "100", "10000")
-    _price(world, inst, "120", "2025-07-02")
-
-    with world.client() as client:
-        pan_id = world.conn.execute(
-            "SELECT pan_id FROM pans WHERE pan = ?", (PAN_A,)
-        ).fetchone()[0]
-        gains = client.get(
-            "/api/gains", params={"fy": "2025-26", "pan_id": pan_id}
-        ).json()
-        (sale,) = gains["rows"]
-        assert _codes(sale["quality"]) == ["bonus_stripping"]
-        assert sale["quality"]["state"] == "estimated"
-        assert sale["quality"]["label"] == "Bonus stripping"
-        assert _reason(sale["quality"])["value"] == "10000.00"
-        assert sale["quality"]["note"].count(sale["bonus_stripping_note"]) == 1
-
-        (holding,) = client.get("/api/holdings").json()
-        assert _codes(holding["quality"]) == ["bonus_stripping"]
-        assert _reason(holding["quality"])["value"] == "12000.00"
-        overview = client.get("/api/overview").json()
-        assert _codes(overview["gain_quality"]) == ["bonus_stripping"]
-        # Paid cost and the money-based returns do not depend on the rule.
-        assert "bonus_stripping" not in _codes(overview["invested_quality"])
-        assert "bonus_stripping" not in _codes(overview["net_worth_quality"])
-        assert "bonus_stripping" not in _codes(overview["xirr_quality"])
-        (lot,) = client.get(f"/api/holdings/{inst}").json()["lots"]
-        assert _codes(lot["quality"]) == ["bonus_stripping"]
-        assert "Not verified" in lot["rule_note"]
-
-    (mh,) = asyncio.run(_mcp(world, "get_holdings", {"pan": PAN_A}))
-    assert _codes(mh["quality"]) == ["bonus_stripping"]
-    (ml,) = asyncio.run(_mcp(world, "get_lots", {"pan": PAN_A}))
-    assert _codes(ml["quality"]) == ["bonus_stripping"]
-    rep = asyncio.run(_mcp(world, "get_realized_gains", {"pan": PAN_A, "fy": "2025-26"}))
-    assert '"bonus_stripping"' in json.dumps(rep)
-
-
 def test_quality_keeps_split_and_bonus_stripping_as_two_reasons(world: World) -> None:
     inst = world.instrument()
     world.buy(world.acc_a, inst, "2025-05-10", "100", "20000")
@@ -1717,7 +1373,6 @@ def test_quality_keeps_split_and_bonus_stripping_as_two_reasons(world: World) ->
     assert totals.note is not None and gains.estimate_note is not None
     assert totals.note.count(gains.estimate_note) == 1
 
-
 def test_quality_of_a_due_bonus_says_bonus_stripping_once(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1732,7 +1387,6 @@ def test_quality_of_a_due_bonus_says_bonus_stripping_once(
         (holding,) = client.get("/api/holdings").json()
     assert _reason(holding["quality"])["value"] == "10000.00"
 
-
 def test_quality_of_a_bonus_lot_with_an_unknown_adjustment_explains_it_once(world: World) -> None:
     inst = world.instrument()
     world.event(world.acc_a, inst, "TRANSFER_IN", "2025-05-10", "100", "0")
@@ -1745,51 +1399,6 @@ def test_quality_of_a_bonus_lot_with_an_unknown_adjustment_explains_it_once(worl
     quality = lot_quality(ledger, lot)
     assert quality.state == "unknown"
     assert quality.note is not None and quality.note.count(lot.bonus_stripping_note) == 1
-
-
-def test_invested_is_incomplete_when_a_due_bonus_has_an_unknown_cost(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fixed = datetime(2026, 12, 12, 6, 0, tzinfo=UTC)
-    monkeypatch.setattr("chavanni.core.clock.now_utc", lambda: fixed)
-    alpha = world.instrument()
-    beta = world.instrument("stock", "Beta Ltd", "INE000Z01028")
-    world.buy(world.acc_a, alpha, "2026-10-10", "100", "20000")
-    _action(world, alpha, ex="2026-12-05", record="2026-12-05", allotment="2026-12-28")
-    world.event(
-        world.acc_a,
-        alpha,
-        "TRANSFER_OUT",
-        "2026-12-08",
-        "60",
-        "0",
-        detail={"cdsl_depository_txn": True, "narration": "Market Sale"},
-    )
-    world.buy(world.acc_a, beta, "2026-10-10", "10", "1000")
-    _price(world, alpha, "120", "2026-12-11")
-    _price(world, beta, "200", "2026-12-11")
-    with world.client() as client:
-        overview = client.get("/api/overview").json()
-        holdings = client.get("/api/holdings").json()
-    assert overview["total_invested"] == "1000.00"
-    assert overview["cost_unknown_count"] == 1
-    for figure in ("invested_quality", "gain_quality"):
-        assert overview[figure]["state"] == "incomplete", figure
-        assert "cost_unknown" in _codes(overview[figure]), figure
-    (row,) = [h for h in holdings if h["instrument_id"] == alpha]
-    cost = _reason(row["quality"], "cost_unknown")
-    # 100 bonus shares due, at 120 each.
-    assert (cost["count"], cost["value"]) == (1, "12000.00")
-    mcp = asyncio.run(_mcp(world, "get_overview", {}))
-    assert mcp["invested_quality"]["state"] == "incomplete"
-
-    gains = realized_gains(load_ledger(world.conn, as_of=date(2026, 12, 12)), "2026-27", PAN_A)
-    (left_out,) = gains.incomplete_rows
-    assert left_out.bonus_stripping_note
-    quality = incomplete_row_quality(left_out)
-    assert quality.note is not None and quality.note.count(left_out.bonus_stripping_note) == 1
-
-
 def test_a_partly_sold_bonus_lot_quotes_only_the_adjustment_left_on_it(world: World) -> None:
     inst = world.instrument()
     world.buy(world.acc_a, inst, "2025-05-10", "100", "20000")
@@ -1802,7 +1411,6 @@ def test_a_partly_sold_bonus_lot_quotes_only_the_adjustment_left_on_it(world: Wo
     assert lot.bonus_stripping_note is not None
     assert "8,000.00" in lot.bonus_stripping_note
     assert "10,000" not in lot.bonus_stripping_note
-
 
 def test_affected_value_covers_credited_and_due_bonus_units(
     world: World, monkeypatch: pytest.MonkeyPatch

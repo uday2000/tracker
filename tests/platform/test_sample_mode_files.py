@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from chavanni.core.config import Config
 from chavanni.core.data_mode import (
+    SAMPLE_MARKER_CONTENT,
     SAMPLE_MARKER_FILENAME,
     DataModeController,
     DataModeError,
@@ -105,7 +106,9 @@ def test_sample_marker_is_written_before_subfolders_and_marker_folder_is_rebuilt
 
     def spy(self: Config) -> None:
         calls["count"] += 1
-        assert (cfg.data_dir / "sample" / SAMPLE_MARKER_FILENAME).is_file()
+        marker = cfg.data_dir / "sample" / SAMPLE_MARKER_FILENAME
+        assert marker.is_file()
+        assert marker.read_bytes() == SAMPLE_MARKER_CONTENT.encode("ascii")
         return original_ensure_dirs(self)
 
     monkeypatch.setattr(Config, "ensure_dirs", spy)

@@ -63,7 +63,6 @@ type PreferencesUpdateResponse = components["schemas"]["PreferencesUpdateRespons
 
 type ReverseImportDto = components["schemas"]["ReverseImportDto"];
 type ImportPreviewResponse = components["schemas"]["ImportPreviewResponse"];
-type McpTokenCreatedResponse = components["schemas"]["McpTokenCreatedResponse"];
 type RecoveryKeyCreatedResponse = components["schemas"]["RecoveryKeyCreatedResponse"];
 
 const TAB_LOADING_LABELS: Record<NavTab, string> = {
@@ -169,7 +168,7 @@ const NAV_TABS: readonly NavTab[] = [
   "settings",
 ];
 
-type SettingsSubTab = "family" | "system" | "security" | "mcp";
+type SettingsSubTab = "family" | "system" | "security";
 
 function settingsPathParts(hash: string): {
   tab: SettingsSubTab | null;
@@ -184,7 +183,7 @@ function settingsPathParts(hash: string): {
   const instrument = search.get("instrument") ?? hashQuery?.get("instrument");
   return {
     tab:
-      tabParam === "family" || tabParam === "system" || tabParam === "security" || tabParam === "mcp"
+      tabParam === "family" || tabParam === "system" || tabParam === "security"
         ? tabParam
         : null,
     account: account && /^\d+$/.test(account) ? Number(account) : null,
@@ -306,7 +305,6 @@ export const App: React.FC = () => {
     imports,
     jobs,
     settingsSummary,
-    mcpTokens,
     passkeys,
     sessions,
     recoveryKeyStatus,
@@ -341,7 +339,7 @@ export const App: React.FC = () => {
   const noteLedgerVersionRef = useRef(noteLedgerVersion);
   noteLedgerVersionRef.current = noteLedgerVersion;
 
-  // Another tab, MCP, a scheduled job or a restart can change the data set or ledger. Ask when
+  // Another tab, a scheduled job or a restart can change the data set or ledger. Ask when
   // this tab regains focus and otherwise at most every 30 s; the server refuses a stale write too.
   useEffect(() => {
     if (!auth?.authenticated || auth.scope !== "full") return;
@@ -635,8 +633,7 @@ export const App: React.FC = () => {
       if (
         tabParam === "family" ||
         tabParam === "system" ||
-        tabParam === "security" ||
-        tabParam === "mcp"
+        tabParam === "security"
       ) {
         setSettingsSubTabRequest(tabParam);
       } else {
@@ -1336,7 +1333,6 @@ export const App: React.FC = () => {
           {tab === "settings" && (
             <SettingsPage
               summary={settingsSummary}
-              mcpTokens={mcpTokens}
               passkeys={passkeys}
               sessions={sessions}
               recoveryKeyStatus={recoveryKeyStatus}
@@ -1359,23 +1355,6 @@ export const App: React.FC = () => {
                 });
                 await refreshData();
                 return res;
-              }}
-              onCreateMcpToken={async (label, expiresInDays, panIds) => {
-                const res = await apiJson<McpTokenCreatedResponse>("/api/settings/mcp-tokens", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    label,
-                    expires_in_days: expiresInDays,
-                    pan_ids: panIds,
-                  }),
-                });
-                await refreshData();
-                return res;
-              }}
-              onRevokeMcpToken={async (id) => {
-                await apiJson(`/api/settings/mcp-tokens/${id}`, { method: "DELETE" });
-                await refreshData();
               }}
               onUpsertPan={async (pan, label, isPrimary) => {
                 await apiJson("/api/settings/pans", {

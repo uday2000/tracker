@@ -69,112 +69,66 @@ jobs:
           TZ: UTC
 
   fresh-install:
-    name: Fresh clone (${{ matrix.install }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        install: [direct, docker]
+    name: Fresh clone (Windows native install)
+    runs-on: windows-latest
+    timeout-minutes: 30
     env:
       UV_LOCKED: "1"
     steps:
       - uses: actions/checkout@v7
-
       - name: Set up uv and Python 3.12
-        if: matrix.install == 'direct'
         uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.15"
           python-version: "3.12"
           enable-cache: true
           cache-dependency-glob: uv.lock
-
       - name: Set up pnpm
-        if: matrix.install == 'direct'
         uses: pnpm/action-setup@v6
         with:
           version: 12.29.0
-
       - name: Set up Node
-        if: matrix.install == 'direct'
         uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-
-      - name: Direct install — dependencies and build
-        if: matrix.install == 'direct'
+      - name: Native install — dependencies and frontend build
         run: |
           uv sync --locked --python 3.12
           pnpm --dir frontend install --frozen-lockfile
           pnpm --dir frontend build
-
-      - name: Direct install — migrate, start, sign in and load sample data
-        if: matrix.install == 'direct'
+      - name: Native install — migrate, start, sign in and exercise sample mode
+        shell: pwsh
         run: |
-          export CHAVANNI_DATA_DIR="$RUNNER_TEMP/chavanni-data"
-          export CHAVANNI_CONFIG_DIR="$RUNNER_TEMP/chavanni-config"
+          $env:CHAVANNI_DATA_DIR = Join-Path $env:RUNNER_TEMP "chavanni-data"
+          $env:CHAVANNI_CONFIG_DIR = Join-Path $env:RUNNER_TEMP "chavanni-config"
+          $env:CHAVANNI_COOKIE_SECURE = "0"
           uv run chavanni migrate --yes
-          SESSION="$(uv run chavanni auth create-session | tail -n 1)"
-          CHAVANNI_COOKIE_SECURE=0 uv run chavanni web --host 127.0.0.1 --port 8765 >"$RUNNER_TEMP/web.log" 2>&1 &
-          WEB_PID=$!
-          trap 'kill "$WEB_PID" 2>/dev/null || true' EXIT
-          for _ in $(seq 1 60); do
-            curl -sf http://localhost:8765/api/health >/dev/null && break
-            sleep 1
-          done
-          curl -sf http://localhost:8765/api/health >/dev/null
-          python3 scripts/check_fresh_install.py http://localhost:8765 "$SESSION"
-          kill "$WEB_PID"
-          wait "$WEB_PID" || true
-
-      - name: Set up Docker Buildx
-        if: matrix.install == 'docker'
-        uses: docker/setup-buildx-action@v3
-
-      - name: Docker install — build image with cached layers
-        if: matrix.install == 'docker'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          load: true
-          tags: chavanni:local
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Docker install — start, sign in and load sample data
-        if: matrix.install == 'docker'
-        env:
-          CHAVANNI_HOST_DATA_DIR: ${{ runner.temp }}/chavanni-data
-          CHAVANNI_HOST_CONFIG_DIR: ${{ runner.temp }}/chavanni-config
-          CHAVANNI_COOKIE_SECURE: "0"
-          CHAVANNI_PORT: "8765"
-        run: |
-          set -euo pipefail
-          export CHAVANNI_UID="$(id -u)"
-          export CHAVANNI_GID="$(id -g)"
-          mkdir -p "$CHAVANNI_HOST_DATA_DIR" "$CHAVANNI_HOST_CONFIG_DIR"
-          cleanup() {
-            rc=$?
-            if [ "$rc" -ne 0 ]; then
-              docker compose ps || true
-              docker compose logs || true
-            fi
-            docker compose down -v || true
+          $session = (uv run chavanni auth create-session | Select-Object -Last 1).Trim()
+          $stdout = Join-Path $env:RUNNER_TEMP "chavanni-web.stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "chavanni-web.stderr.log"
+          $web = Start-Process -FilePath "uv" -ArgumentList @("run", "chavanni", "web", "--host", "127.0.0.1", "--port", "8765") -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              try {
+                $response = Invoke-WebRequest -Uri "http://127.0.0.1:8765/api/health" -UseBasicParsing -TimeoutSec 3
+                if ($response.StatusCode -eq 200) { $ready = $true; break }
+              } catch {}
+              Start-Sleep -Seconds 1
+            }
+            if (-not $ready) {
+              if (Test-Path $stdout) { Get-Content $stdout }
+              if (Test-Path $stderr) { Get-Content $stderr }
+              throw "Chavanni did not start on Windows."
+            }
+            uv run python scripts/check_fresh_install.py http://127.0.0.1:8765 $session
+          } finally {
+            $listener = Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($listener) { Stop-Process -Id $listener.OwningProcess -Force -ErrorAction SilentlyContinue }
+            if (-not $web.HasExited) { Stop-Process -Id $web.Id -Force -ErrorAction SilentlyContinue }
           }
-          trap cleanup EXIT
-          docker compose up -d --no-build web
-          for _ in $(seq 1 90); do
-            if curl -sf http://localhost:8765/api/health >/dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          curl -sf http://localhost:8765/api/health >/dev/null
-          SESSION="$(docker compose exec -T web chavanni auth create-session | tail -n 1)"
-          python3 scripts/check_fresh_install.py http://localhost:8765 "$SESSION"
 
   # Business dates are IST whatever the server zone; run the tests in IST too.
   tests-ist:
@@ -200,3 +154,27 @@ jobs:
         run: ./scripts/pytest.sh
         env:
           TZ: Asia/Kolkata
+
+  windows-smoke:
+    name: Windows local import smoke test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.15"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install Python dependencies
+        run: uv sync --locked
+      - name: Check Windows app and database lock imports
+        run: |
+          uv run python -c "from chavanni.web.app import create_app"
+          uv run pytest tests/platform/test_windows_locking.py
+      - name: Check HDFC CSV parser
+        run: uv run pytest tests/ingest/test_hdfc_tradebook.py

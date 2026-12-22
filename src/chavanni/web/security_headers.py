@@ -1,7 +1,7 @@
 """Browser security headers for every HTTP response (issues #31 and #73).
 
-Pure ASGI, so it wraps the whole app: API routes, the single-page shell, built static files and the
-mounted `/mcp` endpoint. A handler that sets one of these headers itself keeps its value, except
+Pure ASGI, so it wraps the whole app: API routes, the single-page shell and built static files.
+A handler that sets one of these headers itself keeps its value, except
 `Cache-Control` on API responses, which is always `no-store`.
 
 Starlette answers an unhandled exception from its own outermost layer, outside every middleware, so
@@ -52,13 +52,13 @@ _STATIC_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"cross-origin-resource-policy", b"same-origin"),
 )
 
-_NO_STORE_PREFIXES = ("/api/", "/mcp")
+_NO_STORE_PREFIXES = ("/api/",)
 
 
 def add_security_headers(headers: list[tuple[bytes, bytes]], path: str) -> list[tuple[bytes, bytes]]:
     """`headers` plus the security headers a response for `path` must carry.
 
-    A header the handler already set keeps its value; `Cache-Control` on `/api` and `/mcp` is
+    A header the handler already set keeps its value; `Cache-Control` on `/api` is
     always `no-store`.
     """
     out = list(headers)

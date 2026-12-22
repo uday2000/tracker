@@ -17,17 +17,14 @@ import pytest
 from chavanni.core.ledger import engine
 from chavanni.core.ledger.engine import replay_lots
 from chavanni.core.tax.gains import realized_gains
-from chavanni.mcp.server import restrict_ledger
 from tests.ledger.test_unknown_date_order import PAN, Book
 
 D = Decimal
 FY = "2025-26"
 SEEDS = int(os.environ.get("SALE_ORDER_SEEDS", "60"))
 
-
 def _paisa(value: Decimal) -> Decimal:
     return value.quantize(D("0.01"), rounding=ROUND_HALF_UP)
-
 
 def _rows(b: Book, links: dict[int, int | None]):
     ledger = b.ledger()
@@ -36,7 +33,6 @@ def _rows(b: Book, links: dict[int, int | None]):
     report = realized_gains(ledger, FY, PAN, replay=rep)
     held = sum((lot.cost_with_fees for lot in rep.open_lots if lot.remaining_units > 0), D(0))
     return [(r.units, r.gain, r.term, bool(r.rule_note)) for r in report.rows], held
-
 
 def _zerodha_sells(brokers: int) -> tuple[Book, int, int, int]:
     b = Book()
@@ -50,26 +46,12 @@ def _zerodha_sells(brokers: int) -> tuple[Book, int, int, int]:
     b.event("SELL", "2025-06-02", "10", "500", acc=zerodha, inst=inst, price="50")
     return b, demat, zerodha, inst
 
-
 @pytest.mark.parametrize("brokers", [1, 2])
 def test_a_broker_outside_chavanni_sells_its_own_units(brokers: int) -> None:
     b, demat, zerodha, _inst = _zerodha_sells(brokers)
     # Its own 2025 units: 500 - 300, held less than a year. The demat's 2020 units stay.
     assert _rows(b, {zerodha: None}) == ([(D("10"), D("200"), "STCG", False)], D("100"))
     assert _rows(b, {zerodha: demat}) == ([(D("10"), D("400"), "LTCG", False)], D("300"))
-
-
-@pytest.mark.parametrize("brokers", [1, 2])
-def test_a_token_limited_to_the_person_sees_the_same_answer(brokers: int) -> None:
-    b, demat, zerodha, _inst = _zerodha_sells(brokers)
-    for answer, gain in ((None, "200"), (demat, "400")):
-        ledger = b.ledger()
-        ledger.account_links = {zerodha: answer}
-        limited = restrict_ledger(ledger, {PAN})
-        report = realized_gains(limited, FY, PAN, replay=replay_lots(limited))
-        assert [(r.gain, bool(r.rule_note)) for r in report.rows] == [(D(gain), False)]
-
-
 def test_the_demat_does_not_sell_units_of_a_broker_outside_chavanni() -> None:
     b = Book()
     demat = b.account("D001", kind="demat", institution="CDSL")
@@ -81,14 +63,12 @@ def test_the_demat_does_not_sell_units_of_a_broker_outside_chavanni() -> None:
     b.event("SELL", "2025-06-02", "10", "500", acc=demat, inst=inst, price="50")
     assert _rows(b, {zerodha: None}) == ([(D("10"), D("200"), "STCG", False)], D("100"))
 
-
 def test_a_sale_is_marked_when_only_an_answer_after_a_split_changes_it() -> None:
     b, _demat, zerodha, inst = _zerodha_sells(2)
     b.action(inst, "SPLIT", "2025-11-03", "2", "1")
     b.event("BUY", "2025-12-01", "5", "150", acc=zerodha, inst=inst, price="30")
     rows, _held = _rows(b, {})
     assert rows == [(D("10"), D("400"), "LTCG", True)]
-
 
 def test_a_sale_of_bonus_units_that_no_link_changes_is_not_marked() -> None:
     b = Book()
@@ -104,7 +84,6 @@ def test_a_sale_of_bonus_units_that_no_link_changes_is_not_marked() -> None:
     assert [row[1:] for row in rows] == [(D("400"), "LTCG", False), (D("500"), "LTCG", False)] or [
         row[1:] for row in rows
     ] == [(D("500"), "LTCG", False), (D("400"), "LTCG", False)]
-
 
 def _random_book(seed: int):
     rng = random.Random(f"outside{seed}")
@@ -144,7 +123,6 @@ def _random_book(seed: int):
             steps.append(("BUY", day, acc, qty, price))
             held[acc] += qty
     return b, demats, brokers, steps
-
 
 def _calculate(b: Book, steps, demats, links) -> tuple[dict[int, Decimal], Decimal]:
     """Cost of each sale and cost held: one oldest-first queue per demat or outside broker."""
@@ -221,7 +199,6 @@ def _replayed(b: Book, links) -> tuple[dict[int, Decimal], Decimal, dict]:
         {sid for sid in rep.link_notes or {}},
     )
 
-
 def test_random_links_with_brokers_outside_chavanni_match_a_separate_calculator() -> None:
     for seed in range(SEEDS):
         b, demats, brokers, steps = _random_book(seed)
@@ -238,7 +215,6 @@ def test_random_links_with_brokers_outside_chavanni_match_a_separate_calculator(
             assert sales == {sid: _paisa(cost) for sid, cost in want_sales.items()}, (seed, links)
             assert held_cost == _paisa(want_held), (seed, links)
             assert not marks
-
 
 def test_the_faster_path_marks_the_same_sales_as_the_full_replay(
     monkeypatch: pytest.MonkeyPatch,

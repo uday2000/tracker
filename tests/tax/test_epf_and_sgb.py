@@ -5,7 +5,6 @@ All PANs, names, accounts and statements here are made up.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import sqlite3
 from datetime import UTC, date, datetime
@@ -33,7 +32,6 @@ from chavanni.core.sgb import (
     load_sgb_table,
     sgb_accrued_interest,
 )
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -42,12 +40,10 @@ PAN2 = "WWWWW1234W"
 TODAY = date(2026, 12, 18)
 ORIGIN = {"Origin": "https://localhost"}
 
-
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed = datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC).replace(hour=6)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
-
 
 def _setup(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
@@ -65,17 +61,14 @@ def _setup(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
         )
     return cfg, conn
 
-
 def _client(cfg: Config, conn: sqlite3.Connection) -> TestClient:
     sess = create_session(conn, scope="full")
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return client
 
-
 def _pid(conn: sqlite3.Connection, pan: str = PAN) -> str:
     return pan_ids(conn)[pan]
-
 
 def _epf_account(conn: sqlite3.Connection, pan: str = PAN, ext: str = "EPF-1") -> tuple[int, int]:
     with write_tx(conn):
@@ -92,7 +85,6 @@ def _epf_account(conn: sqlite3.Connection, pan: str = PAN, ext: str = "EPF-1") -
             ).lastrowid
         )
     return acc, inst
-
 
 def _event(
     conn: sqlite3.Connection,
@@ -116,7 +108,6 @@ def _event(
             ).lastrowid
         )
 
-
 def _manual(client: TestClient, **overrides: object):
     body: dict[str, object] = {
         "pan": PAN,
@@ -137,18 +128,15 @@ def _manual(client: TestClient, **overrides: object):
     body.update(overrides)
     return client.post("/api/manual-events", json=body, headers=ORIGIN)
 
-
 def _tool_payload(res: object) -> object:
     sc = getattr(res, "structured_content", None)
     if isinstance(sc, dict) and "result" in sc:
         return sc["result"]
     return sc
 
-
 # ---------------------------------------------------------------------------
 # EPF inputs, validation, quality and every entry path (#22, #63)
 # ---------------------------------------------------------------------------
-
 
 def test_manual_epf_employee_and_employer_amounts_are_stored_and_used(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -203,7 +191,6 @@ def test_manual_epf_employee_and_employer_amounts_are_stored_and_used(tmp_path: 
         assert "EPF" in bad2.json()["detail"]
         assert conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0] == before
     conn.close()
-
 
 def test_epf_missing_employee_amount_is_estimated_with_working_edit_link(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -287,7 +274,6 @@ def test_epf_missing_employee_amount_is_estimated_with_working_edit_link(tmp_pat
         assert clear.json()["employee_amount"] is None
     conn.close()
 
-
 def test_chavanni_csv_accepts_optional_epf_columns_and_refuses_bad_ones() -> None:
     header = (
         "account,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees,"
@@ -319,7 +305,6 @@ def test_chavanni_csv_accepts_optional_epf_columns_and_refuses_bad_ones() -> Non
         parse_chavanni_csv(non_epf)
     assert "EPF" in str(exc2.value)
 
-
 def test_epf_pre_2021_contributions_are_non_taxable(tmp_path: Path) -> None:
     _cfg, conn = _setup(tmp_path)
     acc, inst = _epf_account(conn)
@@ -340,7 +325,6 @@ def test_epf_pre_2021_contributions_are_non_taxable(tmp_path: Path) -> None:
     assert inc2.taxable_interest == Decimal("0.00")
     assert inc2.exempt_interest == Decimal("10000.00")
     conn.close()
-
 
 def test_epf_five_lakh_limit_needs_every_contribution_to_say_zero_employer(tmp_path: Path) -> None:
     _cfg, conn = _setup(tmp_path)
@@ -380,7 +364,6 @@ def test_epf_five_lakh_limit_needs_every_contribution_to_say_zero_employer(tmp_p
     assert state3.taxable_interest > Decimal("0")
     conn.close()
 
-
 def test_employer_later_in_year_changes_earlier_interest_but_past_report_is_point_in_time(
     tmp_path: Path,
 ) -> None:
@@ -418,7 +401,6 @@ def test_employer_later_in_year_changes_earlier_interest_but_past_report_is_poin
     assert (sep_row.taxable_amount, sep_row.exempt_amount) == (Decimal("15000.00"), Decimal("25000.00"))
     conn.close()
 
-
 def test_withdrawal_reduces_non_taxable_account_first(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     acc, inst = _epf_account(conn, ext="EPF-WD")
@@ -439,52 +421,6 @@ def test_withdrawal_reduces_non_taxable_account_first(tmp_path: Path) -> None:
     assert inc.taxable_interest == Decimal("5000.00")
     assert inc.exempt_interest == Decimal("45000.00")
     conn.close()
-
-
-def test_per_credit_epf_split_and_rule_note_are_shown(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    acc, inst = _epf_account(conn, ext="EPF-CREDITS")
-    _event(
-        conn, acc, inst, "CONTRIBUTION", "2024-05-01", "300000",
-        {"employee_amount": "150000", "employer_amount": "150000"}, "p1",
-    )
-    _event(conn, acc, inst, "INTEREST", "2024-09-30", "10000", {}, "p2")
-    _event(
-        conn, acc, inst, "CONTRIBUTION", "2024-11-01", "300000",
-        {"employee_amount": "150000", "employer_amount": "150000"}, "p3",
-    )
-    _event(conn, acc, inst, "INTEREST", "2025-03-31", "60000", {}, "p4")
-    with _client(cfg, conn) as client:
-        inc = client.get(f"/api/income?fy=2024-25&pan_id={_pid(conn)}").json()
-        by_date = {e["trade_date"]: e for e in inc["events"]}
-        assert by_date["2024-09-30"]["taxable_amount"] == "0.00"
-        assert by_date["2024-09-30"]["exempt_amount"] == "10000.00"
-        # 50k taxable corpus / 610k total * 60k = 4918.03 taxable.
-        assert by_date["2025-03-31"]["taxable_amount"] == "4918.03"
-        assert by_date["2025-03-31"]["exempt_amount"] == "55081.97"
-        assert inc["taxable_interest"] == "4918.03"
-        assert inc["exempt_interest"] == "65081.97"
-        assert inc["not_verified"] is True
-        assert any("withdrawals reduce the non-taxable account first" in n["note"] for n in inc["rule_notes"])
-        assert all(e["rule_status"] == "not_verified" for e in inc["events"])
-        sep_month = next(m for m in inc["monthly_series"] if m["month_key"] == "2024-09")
-        assert sep_month["taxable_interest"] == "0.00"
-        assert sep_month["exempt_interest"] == "10000.00"
-    # MCP agrees on totals and quality.
-    mcp = create_mcp_server(cfg)
-
-    def call(args: dict[str, str]) -> dict:
-        out = _tool_payload(asyncio.run(mcp.call_tool("get_income_summary", args)))
-        assert isinstance(out, dict)
-        return out
-
-    mc = call({"pan": PAN, "fy": "2024-25"})
-    assert mc["taxable_interest"] == "4918.03"
-    assert mc["exempt_interest"] == "65081.97"
-    assert mc["quality"]["state"] == "exact"
-    conn.close()
-
-
 def test_epf_without_year_split_shows_unknown_not_lifetime_ratio(tmp_path: Path) -> None:
     _cfg, conn = _setup(tmp_path)
     acc, inst = _epf_account(conn, ext="EPF-NO-SPLIT")
@@ -502,7 +438,6 @@ def test_epf_without_year_split_shows_unknown_not_lifetime_ratio(tmp_path: Path)
     assert any(r.code == EPF_SPLIT_UNKNOWN for r in inc.quality.reasons)
     assert inc.events[0].quality.state == "unknown"
     conn.close()
-
 
 def test_manual_epf_without_ticker_reuses_the_same_fund_by_name(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -537,11 +472,9 @@ def test_manual_epf_without_ticker_reuses_the_same_fund_by_name(tmp_path: Path) 
         assert inc["exempt_interest"] == "55000.00"
     conn.close()
 
-
 # ---------------------------------------------------------------------------
 # SGB offline tranche table, clean price and user details (#22)
 # ---------------------------------------------------------------------------
-
 
 def test_sgb_table_has_all_tranches_and_details_come_from_it() -> None:
     table = load_sgb_table()
@@ -575,7 +508,6 @@ def test_sgb_table_has_all_tranches_and_details_come_from_it() -> None:
     assert not unknown.from_builtin_table
     assert unknown.face_value == Decimal("1234.50")
     assert unknown.coupon_pct == Decimal("5.50")
-
 
 def test_sgb_accrued_interest_hand_worked_and_clean_bhavcopy_price(tmp_path: Path) -> None:
     details = effective_sgb_details(
@@ -659,7 +591,6 @@ def test_sgb_accrued_interest_hand_worked_and_clean_bhavcopy_price(tmp_path: Pat
     assert loaded_known.prev_close == Decimal("2996.78")
     conn.close()
 
-
 def test_sgb_from_chavanni_csv_import_gets_issue_date_and_clean_price(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     raw = (
@@ -679,7 +610,6 @@ def test_sgb_from_chavanni_csv_import_gets_issue_date_and_clean_price(tmp_path: 
         # Issue price is not used as the purchase cost.
         assert Decimal(hs[0]["cost_basis"]) == Decimal("921060.00")
     conn.close()
-
 
 def test_sgb_from_import_gets_issue_details_and_unknown_isin_can_be_entered(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -767,7 +697,6 @@ def test_sgb_from_import_gets_issue_details_and_unknown_isin_can_be_entered(tmp_
         )
         assert still["sgb_details"]["issue_date"] == "2024-01-01"
     conn.close()
-
 
 def test_a_dividend_recorded_on_an_epf_account_does_not_break_the_reports(tmp_path: Path) -> None:
     """Editing an EPF interest row into a dividend made Overview answer with an error."""

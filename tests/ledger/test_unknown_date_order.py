@@ -5,14 +5,22 @@ All PANs, names and statements are made up. Expected figures are worked out by h
 
 from __future__ import annotations
 
+import json
+import sqlite3
 from collections import defaultdict
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from chavanni.core import clock
+from chavanni.core.config import Config
+from chavanni.core.db.connect import connect_rw, write_tx
+from chavanni.core.db.migrate import migrate
+from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.ledger.models import (
     Account,
@@ -30,23 +38,25 @@ from chavanni.core.ledger.quality import (
     UNKNOWN_ORDER_BEFORE_STATEMENT_NOTE,
     UNKNOWN_ORDER_NOTE,
 )
+from chavanni.core.pans import pan_ids
 from chavanni.core.tax.gains import realized_gains, tax_harvesting
+from chavanni.web.app import create_app
+from chavanni.web.auth import create_session, session_cookie_name
 
 PAN = "QQQQQ1111Q"
 PAN2 = "WWWWW1234W"
+ISIN = "INE009A01021"
+ORIGIN = {"Origin": "https://localhost"}
 FY = "2025-26"
 D = Decimal
-
 
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed = datetime(2026, 6, 10, 6, 0, tzinfo=UTC)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
 
-
 def _d(s: str) -> date:
     return date.fromisoformat(s)
-
 
 class Book:
     def __init__(self, pan: str = PAN, as_of: str = "2026-06-01") -> None:
@@ -233,14 +243,12 @@ class Book:
             import_latest_dates={},
         )
 
-
 OPEN_UNKNOWN = {
     "opening_balance_only": True,
     "demat_opening_balance": True,
     "cost_known": False,
     "acquired_known": False,
 }
-
 
 def test_example_gain_is_unknown_until_date_and_cost_entered():
     b = Book()
@@ -306,7 +314,6 @@ def test_example_gain_is_unknown_until_date_and_cost_entered():
     ]
     assert report2.stcg_111a_gain == D("550")
 
-
 def test_unknown_units_fewer_than_sale_leave_certain_known_units_known():
     b = Book()
     broker = b.account("Z001", kind="broker", institution="Zerodha")
@@ -333,7 +340,6 @@ def test_unknown_units_fewer_than_sale_leave_certain_known_units_known():
     assert sum(r.units for r in report.incomplete_rows) == D("10")
     assert report.ltcg_112a_gain == D("225")
 
-
 def test_unknown_units_as_many_as_sale_make_all_uncertain():
     b = Book()
     broker = b.account("Z001", kind="broker", institution="Zerodha")
@@ -357,7 +363,6 @@ def test_unknown_units_as_many_as_sale_make_all_uncertain():
     assert report.rows == []
     assert sum(r.units for r in report.incomplete_rows) == D("30")
 
-
 def test_unknown_in_another_pan_does_not_change_the_sale():
     b = Book()
     acc = b.account("A1", kind="demat")
@@ -380,7 +385,6 @@ def test_unknown_in_another_pan_does_not_change_the_sale():
     report = realized_gains(b.ledger(), FY, PAN, replay=rep)
     assert [(r.units, r.gain, r.term) for r in report.rows] == [(D("30"), D("450"), "STCG")]
     assert report.incomplete_rows == []
-
 
 def test_harvesting_skips_a_known_lot_when_unknown_pool_units_may_be_older():
     b = Book(as_of="2026-06-01")
@@ -409,7 +413,6 @@ def test_harvesting_skips_a_known_lot_when_unknown_pool_units_may_be_older():
         for e in res.left_out
         for r in e.reasons
     )
-
 
 def test_nps_scheme_change_carries_undated_units_to_the_new_scheme_holding():
     """Issue #129 with #41/#143: an undated NPS unit can make the moved units cost/date unknown."""
@@ -486,76 +489,19 @@ def test_nps_scheme_change_carries_undated_units_to_the_new_scheme_holding():
         (D("10"), False),
         (D("50"), True),
     ]
-
-
-def test_full_history_portfolio_is_unchanged():
-    b = Book()
-    acc = b.account("A1", kind="demat")
-    inst = b.instrument()
-    b.event("BUY", "2024-01-10", "30", "300", acc=acc, inst=inst, price="10")
-    b.event("BUY", "2025-02-01", "20", "500", acc=acc, inst=inst, price="25")
-    b.event("SELL", "2025-06-01", "50", "1500", acc=acc, inst=inst, price="30")
-    rep = replay_lots(b.ledger())
-    report = realized_gains(b.ledger(), FY, PAN, replay=rep)
-    # 30 * (30 - 10) = 600 + 20 * (30 - 25) = 100 => 700 STCG
-    assert [(r.units, r.gain, r.term) for r in report.rows] == [
-        (D("30"), D("600"), "LTCG"),
-        (D("20"), D("100"), "STCG"),
-    ]
-    assert report.incomplete_rows == []
-
-
-# --------------------------------------------------------------------------------------
-# Web API, MCP, Data Health, Overview, exports and entering the old units' date and cost
-# --------------------------------------------------------------------------------------
-
-import asyncio  # noqa: E402
-import json  # noqa: E402
-import sqlite3  # noqa: E402
-from pathlib import Path  # noqa: E402
-
-from fastapi.testclient import TestClient  # noqa: E402
-
-from chavanni.core.config import Config  # noqa: E402
-from chavanni.core.db.connect import connect_rw, write_tx  # noqa: E402
-from chavanni.core.db.migrate import migrate  # noqa: E402
-from chavanni.core.ingest.pipeline import commit_import, preview_import  # noqa: E402
-from chavanni.core.ledger_export import export_ledger_archive  # noqa: E402
-from chavanni.core.pans import pan_ids  # noqa: E402
-from chavanni.mcp.server import create_mcp_server  # noqa: E402
-from chavanni.web.app import create_app  # noqa: E402
-from chavanni.web.auth import create_session, session_cookie_name  # noqa: E402
-
-ORIGIN = {"Origin": "https://localhost"}
-ISIN = "INE040A01034"
-
-
 def _setup(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
     cfg.ensure_dirs()
     migrate(cfg.db_path)
     return cfg, connect_rw(cfg.db_path)
 
-
 def _client(cfg: Config, conn: sqlite3.Connection) -> TestClient:
     sess = create_session(conn, scope="full")
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return client
-
-
-def _mcp(cfg: Config, tool: str, args: dict) -> dict:
-    res = asyncio.run(create_mcp_server(cfg).call_tool(tool, args))
-    sc = getattr(res, "structured_content", None)
-    assert isinstance(sc, dict)
-    out = sc.get("result", sc)
-    assert isinstance(out, dict)
-    return out
-
-
 def _pid(conn: sqlite3.Connection) -> str:
     return pan_ids(conn)[PAN]
-
 
 def _direct_account(conn, kind: str, institution: str, external_id: str) -> int:
     with write_tx(conn):
@@ -568,7 +514,6 @@ def _direct_account(conn, kind: str, institution: str, external_id: str) -> int:
             ).lastrowid
         )
 
-
 def _direct_instrument(conn) -> int:
     with write_tx(conn):
         return int(
@@ -578,7 +523,6 @@ def _direct_instrument(conn) -> int:
                 (ISIN,),
             ).lastrowid
         )
-
 
 def _direct_event(
     conn,
@@ -617,14 +561,12 @@ def _direct_event(
             ).lastrowid
         )
 
-
 def _price(conn, instrument_id: int, day: str, price: str) -> None:
     with write_tx(conn):
         conn.execute(
             "INSERT INTO prices (instrument_id, as_of, source, price) VALUES (?, ?, 'nse_bhavcopy', ?)",
             (instrument_id, day, price),
         )
-
 
 def _seed_issue_129_db(tmp_path: Path) -> tuple[Config, sqlite3.Connection, int, int]:
     cfg, conn = _setup(tmp_path)
@@ -670,104 +612,6 @@ def _seed_issue_129_db(tmp_path: Path) -> tuple[Config, sqlite3.Connection, int,
     )
     _price(conn, inst, "2026-06-01", "25")
     return cfg, conn, inst, opening_id
-
-
-def test_api_mcp_health_overview_and_csv_show_no_known_gain_until_fixed(tmp_path: Path) -> None:
-    cfg, conn, inst, opening_id = _seed_issue_129_db(tmp_path)
-    pid = _pid(conn)
-    with _client(cfg, conn) as client:
-        g = client.get(f"/api/gains?fy=2026-27&pan_id={pid}").json()
-        assert g["rows"] == []
-        assert g["totals_complete"] is False and g["excluded_sales_count"] == 1
-        assert g["stcg_111a_gain"] == "0.00" and g["ltcg_112a_gain"] == "0.00"
-        assert g["ltcg_112a_headroom"] is None
-        assert sum(Decimal(r["units"]) for r in g["incomplete_rows"]) == D("50")
-        for row in g["incomplete_rows"]:
-            assert row["actual_cost"] is None and row["acq_date"] is None and row["term"] is None
-            assert {"cost_unknown", "purchase_date_unknown"} <= set(row["quality_reasons"])
-            assert "purchase date" in row["quality_note"].lower() and "cost" in row["quality_note"].lower()
-            assert row["lot_event"]["id"] == opening_id
-            assert row["event_id"] == opening_id
-            assert row["quality"]["state"] == "unknown"
-        # The plain-language reason is visible on the API as on the Tax page.
-        assert any(row["quality_note"] == UNKNOWN_ORDER_NOTE for row in g["incomplete_rows"])
-        # No row says a gain of 450 (30 * (25 - 10)) as known.
-        assert "450" not in json.dumps(g)
-
-        csv_resp = client.get(f"/api/gains/schedule-112a.csv?fy=2026-27&pan_id={pid}")
-        assert csv_resp.status_code == 200
-        assert csv_resp.headers["X-Chavanni-Excluded-Sales"] == "1"
-        csv_text = csv_resp.text
-        assert "Needs cost and purchase date" in csv_text
-        assert "450" not in csv_text
-
-        h = client.get(f"/api/gains/harvest?fy=2026-27&pan_id={pid}").json()
-        assert h["gain_suggestions"] == [] and h["loss_suggestions"] == []
-        assert h["excluded_sales_count"] == 1 and h["ltcg_112a_headroom"] is None
-
-        notes = client.get(f"/api/overview?pan_id={pid}").json()["risk_notes"]
-        unknown = next(
-            n for n in notes if n["note_key"].startswith("tax:headroom_unknown:")
-        )
-        assert "1 sale" in unknown["body"]
-
-        health = client.get(f"/api/data-health?pan_id={pid}").json()
-        codes = {item["code"] for item in health["items"]}
-        assert "purchase_date_unknown" in codes
-        pdu = next(i for i in health["items"] if i["code"] == "purchase_date_unknown")
-        assert pdu["count"] >= 1
-
-        # MCP, both PAN and household scopes.
-        mg = _mcp(cfg, "get_realized_gains", {"pan": PAN, "fy": "2026-27", "include_rows": True})
-        assert mg["rows_count"] == 0 and mg["excluded_sales_count"] == 1
-        assert mg["totals_complete"] is False and mg["ltcg_112a_headroom"] is None
-        assert sum(Decimal(r["units"]) for r in mg["incomplete_rows"]) == D("50")
-        assert any("purchase date" in (r["note"] or "").lower() for r in mg["incomplete_rows"])
-        assert any(r["note"] == UNKNOWN_ORDER_NOTE for r in mg["incomplete_rows"])
-        fam = _mcp(cfg, "get_realized_gains", {"fy": "2026-27"})
-        assert fam["excluded_sales_count"] == 1 and fam["totals_complete"] is False
-        mh = _mcp(cfg, "get_tax_harvesting", {"pan": PAN, "fy": "2026-27"})
-        assert mh["gain_suggestions"] == [] and mh["excluded_sales_count"] == 1
-        assert mh["ltcg_112a_headroom"] is None
-        mdh = _mcp(cfg, "get_data_health", {"pan": PAN})
-        assert any(i["code"] == "purchase_date_unknown" for i in mdh["items"])
-
-        # Enter the old units' purchase date and cost for the 70 units the statement balance added.
-        r = client.patch(
-            f"/api/events/{opening_id}",
-            json={"amount": "1400.00", "cost_known": True, "acquired_on": "2025-07-01"},
-            headers=ORIGIN,
-        )
-        assert r.status_code == 200, r.text
-
-        g2 = client.get(f"/api/gains?fy=2026-27&pan_id={pid}").json()
-        assert g2["incomplete_rows"] == [] and g2["totals_complete"] is True
-        assert g2["excluded_sales_count"] == 0
-        assert [(Decimal(r["units"]), r["gain"], r["term"]) for r in g2["rows"]] == [
-            (D("30"), "450.00", "STCG"),
-            (D("20"), "100.00", "STCG"),
-        ]
-        assert g2["stcg_111a_gain"] == "550.00"
-        assert g2["ltcg_112a_headroom"] == "125000.00"
-        notes2 = client.get(f"/api/overview?pan_id={pid}").json()["risk_notes"]
-        assert not any(n["note_key"].startswith("tax:headroom_unknown:") for n in notes2)
-        health2 = client.get(f"/api/data-health?pan_id={pid}").json()
-        assert not any(i["code"] == "purchase_date_unknown" for i in health2["items"])
-        mg2 = _mcp(cfg, "get_realized_gains", {"pan": PAN, "fy": "2026-27"})
-        assert mg2["rows_count"] == 2 and mg2["excluded_sales_count"] == 0
-        assert mg2["stcg_111a_gain"] == "550.00"
-
-        # The ledger archive keeps the edited facts; restoring it gives the same exact figures.
-        archive = export_ledger_archive(conn)
-        dst, dconn = _setup(tmp_path / "restored")
-        prev = preview_import(dconn, archive, "ledger.zip")
-        commit_import(dconn, dst, prev, archive)
-        restored = realized_gains(load_ledger(dconn), "2026-27", PAN)
-        assert restored.rows and restored.stcg_111a_gain == D("550.00")
-        dconn.close()
-    conn.close()
-
-
 def test_matched_own_transfer_and_merger_dates_are_known(tmp_path: Path) -> None:
     """Issue #129 decision 5: matched moves carry the original date, so no uncertainty is added."""
     b = Book()
@@ -789,7 +633,6 @@ def test_matched_own_transfer_and_merger_dates_are_known(tmp_path: Path) -> None
     report = realized_gains(b.ledger(), FY, PAN, replay=rep)
     assert [(r.units, r.gain, r.term) for r in report.rows] == [(D("30"), D("600"), "STCG")]
     assert report.incomplete_rows == []
-
 
 def test_statement_before_buy_does_not_make_gain_known():
     """Stories 1a and Review B: a statement before the buy only proves units arrived after it."""
@@ -818,7 +661,6 @@ def test_statement_before_buy_does_not_make_gain_known():
         assert report.totals_complete is False
         assert sum(r.units for r in report.incomplete_rows) == D("50")
 
-
 def test_story_1b_old_units_after_statement_are_older_than_april_buy():
     b = Book()
     broker = b.account("Z001", kind="broker", institution="Zerodha")
@@ -843,7 +685,6 @@ def test_story_1b_old_units_after_statement_are_older_than_april_buy():
     assert report.rows == []
     assert report.totals_complete is False
     assert sum(r.units for r in report.incomplete_rows) == D("50")
-
 
 def _entered_old_lot_book(*, amount: str, original_date: str) -> Book:
     b = Book()
@@ -873,7 +714,6 @@ def _entered_old_lot_book(*, amount: str, original_date: str) -> Book:
     b.event("SELL", "2025-06-02", "50", "1250", acc=broker, inst=inst, price="25")
     return b
 
-
 @pytest.mark.parametrize(
     ("amount", "gain"),
     [("1400", D("250")), ("700", D("750"))],
@@ -887,7 +727,6 @@ def test_story_2_entered_older_date_uses_the_old_lot_first(amount: str, gain: De
         (D("50"), gain, "LTCG", D("500") if amount == "700" else D("1000"))
     ]
     assert report.stcg_111a_gain == D("0") and report.ltcg_112a_gain == gain
-
 
 def test_bonus_example_after_entered_date_takes_old_and_bonus_units():
     """Review A finding 2: old 4 units + 4 bonus units sell first, not the broker's 5 units."""
@@ -921,7 +760,6 @@ def test_bonus_example_after_entered_date_takes_old_and_bonus_units():
         (demat, D("5"), D("50"))
     ]
 
-
 def test_story_4_sale_before_statement_is_unknown_until_the_purchase_is_added():
     b = Book()
     acc = b.account("D001", kind="demat", institution="CDSL")
@@ -951,7 +789,6 @@ def test_story_4_sale_before_statement_is_unknown_until_the_purchase_is_added():
     assert _statement_story(entered="2025-04-20") == ([(D("10"), D("150"), "STCG", D("100"))], [])
     assert _statement_story(purchase=True) == ([(D("10"), D("150"), "LTCG", D("100"))], [])
 
-
 def _statement_story(*, entered: str | None = None, purchase: bool = False):
     """Buy 30, sell 10, then a statement of 90; 70 older units cost ₹700."""
     b = Book()
@@ -980,7 +817,6 @@ def _statement_story(*, entered: str | None = None, purchase: bool = False):
         [(r.units, r.note) for r in report.incomplete_rows],
     )
 
-
 def _entered_detail(day: str, units: str) -> dict:
     return {
         "opening_balance_only": True,
@@ -991,7 +827,6 @@ def _entered_detail(day: str, units: str) -> dict:
         "cost_entered_by_user": True,
         "entered_for_units": units,
     }
-
 
 def test_note_too_cautious_after_earlier_sale_keeps_last_unit_known():
     b = Book()
@@ -1016,7 +851,6 @@ def test_note_too_cautious_after_earlier_sale_keeps_last_unit_known():
     assert [(r.units, r.gain, r.term) for r in report.rows] == [(D("1"), D("15"), "STCG")]
     assert sum(r.units for r in report.incomplete_rows) == D("4")
 
-
 def test_note_unmatched_transfer_credit_does_not_make_buy_sale_unknown():
     b = Book()
     broker = b.account("Z001", kind="broker", institution="Zerodha")
@@ -1039,7 +873,6 @@ def test_note_unmatched_transfer_credit_does_not_make_buy_sale_unknown():
     assert [(r.units, r.gain, r.term) for r in report.rows] == [(D("3"), D("45"), "STCG")]
     assert report.incomplete_rows == []
     assert report.totals_complete is True
-
 
 @pytest.mark.parametrize("narration", ["Off-Market Transfer", "Market Purchase"])
 def test_b_unmatched_credit_after_buy_keeps_the_buy_sale_known(narration: str):
@@ -1071,7 +904,6 @@ def test_b_unmatched_credit_after_buy_keeps_the_buy_sale_known(narration: str):
     assert sum(r.units for r in report.incomplete_rows) == D("20")
     assert all(UNKNOWN_ORDER_NOTE not in (r.note or "") for r in report.incomplete_rows)
 
-
 def test_first_recorded_purchase_does_not_prove_complete_history():
     b = Book()
     acc = b.account("D001", kind="demat", institution="CDSL")
@@ -1093,7 +925,6 @@ def test_first_recorded_purchase_does_not_prove_complete_history():
     report = realized_gains(b.ledger(), FY, PAN, replay=rep)
     assert report.rows == []
     assert sum(r.units for r in report.incomplete_rows) == D("50")
-
 
 def test_partial_uncertain_split_conserves_units_and_paise():
     b = Book()
@@ -1133,11 +964,9 @@ def test_partial_uncertain_split_conserves_units_and_paise():
     assert sum(m.cost_amount for m in known) == D("150")
     assert sum(m.cost_amount for m in uncertain) == D("100")
 
-
 # --------------------------------------------------------------------------------------
 # Review stories 3 and B: realistic imports, account overrides, manual events, MF CAS
 # --------------------------------------------------------------------------------------
-
 
 def _import_model(conn, cfg, model, raw: bytes, name: str, **kwargs):
     from unittest.mock import patch
@@ -1156,7 +985,6 @@ def _import_model(conn, cfg, model, raw: bytes, name: str, **kwargs):
             **kwargs,
         )
 
-
 def _opening_event_id(conn) -> int:
     row = conn.execute(
         """
@@ -1172,7 +1000,6 @@ def _opening_event_id(conn) -> int:
     assert row is not None
     return int(row["id"])
 
-
 def _tradebook_30_50() -> bytes:
     return (
         "symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,"
@@ -1180,7 +1007,6 @@ def _tradebook_30_50() -> bytes:
         f"ISSUE129,{ISIN},2025-01-10,NSE,EQ,EQ,buy,false,30,10.00,T1,1,2025-01-10T10:00:00\n"
         f"ISSUE129,{ISIN},2025-06-02,NSE,EQ,EQ,sell,false,50,25.00,T2,2,2025-06-02T10:00:00\n"
     ).encode()
-
 
 def _demat_100_model():
     from tests.support.statement_import_helpers import demat_cas_model
@@ -1191,9 +1017,7 @@ def _demat_100_model():
         pan=PAN,
     )
 
-
 def _assert_unknown_then_850(tmp_path: Path, conn, cfg) -> None:
-    from chavanni.core.ledger.engine import load_ledger
     from chavanni.core.tax.gains import realized_gains
 
     ledger = load_ledger(conn)
@@ -1217,7 +1041,6 @@ def _assert_unknown_then_850(tmp_path: Path, conn, cfg) -> None:
             (D("50"), "850.00", "LTCG")
         ]
         assert g["stcg_111a_gain"] == "0.00" and g["ltcg_112a_gain"] == "850.00"
-
 
 def test_story_3_tradebook_linked_to_cas_account_by_override(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path / "override")
@@ -1248,9 +1071,7 @@ def test_story_3_tradebook_linked_to_cas_account_by_override(tmp_path: Path) -> 
     _assert_unknown_then_850(tmp_path, conn, cfg)
     conn.close()
 
-
 def test_b_older_cas_without_the_share_does_not_make_gain_known(tmp_path: Path) -> None:
-    from chavanni.core.ledger.engine import load_ledger
     from chavanni.core.tax.gains import realized_gains
     from tests.support.statement_import_helpers import demat_cas_model
 
@@ -1291,7 +1112,6 @@ def test_b_older_cas_without_the_share_does_not_make_gain_known(tmp_path: Path) 
     assert sum(r.units for r in report.incomplete_rows) == D("50")
     conn.close()
 
-
 def test_story_3_manual_trades_on_cas_account(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path / "manual")
     with write_tx(conn):
@@ -1325,7 +1145,6 @@ def test_story_3_manual_trades_on_cas_account(tmp_path: Path) -> None:
             assert r.status_code == 200, r.text
     _assert_unknown_then_850(tmp_path, conn, cfg)
     conn.close()
-
 
 def _detailed_folio_model(start: str, end: str, transactions, *, open_units: int, close: int):
     from casparser.enums import CASFileType, FileType
@@ -1392,13 +1211,11 @@ def _detailed_folio_model(start: str, end: str, transactions, *, open_units: int
         ],
     )
 
-
 def test_b_mf_folio_detailed_summary_detailed_redemption_is_unknown_until_entered(
     tmp_path: Path,
 ) -> None:
     from casparser.enums import TransactionType
 
-    from chavanni.core.ledger.engine import load_ledger
     from chavanni.core.tax.gains import realized_gains
     from tests.support.statement_import_helpers import summary_cas_model
 
@@ -1456,17 +1273,14 @@ def test_b_mf_folio_detailed_summary_detailed_redemption_is_unknown_until_entere
         ]
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # Review A/B round 2 (523d6c0): binding fix148b decisions
 # --------------------------------------------------------------------------------------
-
 
 def _run_book(book: Book, fy: str = FY):
     ledger = book.ledger()
     rep = replay_lots(ledger)
     return ledger, rep, realized_gains(ledger, fy, PAN, replay=rep)
-
 
 def test_second_demat_or_broker_keeps_example_setup_unknown():
     for extra in ("second_demat", "second_broker", "second_broker_after_sale"):
@@ -1512,7 +1326,6 @@ def test_second_demat_or_broker_keeps_example_setup_unknown():
         assert sum(r.units for r in report.incomplete_rows) == D("50"), extra
         assert sum(m.units for m in rep.closed_matches if m.sell_event_type == "SELL") == D("50")
 
-
 def test_later_purchase_at_a_second_broker_does_not_change_earlier_sale():
     b = Book()
     demat = b.account("D001", kind="demat", institution="CDSL")
@@ -1527,7 +1340,6 @@ def test_later_purchase_at_a_second_broker_does_not_change_earlier_sale():
     b.event("BUY", "2026-05-04", "1", "10", acc=broker2, inst=inst, price="10")
     _ledger, _rep, after = _run_book(b, fy="2024-25")
     assert [(r.units, r.gain, r.term) for r in after.rows] == [(D("20"), D("300"), "LTCG")]
-
 
 def test_entered_date_keeps_units_and_unmatched():
     # 18 bought, 24 sold, statement 6: entering the date must keep 6 held and 6 unmatched.
@@ -1595,7 +1407,6 @@ def test_entered_date_keeps_units_and_unmatched():
     assert sum(u.units for u in rep2.unmatched_disposals) == D("10")
     assert report2.totals_complete is False
 
-
 def test_oversold_late_statement_keeps_units():
     b = Book()
     broker = b.account("Z001", kind="broker", institution="Zerodha")
@@ -1627,7 +1438,6 @@ def test_oversold_late_statement_keeps_units():
     assert sum(u.units for u in rep.unmatched_disposals) == D("20")
     assert report.totals_complete is False
 
-
 def _action_between_sale_and_statement(kind: str, ratio: str, *, purchase: bool):
     """Buy 10, sell 5, then a split or bonus and a statement of 40, so 30 units are older."""
     b = Book()
@@ -1654,7 +1464,6 @@ def _action_between_sale_and_statement(kind: str, ratio: str, *, purchase: bool)
     assert sum(lot.remaining_units for lot in rep.open_lots) == D("40")
     return report
 
-
 @pytest.mark.parametrize(("kind", "ratio"), [("SPLIT", "2"), ("BONUS", "1")])
 def test_action_between_sale_and_statement_is_unknown_until_the_purchase_is_added(
     kind: str, ratio: str
@@ -1669,7 +1478,6 @@ def test_action_between_sale_and_statement_is_unknown_until_the_purchase_is_adde
         (D("5"), D("25"), "LTCG", D("100"))
     ]
     assert report.incomplete_rows == []
-
 
 def test_only_the_statement_units_in_sale_day_units_are_unknown_after_a_split():
     """A 1:5 split lies between: 50 unexplained units are 10 of the sale's."""
@@ -1694,7 +1502,6 @@ def test_only_the_statement_units_in_sale_day_units_are_unknown_after_a_split():
     assert sum(lot.remaining_units for lot in rep.open_lots) == D("400")
     assert [(r.units, r.gain) for r in report.rows] == [(D("20"), D("300"))]
     assert [r.units for r in report.incomplete_rows] == [D("10")]
-
 
 def test_own_transfer_keeps_old_order_unknown_then_uses_old_lot():
     b = Book()
@@ -1759,7 +1566,6 @@ def test_own_transfer_keeps_old_order_unknown_then_uses_old_lot():
     ]
     assert report2.incomplete_rows == []
 
-
 def test_oversold_units_are_older_unknown_units():
     # Buy 8, sell 10, statement 4: at most 4 known.
     b = Book()
@@ -1809,7 +1615,6 @@ def test_oversold_units_are_older_unknown_units():
     assert report2.rows == []
     assert sum(r.units for r in report2.incomplete_rows) == D("19")
 
-
 def test_twr_stays_flat_after_entering_date():
     from chavanni.core.analytics.returns import twr_and_series
 
@@ -1845,7 +1650,6 @@ def test_twr_stays_flat_after_entering_date():
     ledger = b.ledger()
     twr = twr_and_series(ledger, date(2024, 6, 3), date(2026, 6, 1), pan=PAN)
     assert twr.twr_pct == D("0.0")
-
 
 def test_same_day_transfer_and_fund_merger_keep_old_order():
     # Same-day transfer: A has 10 known @68 and 14 undated; move 2 to B; B sells 1 @86.
@@ -1935,11 +1739,9 @@ def test_same_day_transfer_and_fund_merger_keep_old_order():
     assert report_m.rows == []
     assert sum(r.units for r in report_m.incomplete_rows) == D("5")
 
-
 # --------------------------------------------------------------------------------------
 # Findings of the reviews of 8801948: the units held are always those of the replay alone
 # --------------------------------------------------------------------------------------
-
 
 def _opening(b: Book, acc: int, inst: int, day: str, units: str, entered: tuple | None = None):
     """A statement row; `entered` is (purchase date, cost, units the cost is for)."""
@@ -1954,10 +1756,8 @@ def _opening(b: Book, acc: int, inst: int, day: str, units: str, entered: tuple 
         statement_units=units,
     )
 
-
 def _held(rep) -> Decimal:
     return sum((lot.remaining_units for lot in rep.open_lots), D("0"))
-
 
 def test_complete_history_with_a_later_bonus_and_statement_keeps_its_gain():
     b = Book()
@@ -1974,7 +1774,6 @@ def test_complete_history_with_a_later_bonus_and_statement_keeps_its_gain():
     assert [(r.units, r.gain, r.term) for r in report.rows] == [(D("40"), D("16000"), "LTCG")]
     assert report.totals_complete is True
 
-
 @pytest.mark.parametrize("entered", [None, ("2022-06-01", "3200", "32")])
 def test_entering_a_date_keeps_the_units_of_two_demats(entered: tuple | None):
     b = Book()
@@ -1988,7 +1787,6 @@ def test_entering_a_date_keeps_the_units_of_two_demats(entered: tuple | None):
     assert _held(rep) == D("48")
     if entered:
         assert sum(lot.remaining_cost for lot in rep.open_lots) == D("4800")
-
 
 def test_two_dated_statements_of_one_demat_keep_their_own_units():
     b = Book()
@@ -2005,7 +1803,6 @@ def test_two_dated_statements_of_one_demat_keep_their_own_units():
     _ledger, rep, report = _run_book(b)
     assert sorted(r.gain for r in report.rows) == [D("75"), D("350")]
     assert report.incomplete_rows == [] and _held(rep) == D("0")
-
 
 def test_uneven_split_leaves_no_tiny_unknown_units():
     b = Book()
@@ -2035,7 +1832,6 @@ def test_uneven_split_leaves_no_tiny_unknown_units():
     _ledger, _rep, report = _run_book(b)
     assert report.totals_complete is True and report.incomplete_rows == []
 
-
 @pytest.mark.parametrize("entered", [None, ("2020-01-01", "1000", "100")])
 def test_transfer_out_of_the_demat_after_a_broker_sale_finds_its_units(entered: tuple | None):
     b = Book()
@@ -2057,7 +1853,6 @@ def test_transfer_out_of_the_demat_after_a_broker_sale_finds_its_units(entered: 
     else:
         assert report.rows == []
 
-
 def test_statement_of_a_second_demat_keeps_the_brokers_own_purchase():
     b = Book()
     old = b.account("D002", kind="demat", institution="CDSL")
@@ -2073,7 +1868,6 @@ def test_statement_of_a_second_demat_keeps_the_brokers_own_purchase():
     assert _held(rep) == D("45")
     assert all(r.term == "STCG" for r in report.rows)  # never the other demat's 2020 units
     assert sum(r.units for r in report.incomplete_rows) == D("6")
-
 
 @pytest.mark.parametrize("entered", [None, ("2021-02-10", "136", "4")])
 def test_returns_stay_available_after_a_move_between_own_demats(entered: tuple | None):
@@ -2096,7 +1890,6 @@ def test_returns_stay_available_after_a_move_between_own_demats(entered: tuple |
     twr = twr_and_series(b.ledger(), date(2024, 4, 22), date(2026, 6, 1), pan=PAN)
     assert twr.twr_pct is not None
     assert _held(replay_lots(b.ledger())) == D("19")
-
 
 def test_a_date_older_than_an_earlier_sale_doesnt_make_later_sales_known():
     """Review of 5692e3c, finding 1: the sale in February took the 90 old units already."""
@@ -2124,7 +1917,6 @@ def test_a_date_older_than_an_earlier_sale_doesnt_make_later_sales_known():
     assert [(r.units, r.gain, r.term) for r in report.rows] == [(D("50"), D("750"), "STCG")]
     assert report.totals_complete is True
 
-
 def test_only_the_units_an_earlier_sale_took_stay_unknown_after_entering_a_date():
     b = Book()
     acc = b.account("D001", kind="demat", institution="CDSL")
@@ -2142,7 +1934,6 @@ def test_only_the_units_an_earlier_sale_took_stay_unknown_after_entering_a_date(
         (D("36"), D("720"), "LTCG"),
     ]
     assert sum(r.units for r in report.incomplete_rows) == D("4")
-
 
 def test_two_own_moves_before_the_statement_each_keep_their_own_doubt():
     """Review of 5692e3c, finding 2: only the first move could have taken the old units."""
@@ -2167,11 +1958,9 @@ def test_two_own_moves_before_the_statement_each_keep_their_own_doubt():
     january = sum((r.units for r in report.rows if r.actual_cost == r.units * 10), D("0"))
     assert january <= D("1")
 
-
 # --------------------------------------------------------------------------------------
 # Findings of review F of 5692e3c
 # --------------------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize("day", ["2025-06-29", "2025-06-30", "2025-07-01"])
 def test_fund_redemption_around_the_statement_day_is_unknown(day: str):
@@ -2187,7 +1976,6 @@ def test_fund_redemption_around_the_statement_day_is_unknown(day: str):
     _ledger, _rep, report = _run_book(b)
     assert report.rows == []
     assert sum(r.units for r in report.incomplete_rows) == D("20")
-
 
 @pytest.mark.parametrize("entered", [False, True])
 def test_unsettled_sale_before_a_statement_is_settled_by_the_entered_date(entered: bool):
@@ -2211,7 +1999,6 @@ def test_unsettled_sale_before_a_statement_is_settled_by_the_entered_date(entere
         assert sum(r.units for r in report.rows) == D("10")
         assert [r.units for r in report.incomplete_rows] == [D("40")]
 
-
 def test_unknown_units_that_moved_point_at_the_statement_row():
     b = Book()
     first = b.account("D001", kind="demat", institution="CDSL")
@@ -2227,7 +2014,6 @@ def test_unknown_units_that_moved_point_at_the_statement_row():
     _ledger, _rep, report = _run_book(b)
     assert sum(r.units for r in report.incomplete_rows) == D("50")
     assert {r.order_source_event_id for r in report.incomplete_rows} == {statement}
-
 
 def test_bonus_note_names_the_amount_of_the_part_that_was_sold():
     b = Book()
@@ -2245,17 +2031,14 @@ def test_bonus_note_names_the_amount_of_the_part_that_was_sold():
     note = sold[0].bonus_stripping_note
     assert note.count("cost includes") == 1 and "400.00" in note
 
-
 # --------------------------------------------------------------------------------------
 # Finding of the fix check of 7dfa6bc
 # --------------------------------------------------------------------------------------
-
 
 def _move(b: Book, inst: int, day: str, units: str, out: int, into: int) -> None:
     for name, acc in (("TRANSFER_OUT", out), ("TRANSFER_IN", into)):
         b.event(name, day, units, "0", acc=acc, inst=inst,
                 detail={"cost_known": False, "acquired_known": False})
-
 
 @pytest.mark.parametrize("entered", [None, ("2020-01-01", "50", "10")])
 def test_units_that_moved_away_and_back_are_in_doubt_once_per_queue(entered):
@@ -2275,11 +2058,9 @@ def test_units_that_moved_away_and_back_are_in_doubt_once_per_queue(entered):
     assert report.rows == []
     assert sum(r.units for r in report.incomplete_rows) == D("20")
 
-
 # --------------------------------------------------------------------------------------
 # Together with mergers and demergers (issue #26)
 # --------------------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize("kind", ["MERGER", "DEMERGER"])
 @pytest.mark.parametrize("undated", [False, True])

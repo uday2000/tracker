@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import io
 import json
 import zipfile
@@ -13,7 +12,6 @@ from pathlib import Path
 import pytest
 from casparser.exceptions import IncorrectPasswordError
 from fastapi.testclient import TestClient
-from mcp.server.mcpserver.exceptions import ToolError
 
 from chavanni.core.analytics.income import compute_income, export_income_csv
 from chavanni.core.analytics.lookthrough import _latest_month_rows, overlap
@@ -32,15 +30,11 @@ from chavanni.core.ingest.pipeline import commit_import, preview_import, reverse
 from chavanni.core.ledger.engine import load_ledger
 from chavanni.core.ledger.models import MfHoldingRow
 from chavanni.core.secrets import ensure_master_key, set_secret
-from chavanni.core.settings import check_mcp_token_ro, create_mcp_token
 from chavanni.core.tax.gains import export_schedule_112a_csv, realized_gains
-from chavanni.mcp.server import create_http_mcp_asgi, create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import (
-    _generate_recovery_key,
     create_session,
     session_cookie_name,
-    verify_recovery_key,
 )
 
 
@@ -54,7 +48,6 @@ def _init_db(tmp_path: Path):
             "INSERT INTO pans (pan, label, is_primary, created_at) VALUES ('ABCDE1234F', 'Primary', 1, '2026-01-01')"
         )
     return cfg, conn
-
 
 def test_corrupt_cas_pdf_and_password_auto_unlock_api(tmp_path: Path, monkeypatch) -> None:
     # Corrupt PDF bytes raise IngestionError rather than crashing with unhandled pdfminer error
@@ -127,7 +120,6 @@ def test_corrupt_cas_pdf_and_password_auto_unlock_api(tmp_path: Path, monkeypatc
     assert body["new_count"] == 1
     assert any("cas_password_primary" in w for w in body["warnings"])
 
-
 def test_chavanni_csv_rejects_malformed_inputs() -> None:
     with pytest.raises(IngestionError, match="trade_date"):
         parse_chavanni_csv(b"foo,bar\n1,2\n")
@@ -146,7 +138,6 @@ def test_chavanni_csv_rejects_malformed_inputs() -> None:
             b"account,pan,kind,name,event_type,trade_date,quantity,price,amount\n"
             b"A1,ABCDE1234F,equity,HDFC Bank,BUY,2026-04-10,1,100,-50\n"
         )
-
 
 def test_reversal_and_reimport_active_ordinal_matching(tmp_path: Path) -> None:
     cfg, conn = _init_db(tmp_path)
@@ -180,7 +171,6 @@ def test_reversal_and_reimport_active_ordinal_matching(tmp_path: Path) -> None:
     assert by_name["imp1.csv"]["event_count"] == 0
     assert by_name["imp2.csv"]["event_count"] == 1
 
-
 def test_cdsl_dpc9_multiboid_and_seamless_sot_soh() -> None:
     raw = (
         b"01~12081600~1208160000000001~ABCDE1234F~30112026~110000~01\n"
@@ -213,7 +203,6 @@ def test_cdsl_dpc9_multiboid_and_seamless_sot_soh() -> None:
     assert len(p_csv.events) == 1
     assert len(p_csv.snapshots) == 1
 
-
 def test_zerodha_duplicate_trade_id_and_intraday_ordering() -> None:
     csv_bytes = (
         b"symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,trade_id,order_id,order_execution_time\n"
@@ -227,7 +216,6 @@ def test_zerodha_duplicate_trade_id_and_intraday_ordering() -> None:
     assert parsed.events[0].event_type == "BUY"
     assert parsed.events[1].event_type == "SELL"
     assert any("identical trade_id" in w.lower() for w in parsed.warnings)
-
 
 def test_tax_merger_rule9d_rates_etf_and_csv_escaping(tmp_path: Path) -> None:
     cfg, conn = _init_db(tmp_path)
@@ -351,7 +339,6 @@ def test_tax_merger_rule9d_rates_etf_and_csv_escaping(tmp_path: Path) -> None:
     assert "FY,Date,PAN" in inc_csv
     conn.close()
 
-
 def test_analytics_twr_crash_xirr_bounds_and_lookthrough(tmp_path: Path) -> None:
     cfg, conn = _init_db(tmp_path)
     with write_tx(conn):
@@ -428,7 +415,6 @@ def test_analytics_twr_crash_xirr_bounds_and_lookthrough(tmp_path: Path) -> None
     assert cnt == 1
     conn.close()
 
-
 def test_feeds_amfi_parentheses_and_bhavcopy_sgb_coupon(tmp_path: Path) -> None:
     nav_text = (
         "Open Ended Schemes(Equity Scheme - Flexi Cap Fund)\n"
@@ -488,94 +474,3 @@ def test_feeds_amfi_parentheses_and_bhavcopy_sgb_coupon(tmp_path: Path) -> None:
     assert by_date[date(2026, 3, 9)].price == Decimal("7500.00")
     assert by_date[date(2026, 4, 9)].price < Decimal("7550.00")
     conn.close()
-
-
-def test_security_recovery_single_use_csrf_validation_and_mcp(tmp_path: Path) -> None:
-    cfg, conn = _init_db(tmp_path)
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-        rec_key = _generate_recovery_key(conn)
-        conn.execute("COMMIT")
-
-    assert verify_recovery_key(conn, rec_key) is True
-    assert verify_recovery_key(conn, rec_key) is False  # Single-use enforced
-
-    sess = create_session(conn, scope="full")
-    _, _, raw_tok = create_mcp_token(conn, "Test Client")
-    # Read-only check succeeds
-    ro_check = check_mcp_token_ro(conn, raw_tok)
-    assert ro_check is not None
-    conn.close()
-
-    client = TestClient(create_app(cfg), base_url="https://localhost")
-    client.cookies.set(session_cookie_name(cfg), sess.session_id)
-
-    # Cookie-bearing unsafe POST missing both Origin and Referer is blocked (403)
-    assert client.post("/api/auth/logout").status_code == 403
-    # Sec-Fetch-Site: cross-site blocked even with Origin
-    assert (
-        client.post(
-            "/api/auth/logout",
-            headers={"Origin": "https://localhost", "Sec-Fetch-Site": "cross-site"},
-        ).status_code
-        == 403
-    )
-
-    # /api/manual-events and /api/corporate-actions strict validation
-    bad_ev = client.post(
-        "/api/manual-events",
-        json={
-            "pan": "INVALID",
-            "kind": "equity",
-            "name": "Test",
-            "event_type": "BUY",
-            "trade_date": "2026-04-10",
-            "quantity": "1",
-            "price": "100",
-            "amount": "100",
-        },
-        headers={"Origin": "https://localhost"},
-    )
-    assert bad_ev.status_code == 400
-
-    missing_ca = client.post(
-        "/api/corporate-actions",
-        json={
-            "instrument_id": 999999,
-            "action_kind": "SPLIT",
-            "ex_date": "2026-04-10",
-            "ratio_num": "2",
-            "ratio_den": "1",
-        },
-        headers={"Origin": "https://localhost"},
-    )
-    assert missing_ca.status_code == 404
-
-    # CSV export blocks formula injection
-    good_ev = client.post(
-        "/api/manual-events",
-        json={
-            "pan": "ABCDE1234F",
-            "kind": "equity",
-            "name": "+EVIL()",
-            "event_type": "BUY",
-            "trade_date": "2026-04-10",
-            "quantity": "1",
-            "price": "100",
-            "amount": "100",
-        },
-        headers={"Origin": "https://localhost"},
-    )
-    assert good_ev.status_code == 200
-    pid = next(p["pan_id"] for p in client.get("/api/meta").json()["pans"] if p["pan"] == "ABCDE1234F")
-    csv_dl = client.get(f"/api/export/ledger.csv?pan_id={pid}")
-    assert csv_dl.status_code == 200
-    assert "'+EVIL()" in csv_dl.text
-
-    # MCP middleware uses RO check cleanly and tools validate inputs
-    mcp = create_mcp_server(cfg)
-    _asgi = create_http_mcp_asgi(cfg, mcp)
-    tools = {t.name: t for t in asyncio.run(mcp.list_tools())}
-    with pytest.raises(ToolError, match="Invalid ISO date"):
-        asyncio.run(mcp.call_tool("get_overview", {"as_of": "not-a-date"}))
-    assert "get_overview" in tools

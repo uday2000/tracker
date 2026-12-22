@@ -1,0 +1,40 @@
+name: PDF anonymizer
+
+on:
+  pull_request:
+    paths:
+      - "tools/pdf_anonymizer/**"
+      - ".github/workflows/pdf-anonymizer.yml"
+      - "src/chavanni/core/ingest/parsers/cas_pdf.py"
+  push:
+    branches: [main]
+    paths:
+      - "tools/pdf_anonymizer/**"
+      - ".github/workflows/pdf-anonymizer.yml"
+      - "src/chavanni/core/ingest/parsers/cas_pdf.py"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.15"
+          python-version: "3.12"
+      - name: Install anonymizer and parser dependencies
+        working-directory: tools/pdf_anonymizer
+        run: uv sync
+      - name: Test PDF redaction primitives
+        working-directory: tools/pdf_anonymizer
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: uv run pytest
+      - name: Lint anonymizer
+        working-directory: tools/pdf_anonymizer
+        run: uv run ruff check .

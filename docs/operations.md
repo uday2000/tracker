@@ -4,10 +4,14 @@
 
 | Path | Contents |
 | --- | --- |
-| `~/.local/share/chavanni/` (`CHAVANNI_DATA_DIR`) | `chavanni.db` and SQLite WAL sidecars, `imports/`, `backups/`, `locks/`, `sample/`, `active-mode` |
-| `~/.config/chavanni/` (`CHAVANNI_CONFIG_DIR`) | `config.toml`, `master.key`, `installation_id`, optional `chavanni.env` for systemd |
+| Platform | Data (`CHAVANNI_DATA_DIR`) | Configuration (`CHAVANNI_CONFIG_DIR`) |
+| --- | --- | --- |
+| Windows | `%LOCALAPPDATA%\\Chavanni` | `%APPDATA%\\Chavanni` |
+| Linux | `~/.local/share/chavanni/` | `~/.config/chavanni/` |
 
-Folders are created `0700` and files `0600`. Every `chavanni` command sets a `077` umask first, and startup removes group/other permissions from looser files under the database, config, `imports/`, `backups/` and `locks/` without changing the owner's permissions. It never touches unrelated files in a shared folder. A file owned by another user is reported, not modified.
+The data folder contains `chavanni.db` and its SQLite WAL sidecars, `imports/`, `backups/`, `locks/`, `sample/` and `active-mode`. The configuration folder contains `config.toml`, `master.key`, `installation_id` and, for systemd deployments, an optional `chavanni.env`.
+
+On Linux, folders are created `0700` and files `0600`. Every `chavanni` command sets a `077` umask first, and startup removes group/other permissions from looser files under the database, config, `imports/`, `backups/` and `locks/` without changing the owner's permissions. It never touches unrelated files in a shared folder. A file owned by another user is reported, not modified. On Windows, the folders are under the current user's profile; keep that Windows account and its profile directories private.
 
 A `CHAVANNI_DATA_DIR` or `CHAVANNI_CONFIG_DIR` set to an empty or whitespace-only value is refused with a clear error instead of falling back to the default.
 
@@ -34,17 +38,18 @@ In **Settings → Sync & Backups**, turn off **Per-holding price lookups** (or s
 
 ### PANs in URLs and logs
 
-URLs, API filters, note keys and links identify a PAN only by the opaque `pan_id` from `/api/meta`. Both `chavanni web` and `chavanni mcp --http` refuse any request whose query contains a `pan`-like key or a PAN-shaped key/value on any path, returning a plain `400` with no-store cache headers before authentication. The SPA strips such query parameters on load. Logs redact PAN-shaped text (including encoded forms) and MCP tokens (`chv_***`). Criteria for which query forms are refused are in [Architecture](architecture.md#security).
+URLs, API filters, note keys and links identify a PAN only by the opaque `pan_id` from `/api/meta`. `chavanni web` refuses any request whose query contains a `pan`-like key or a PAN-shaped key/value, returning a plain `400` with no-store cache headers before authentication. The SPA strips such query parameters on load. Logs redact PAN-shaped text, including encoded forms. Criteria for which query forms are refused are in [Architecture](architecture.md#security).
 
 ## Scheduled jobs and price data
 
-Job times and enablement live in **Settings → Sync & Backups** and are stored in the database with IST cron expressions. `chavanni scheduler` is the only scheduler (Docker Compose `scheduler` service or `chavanni-scheduler.service`); there are no cron timers.
+Job enablement and IST cron expressions are stored in **Settings → Sync & Backups**. On Windows, `chavanni web` performs a catch-up check at startup; it does not poll continuously while the desktop app is open. If the computer is asleep or the app is closed at a scheduled time, the next web-server start is the next opportunity for catch-up. On Linux, `chavanni scheduler` runs the native polling scheduler continuously. Install `deploy/systemd/chavanni-scheduler.service` as a user unit alongside `chavanni-web.service`; both use the same user config and database. The scheduler checks database-backed IST schedules and runs enabled jobs; no separate cron implementation is required.
+
+Run a job manually with `chavanni run <job>`; use `chavanni run --help` for exact job names. In the portable bundle, prefix the command with `Chavanni.exe`; in a source checkout, use `uv run chavanni`.
 
 - **Impossible schedules are refused.** A schedule that can never run within the next eight years (for example `0 0 30 2 *`) is rejected and the previous schedule kept. `0 0 29 2 *` is accepted and shows its next leap-year run.
-- **Missed runs are made up once.** On startup, each enabled job whose scheduled time came after its last successful run runs once, one after another. A machine off for five days runs each job once. Changing a time to one already passed today does not start it immediately. A queued or running job is not started again.
-- **NSE price gaps are filled.** `sync-bhavcopy` fetches the latest bhavcopy, then missing weekdays in the last 14 days (never before your first trade) for stocks, ETFs and SGBs in the ledger. Market holidays are recorded as no-data and not fetched again; temporary errors retry on the next run.
-- **Data dates:** each feed run records the date of the data it fetched (`data_date`). Overview, Inbox and Settings show it as "Prices as of 16 Dec · Last checked 23:30" (IST), and staleness uses the data date, not the run time. A run that succeeds but returns only old prices is shown as old.
-- **Only holdings and benchmarks keep daily prices.** Daily prices are stored and loaded for instruments with ledger events (including sold-out and bought-again holdings), benchmarks, and instruments needed by a calculation. After a web import, manual add, edit or undo leaves a holding unpriced, one background refresh fetches its current price and available history; if the network is down, the action still succeeds and the nightly sync fills gaps later. `chavanni import --commit` runs the refresh in the foreground after committing and reports failures in one line without changing the exit code.
+- **NSE price gaps are filled.** `sync-bhavcopy` fetches the latest bhavcopy, then missing weekdays in the last 14 days (never before your first trade) for stocks, ETFs and SGBs in the ledger. Market holidays are recorded as no-data and not fetched again; temporary errors can be retried on a later run.
+- **Data dates:** each feed run records the date of the data it fetched (`data_date`). Overview, Inbox and Settings show the data date separately from the last-check time.
+- **Only holdings and benchmarks keep daily prices.** Daily prices are stored for instruments with ledger events, benchmarks and instruments needed by a calculation. After a web import or manual change leaves a holding unpriced, a background refresh fetches current price and available history; if the network is down, the action still succeeds and a later sync can fill gaps. `chavanni import --commit` runs the refresh in the foreground after committing.
 - **NPS NAV feed:** off by default. When enabled, `sync-nav` also fetches the Protean bulk file for held NPS schemes; `sync-nps-nav` is skipped while disabled. See [NPS](nps.md).
 
 ## Backups and restore
@@ -53,7 +58,7 @@ Backups live under `<data_dir>/backups/`:
 
 | Folder | Written by | Kept |
 | --- | --- | --- |
-| `daily/`, `monthly/` | `chavanni run backup` or the scheduler | 14 daily, 12 monthly |
+| `daily/`, `monthly/` | `chavanni run backup` or a due-job catch-up when the web app starts | 14 daily, 12 monthly |
 | optional second backup folder (`backup_second_dir`) | the same backup job, copied after the local copy | 14 daily, 12 monthly; old files pruned only when this installation wrote them (verified by metadata and content hash) |
 | `pre-migration/` | `chavanni migrate` or a service upgrading an older schema, named `chavanni-v<old>-to-v<new>-<time>.db` | all |
 | `pre-restore/` | `chavanni restore`, holding the database, master key, config, installation id and raw statements as they were before restore | all |
@@ -66,22 +71,14 @@ If the database being replaced by a restore is itself damaged, its files are cop
 
 Settings → Sync & Backups → **Database & Backups** lists copies from all four folders with a copyable restore command. To restore:
 
-1. Stop everything using the database: web server, scheduler, any `chavanni mcp` process (including one started by an AI client) and running jobs. Restore refuses while another `chavanni` process holds the database, and other commands refuse to start during a restore.
+1. Stop the web server, native scheduler service (if running), and any running CLI jobs. Restore refuses while another `chavanni` process holds the database, and other commands refuse to start during a restore.
 2. Run the restore:
 
    ```bash
    uv run chavanni restore ~/.local/share/chavanni/backups/daily/chavanni-2026-12-01.db
    ```
 
-   Docker Compose:
-
-   ```bash
-   docker compose stop web scheduler
-   docker compose run --rm web chavanni restore /data/backups/daily/chavanni-2026-12-01.db
-   docker compose up -d
-   ```
-
-   The same command works for a `pre-migration` file (run `chavanni migrate` afterwards if older than the current schema) or a `pre-restore` bundle folder (to undo a restore). Use `uv run chavanni` outside Docker and `docker compose run --rm web chavanni` inside Docker.
+   The same command works for a `pre-migration` file (run `chavanni migrate` afterwards if older than the current schema) or a `pre-restore` bundle folder (to undo a restore).
 3. Start the app again.
 
 Before changing anything, `restore` checks that the file is readable SQLite, passes `PRAGMA integrity_check`, is a Chavanni database, and is not from a newer version of Chavanni. An older backup is upgraded on staging. Restoring replaces the database, master key, config, installation id and statements as one all-or-nothing operation: the current state is saved to `pre-restore/`, then files are swapped by rename. A failure or Ctrl-C rolls the swap back; if the process is killed, the next startup finishes or undoes the journal before opening the database. A refused file leaves everything unchanged, and the original backup file is never modified.
@@ -118,15 +115,6 @@ To restore on a new machine, install Chavanni, point it at the desired data/conf
 uv run chavanni restore ~/chavanni-full-2026-12-19.chavanni-backup
 ```
 
-Docker Compose:
-
-```bash
-docker compose stop web scheduler
-docker compose run --rm -it web chavanni restore /data/chavanni-full-2026-12-19.chavanni-backup
-# add --yes after the file path if the new machine already has data to replace
-docker compose up -d
-```
-
 Everything is decrypted and checked (database integrity/schema, manifest, master key, statement names, size) before touching the live data or config folders. Existing data is refused unless `--yes` is given; with `--yes` the current state is first saved to `backups/pre-restore/`, so the restore can be undone. Raw statements are restored with private modes (`0700` folders, `0600` files). Restoring the master key makes saved CAS passwords work again.
 
 Passkeys depend on the WebAuthn relying party (`localhost` or your configured hostname in `config.toml`). Restored at the same address they work as before; after a hostname change they do not, so use the recovery key under Settings → Security & Secrets, or from a host shell run `uv run chavanni auth create-session` to register a new passkey.
@@ -136,10 +124,9 @@ Passkeys depend on the WebAuthn relying party (`localhost` or your configured ho
 - **Passkeys and recovery:** WebAuthn passkeys with a 128-bit base32 recovery key shown once. Recovery-key login grants a restricted session that can register a replacement passkey; the first passkey can also be registered from a full session created by `chavanni auth create-session`. Without a full session, registration needs a 15-minute single-use `chavanni auth bootstrap` token.
 - **Sessions:** only SHA-256 session hashes are stored in the database. Settings lists active sessions (sign-in time, last seen, browser summary) and can sign out one or all others. Removing a passkey signs out every other session. The session cookie is `__Host-chavanni_session` (`Secure; HttpOnly; SameSite=Strict`) when `CHAVANNI_COOKIE_SECURE=1`.
 - **Brute-force slowing:** wrong recovery keys and bootstrap tokens are counted per address and globally. After 5 failures from one address (25 overall), each further failure adds a wait doubling from 30 seconds to 15 minutes, answering `429` with `Retry-After` even for a correct secret during the wait. Failures are forgotten after an hour without any. Counters live in memory in one web process; a second web server on the same data folder refuses to start. The global wait means an attacker who can reach the app from any address can keep recovery login refused for everyone while guessing; the owner can still sign in from a host shell with `uv run chavanni auth create-session` or restart the server.
-- **Proxy rate-limit caveat:** the Docker image and Compose file set `CHAVANNI_FORWARDED_ALLOW_IPS="*"`, so uvicorn trusts `X-Forwarded-For` from any peer and the per-address key uses the **leftmost** entry. A proxy that appends to the header (such as nginx's `$proxy_add_x_forwarded_for`) lets a client choose that key. Use a proxy that overwrites the header (Caddy does by default) or narrow `CHAVANNI_FORWARDED_ALLOW_IPS` to the proxy addresses. The global limit still applies either way.
+- **Proxy rate-limit caveat:** configure `CHAVANNI_FORWARDED_ALLOW_IPS` to trust only the actual reverse-proxy addresses. Do not trust forwarded headers from arbitrary peers. Use a proxy that overwrites the client address header (Caddy does by default), rather than blindly trusting a client-supplied value. The global limit still applies either way.
 - **Recovery key regeneration:** Settings → Security & Secrets can create a new recovery key at any time, including after the old one was used. The new key replaces the old one; it is shown once.
-- **Browser protections:** every response carries a Content-Security-Policy (same-origin scripts, styles, fonts and connections; no framing; inline `style` attributes allowed for charts, no `<style>` elements or outside stylesheets), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, and cross-origin isolation headers. API and `/mcp` responses are `Cache-Control: no-store`; hashed assets are immutable and the SPA shell is `no-cache`. The server exposes no `/docs`, `/redoc` or `/openapi.json`; use `chavanni export-openapi` to export the schema.
-- **Request limits:** sign-in routes are capped at 16 KB, JSON and `/mcp` at 4 MB, statement imports at 54 MB, and GET/HEAD/DELETE/OPTIONS bodies at 16 KB. Requests over the limit get `413` and the connection closes; unauthenticated requests get `401` without reading the body. `deploy/Caddyfile` sets the matching body limit and a 60-second read timeout; plain uvicorn has no upload read timeout.
+- **Browser protections:** every response carries a Content-Security-Policy (same-origin scripts, styles, fonts and connections; no framing; inline `style` attributes allowed for charts, no `<style>` elements or outside stylesheets), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, and cross-origin isolation headers. API responses are `Cache-Control: no-store`; hashed assets are immutable and the SPA shell is `no-cache`. The server exposes no `/docs`, `/redoc` or `/openapi.json`; use `chavanni export-openapi` to export the schema.
+- **Request limits:** sign-in routes are capped at 16 KB, JSON at 4 MB, statement imports at 54 MB, and GET/HEAD/DELETE/OPTIONS bodies at 16 KB. Requests over the limit get `413` and the connection closes; unauthenticated requests get `401` without reading the body. `deploy/Caddyfile` sets the matching body limit and a 60-second read timeout; plain uvicorn has no upload read timeout.
 - **Excel/PDF parsing limits:** workbooks are opened in a memory- and time-limited child process (1 GiB, 60 seconds; 100 MB unpacked, 200,000 rows and 16,384 columns checked before reading), and PDFs in the same shared child (300 seconds). Password is passed over stdin, never arguments or environment; at most one child runs at a time, and other reads wait up to 60 seconds before returning a plain busy message. Results are JSON, never pickle.
 - **Safe retries for manual saves:** each manual form makes a random idempotency key when opened; retries after a lost connection return the same saved result instead of adding duplicates, and a conflicting reuse of the key is refused. After a lost connection the message says the entry may already be saved and pressing Save again is safe.
-- **MCP tokens:** see [CLI & MCP](cli-and-mcp.md). Tokens can expire (default 90 days, 30/90/365 days or never, max 3650) and be restricted to selected PANs. Restricted tokens cannot read or ask for other PANs; results show scope `"Selected PANs"` and naming another PAN is an error. Token hashes use constant-time comparison; expired/revoked tokens get `401`. `chavanni mcp` over stdio has no token or PAN limit and can read every PAN because it runs as you and reads the DB directly. `chavanni mcp --http` binds `127.0.0.1` by default and serves plain HTTP; binding it elsewhere sends Bearer tokens and portfolio data unencrypted and prints a warning — put a TLS reverse proxy in front or use `/mcp` on `chavanni web` behind Caddy.

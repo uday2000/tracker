@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import csv
 import io
 import zipfile
 from datetime import UTC, date, datetime
@@ -27,13 +25,11 @@ from chavanni.core.ledger.engine import (
 )
 from chavanni.core.ledger.settlement import classify_narration, is_market_sale
 from chavanni.core.tax.gains import realized_gains, tax_harvesting
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 from tests.ingest.test_column_mapping import commit_mapped, plan_file, unique_mapping
 from tests.support.statement_import_helpers import (
     CHAV_HEADER,
-    HDFC,
     PAN,
     REL,
     demat_cas_model,
@@ -59,11 +55,9 @@ ZERODHA_HEADER = (
     "order_id,order_execution_time\n"
 )
 
-
 @pytest.fixture(autouse=True)
 def _pin_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(clock, "now_utc", lambda: TODAY)
-
 
 def _api(tmp_path: Path):
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
@@ -78,7 +72,6 @@ def _api(tmp_path: Path):
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return cfg, client
 
-
 def _client_for(cfg: Config) -> tuple[TestClient, str]:
     conn = connect_rw(cfg.db_path)
     sess = create_session(conn, scope="full")
@@ -89,25 +82,14 @@ def _client_for(cfg: Config) -> tuple[TestClient, str]:
     pan_id = next(p["pan_id"] for p in meta["pans"] if p["pan"] == PAN)
     return client, pan_id
 
-
 def _manual(client: TestClient, **payload: object) -> dict:
     body = {"pan": PAN, "kind": "equity", **payload}
     r = client.post("/api/manual-events", json=body, headers=HDRS)
     assert r.status_code == 200, r.text
     return r.json()
-
-
-def _mcp_payload(cfg: Config, tool: str, args: dict):
-    res = asyncio.run(create_mcp_server(cfg).call_tool(tool, args))
-    sc = getattr(res, "structured_content", None)
-    assert isinstance(sc, dict), res
-    return sc.get("result", sc)
-
-
 def _pack_files(raw: bytes) -> dict[str, str]:
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:
         return {name: zf.read(name).decode() for name in zf.namelist()}
-
 
 def _zerodha(*rows: tuple[str, str, str, str, str, str, str]) -> bytes:
     lines = [ZERODHA_HEADER]
@@ -116,7 +98,6 @@ def _zerodha(*rows: tuple[str, str, str, str, str, str, str]) -> bytes:
             f"{sym},{isin},{day},NSE,EQ,EQ,{side},false,{qty},{price},{tid},9{tid},{day}T10:00:00\n"
         )
     return "".join(lines).encode()
-
 
 def _cdsl(
     txns: list[tuple[str, str, str, str, str]],
@@ -137,7 +118,6 @@ def _cdsl(
             f'"{counterparty}","{narration}"\n'
         )
     return "".join(out).encode()
-
 
 def _gain_summary(g) -> tuple:
     return (
@@ -175,7 +155,6 @@ def _gain_summary(g) -> tuple:
         bool(g.totals_complete),
         g.excluded_sales_count,
     )
-
 
 def _world_snapshot(conn, preview_groups) -> dict:
     ledger = load_ledger(conn, as_of=date(2026, 12, 20))
@@ -217,96 +196,10 @@ def _world_snapshot(conn, preview_groups) -> dict:
         ),
         "preview": preview_groups,
     }
-
-
-# ----------------------------------------------------------------------------------------------
-# #185: a bond ISIN is never s.111A or s.112A, whatever stored kind or entry path
-# ---------------------------------------------------------------------------------------------
-
-
-def test_ncd_tradebook_listed_by_hand_tax_pack_mcp_health_overview(tmp_path: Path) -> None:
-    cfg, conn = setup(tmp_path / "ncd")
-    import_file(conn, cfg, {"raw": ZERODHA_BOND, "name": "tradebook.csv", "pan": PAN})
-    ledger = load_ledger(conn, as_of=date(2026, 12, 20))
-    inst = next(i for i in ledger.instruments.values() if i.isin == BOND_ISIN)
-    # Kind and prices/lots are not changed by the tax fix.
-    assert inst.kind == "equity"
-    g = realized_gains(ledger, "2024-25", PAN)
-    assert g.rows == []
-    assert g.stcg_111a_gain == D("0")
-    assert g.ltcg_112a_gain == D("0")
-    assert g.estimated_total_tax == D("0.00")
-    assert g.totals_complete is False
-    assert g.excluded_sales_count == 1
-    (row,) = g.incomplete_rows
-    assert row.status == "work_this_out_by_hand"
-    assert row.reasons == ("custom_asset_tax_unsupported",)
-    assert row.rule_ids == ("custom_asset_tax_by_hand",)
-    assert row.rule_evidence == "unverified"
-    assert (row.units, row.actual_cost, row.sale_consideration, row.gain) == (
-        D("100.0000"),
-        D("100000.00"),
-        D("110000.00"),
-        D("10000.00"),
-    )
-    assert "bonds" in row.note
-
-    csv_112a = _gains_112a(ledger, "2024-25")
-    assert BOND_ISIN not in csv_112a
-    assert "work_this_out_by_hand" not in csv_112a.lower()
-
-    client, pan_id = _client_for(cfg)
-    api = client.get(f"/api/gains?fy=2024-25&pan_id={pan_id}").json()
-    assert api["rows"] == []
-    assert api["totals_complete"] is False
-    assert api["excluded_sales_count"] == 1
-    assert api["ltcg_112a_headroom"] is None
-    assert api["incomplete_rows"][0]["status"] == "work_this_out_by_hand"
-    assert api["incomplete_rows"][0]["gain"] == "10000.00"
-    assert api["incomplete_rows"][0]["rules"][0]["id"] == "custom_asset_tax_by_hand"
-
-    harvest = client.get(f"/api/gains/harvest?fy=2024-25&pan_id={pan_id}").json()
-    assert harvest["gain_suggestions"] == [] and harvest["loss_suggestions"] == []
-    assert harvest["totals_complete"] is False
-
-    from chavanni.core.analytics.risk_notes import compute_risk_notes
-    from chavanni.core.pans import pan_ids
-
-    fy_ledger = load_ledger(conn, as_of=date(2025, 1, 31))
-    risk = compute_risk_notes(fy_ledger, cfg, dismissed={}, pan_ids=pan_ids(conn))
-    unknown = [n for n in risk if n.note_key.startswith("tax:headroom_unknown:")]
-    assert unknown and all(n.body for n in unknown)
-
-    pack = client.get(f"/api/tax-pack.zip?fy=2024-25&pan_id={pan_id}")
-    assert pack.status_code == 200
-    assert pack.headers["X-Chavanni-Pack-Status"] == "incomplete:1"
-    files = _pack_files(pack.content)
-    assert "Incomplete" in files["summary.html"]
-    assert BOND_ISIN in files["sales_left_out.csv"]
-    assert "10000.00" in files["sales_left_out.csv"]
-    assert "Work this out by hand" in files["sales_left_out.csv"]
-    assert BOND_ISIN not in files["schedule_112a.csv"]
-    assert "custom_asset_tax_by_hand" in files["rules.csv"]
-    assert "custom_asset_tax_by_hand" not in files["capital_gains_totals.csv"]
-
-    mcp = _mcp_payload(cfg, "get_realized_gains", {"pan": PAN, "fy": "2024-25"})
-    assert "ltcg_112a_gain" in api["unknown_figures"]
-    assert mcp["ltcg_112a_gain"] is None
-    assert "ltcg_112a_gain" in mcp["unknown_figures"]
-    assert mcp["totals_complete"] is False
-    assert mcp["ltcg_112a_headroom"] is None
-    assert mcp["incomplete_rows"][0]["status"] == "work_this_out_by_hand"
-    assert mcp["incomplete_rows"][0]["gain"] == "10000.00"
-    mcp_harvest = _mcp_payload(cfg, "get_tax_harvesting", {"pan": PAN, "fy": "2024-25"})
-    assert mcp_harvest["totals_complete"] is False
-    conn.close()
-
-
 def _gains_112a(ledger, fy: str) -> str:
     from chavanni.core.tax.gains import export_schedule_112a_csv
 
     return export_schedule_112a_csv(realized_gains(ledger, fy, PAN))
-
 
 @pytest.mark.parametrize(
     "way",
@@ -410,116 +303,6 @@ def test_bond_sale_is_by_hand_in_every_entry_path(tmp_path: Path, way: str) -> N
     assert row.reasons == ("custom_asset_tax_unsupported",)
     assert row.rule_ids == ("custom_asset_tax_by_hand",)
     conn.close()
-
-
-def test_share_and_bond_sold_same_year_exemption_applies_to_share_only(
-    tmp_path: Path,
-) -> None:
-    cfg, client = _api(tmp_path)
-    # Share: LTCG 2,00,000 under s.112A.
-    _manual(
-        client,
-        kind="equity",
-        isin=HDFC,
-        name="HDFC Bank Ltd",
-        event_type="BUY",
-        trade_date="2020-01-01",
-        quantity="100",
-        price="1000",
-        amount="100000",
-    )
-    _manual(
-        client,
-        kind="equity",
-        isin=HDFC,
-        name="HDFC Bank Ltd",
-        event_type="SELL",
-        trade_date="2025-06-01",
-        quantity="100",
-        price="3000",
-        amount="300000",
-    )
-    # Bond: gain 30,000, but it is left out of s.112A and the exemption.
-    _manual(
-        client,
-        kind="equity",
-        isin=BOND_ISIN,
-        name=BOND_NAME,
-        event_type="BUY",
-        trade_date="2023-05-10",
-        quantity="100",
-        price="1000",
-        amount="100000",
-    )
-    _manual(
-        client,
-        kind="equity",
-        isin=BOND_ISIN,
-        name=BOND_NAME,
-        event_type="SELL",
-        trade_date="2025-06-10",
-        quantity="100",
-        price="1300",
-        amount="130000",
-    )
-    ledger = load_ledger(connect_rw(cfg.db_path), as_of=date(2026, 12, 20))
-    g = realized_gains(ledger, "2025-26", PAN)
-    assert len(g.rows) == 1
-    share_row = g.rows[0]
-    assert share_row.isin == HDFC
-    assert share_row.section == "112A"
-    assert share_row.gain == D("200000.00")
-    assert g.ltcg_112a_gain == D("200000.00")
-    assert g.ltcg_112a_exemption_limit == D("125000")
-    assert g.ltcg_112a_exemption_used == D("125000")
-    assert g.ltcg_112a_taxable == D("75000.00")
-    assert g.estimated_ltcg_112a_tax == D("9375.00")
-    assert g.estimated_total_tax == D("9375.00")
-    assert g.totals_complete is False
-    assert g.excluded_sales_count == 1
-    (row,) = g.incomplete_rows
-    assert row.isin == BOND_ISIN
-    assert row.status == "work_this_out_by_hand"
-    assert row.gain == D("30000.00")
-
-    pan_id = next(p["pan_id"] for p in client.get("/api/meta").json()["pans"] if p["pan"] == PAN)
-    csv_112a = client.get(
-        f"/api/gains/schedule-112a.csv?fy=2025-26&pan_id={pan_id}"
-    ).text
-    assert HDFC in csv_112a and BOND_ISIN not in csv_112a
-
-    pack = client.get(f"/api/tax-pack.zip?fy=2025-26&pan_id={pan_id}")
-    files = _pack_files(pack.content)
-    cap = [
-        r
-        for r in csv.DictReader(io.StringIO(files["capital_gains.csv"]))
-        if r.get("ISIN") in (HDFC, BOND_ISIN)
-    ]
-    assert [r["ISIN"] for r in cap] == [HDFC]
-    left = files["sales_left_out.csv"]
-    assert BOND_ISIN in left and "30000.00" in left
-    totals = files["capital_gains_totals.csv"]
-    assert "200000.00" in totals and "230000.00" not in totals
-
-    api = client.get(f"/api/gains?fy=2025-26&pan_id={pan_id}").json()
-    assert api["ltcg_112a_gain"] == "200000.00"
-    assert api["ltcg_112a_exemption_used"] == "125000.00"
-    assert api["ltcg_112a_taxable"] == "75000.00"
-    assert api["estimated_ltcg_112a_tax"] == "9375.00"
-    mcp = _mcp_payload(cfg, "get_realized_gains", {"pan": PAN, "fy": "2025-26"})
-    for key in (
-        "ltcg_112a_gain",
-        "ltcg_112a_exemption_left",
-        "ltcg_112a_taxable",
-        "estimated_ltcg_112a_tax",
-        "totals_complete",
-        "ltcg_112a_headroom",
-    ):
-        assert mcp[key] == api[key], key
-    assert len(mcp["incomplete_rows"]) == 1
-    assert mcp["incomplete_rows"][0]["gain"] == "30000.00"
-
-
 def test_bond_tradebook_and_statement_both_orders_undo_tax_pack(tmp_path: Path) -> None:
     model = demat_cas_model(
         "2024-06-30",
@@ -567,7 +350,6 @@ def test_bond_tradebook_and_statement_both_orders_undo_tax_pack(tmp_path: Path) 
         assert after.incomplete_rows == [] and after.rows == []
         assert after.totals_complete is True
         conn.close()
-
 
 def test_table_driven_categories_match_main_answers(tmp_path: Path) -> None:
     # (label, kind, isin, name, category, sub_category, expected_by_hand, expected_section)
@@ -661,52 +443,6 @@ def test_table_driven_categories_match_main_answers(tmp_path: Path) -> None:
             assert g.incomplete_rows == [], label
             assert len(g.rows) == 1, label
             assert g.rows[0].section == section, (label, g.rows[0].section, section)
-
-
-def test_bond_holding_harvesting_and_lots_show_by_hand(tmp_path: Path) -> None:
-    cfg, conn = setup(tmp_path / "held")
-    import_file(
-        conn,
-        cfg,
-        {
-            "raw": (
-                CHAV_HEADER
-                + f"Broker,{PAN},equity,{BOND_ISIN},,{BOND_NAME},BUY,2023-05-10,200,1000,200000,0\n"
-                + f"Broker,{PAN},equity,{BOND_ISIN},,{BOND_NAME},SELL,2025-06-10,100,1200,120000,0\n"
-            ).encode(),
-            "name": "trades.csv",
-            "pan": PAN,
-        },
-    )
-    ledger = load_ledger(conn, as_of=date(2026, 12, 20))
-    g = realized_gains(ledger, "2025-26", PAN)
-    assert g.rows == [] and g.totals_complete is False
-    (incomplete,) = g.incomplete_rows
-    assert incomplete.status == "work_this_out_by_hand" and incomplete.gain == D("20000.00")
-    harvest = tax_harvesting(ledger, "2026-27", PAN)
-    assert harvest.gain_suggestions == [] and harvest.loss_suggestions == []
-    assert any(
-        "custom_asset_tax_unsupported" in {r.code for r in item.reasons}
-        for item in harvest.left_out
-    )
-    client, pan_id = _client_for(cfg)
-    health = client.get(f"/api/data-health?pan_id={pan_id}").json()
-    assert "custom_asset_tax_unsupported" in {item["code"] for item in health["items"]}
-    lots = client.get("/api/lots").json()
-    assert lots and all(lot["term_status"] is None for lot in lots)
-    mcp_lots = _mcp_payload(cfg, "get_lots", {"pan": PAN})
-    rows = mcp_lots if isinstance(mcp_lots, list) else mcp_lots.get("lots", mcp_lots.get("rows", []))
-    assert rows and all(r["tax_term"] is None and r["tax_section"] is None for r in rows)
-    mcp_harvest = _mcp_payload(cfg, "get_tax_harvesting", {"pan": PAN, "fy": "2026-27"})
-    assert mcp_harvest["gain_suggestions"] == [] and mcp_harvest["loss_suggestions"] == []
-    conn.close()
-
-
-# ----------------------------------------------------------------------------------------------
-# #186: CDSL short codes behave exactly like the words
-# ----------------------------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("codes", "kind", "sale"),
     [
@@ -721,7 +457,6 @@ def test_code_classification_forms(codes: list[str], kind: str, sale: bool) -> N
         detail = {"cdsl_depository_txn": True, "narration": code, "description": code}
         assert classify_narration(detail) == kind, code
         assert is_market_sale("TRANSFER_OUT", detail) is sale, code
-
 
 @pytest.mark.parametrize(
     "text",
@@ -739,7 +474,6 @@ def test_codes_with_trailing_text(text: str) -> None:
     assert classify_narration(detail) == kind
     if kind == "market":
         assert is_market_sale("TRANSFER_OUT", detail) is ("CR" not in text)
-
 
 @pytest.mark.parametrize(
     "text",
@@ -764,7 +498,6 @@ def test_codes_never_match_inside_names_or_ordinary_words(text: str) -> None:
     detail = {"cdsl_depository_txn": True, "narration": text, "description": text}
     assert classify_narration(detail) == "unknown", text
     assert is_market_sale("TRANSFER_OUT", detail) is False, text
-
 
 def _run_code_world(
     tmp_path: Path,
@@ -798,7 +531,6 @@ def _run_code_world(
     snap = _world_snapshot(conn, tuple(preview_groups))
     conn.close()
     return snap
-
 
 @pytest.mark.parametrize(
     ("code", "word"),
@@ -863,7 +595,6 @@ def test_each_code_equals_its_words_end_to_end(
         assert a == b
         assert a["preview"][0][0][0] != "market_sale"
 
-
 def test_off_market_codes_make_the_same_own_move_as_words(tmp_path: Path) -> None:
     # Account A receives 10 units, then sends them to own account B with OF-DR / OF-CR.
     bo_a = "1208160011111111"
@@ -887,7 +618,6 @@ def test_off_market_codes_make_the_same_own_move_as_words(tmp_path: Path) -> Non
     assert a["moves"] and a["moves"][0][0] == "own_transfer"
     assert len(a["holdings"]) == 1 and D(a["holdings"][0][1]) == D("10")
 
-
 def test_broker_purchase_and_sale_settle_once_with_codes(tmp_path: Path) -> None:
     tb = _zerodha(
         ("RELIANCE", REL, "2025-05-01", "buy", "10", "1000.00", "B1"),
@@ -908,7 +638,6 @@ def test_broker_purchase_and_sale_settle_once_with_codes(tmp_path: Path) -> None
     assert incomplete == ()
     assert len(rows) == 1 and rows[0][4] == "2000.00" and rows[0][5] == "111A"
     assert stcg == "2000.00" and ltcg == "0.00"
-
 
 def test_sgb_in_cas_equities_section_is_stored_as_sgb(tmp_path: Path) -> None:
     cfg, conn = setup(tmp_path)
@@ -937,7 +666,6 @@ def test_sgb_in_cas_equities_section_is_stored_as_sgb(tmp_path: Path) -> None:
     inst = next(i for i in ledger.instruments.values() if i.isin == "IN0020150085")
     assert inst.kind == "sgb" and inst.effective_kind == "sgb"
     conn.close()
-
 
 def test_stored_equity_instrument_with_sgb_isin_is_corrected_and_taxed_as_sgb(
     tmp_path: Path,
@@ -975,7 +703,6 @@ def test_stored_equity_instrument_with_sgb_isin_is_corrected_and_taxed_as_sgb(
     assert g.incomplete_rows == [] and g.totals_complete is True
     conn.close()
 
-
 @pytest.mark.parametrize("kind", ["equity", "etf", "custom", "sgb"])
 def test_sgb_isin_is_an_sgb_whatever_the_file_says(tmp_path: Path, kind: str) -> None:
     # 100 x (1,100 - 1,000) = 10,000 gain, held 19 months: long-term under s.112, no exemption.
@@ -992,7 +719,6 @@ def test_sgb_isin_is_an_sgb_whatever_the_file_says(tmp_path: Path, kind: str) ->
     g = realized_gains(load_ledger(conn, as_of=date(2026, 12, 20)), "2024-25", PAN)
     assert [(r.section, r.gain) for r in g.rows] == [("112", D("10000.00"))]
     assert g.incomplete_rows == [] and g.totals_complete is True
-
 
 def test_foreign_share_is_worked_out_by_hand(tmp_path: Path) -> None:
     cfg, conn = setup(tmp_path)

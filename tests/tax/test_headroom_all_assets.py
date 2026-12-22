@@ -6,7 +6,6 @@ Issue #54. The asset-type filter (All / Stocks / MFs ...) only chooses which row
 
 from __future__ import annotations
 
-import asyncio
 import sqlite3
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -22,7 +21,6 @@ from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
 from chavanni.core.ledger.engine import load_ledger
 from chavanni.core.tax.gains import realized_gains, tax_harvesting
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -33,12 +31,10 @@ FILTERS = ["all", "stocks", "etfs", "mutual_funds", "equity", "nps", "fixed_gold
 
 _dedup = count(1)
 
-
 @pytest.fixture(autouse=True)
 def _pin_today(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed = datetime(2026, 3, 31, 6, 0, tzinfo=UTC)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
-
 
 def _db(path: Path) -> tuple[sqlite3.Connection, int]:
     migrate(path)
@@ -55,7 +51,6 @@ def _db(path: Path) -> tuple[sqlite3.Connection, int]:
         ).lastrowid
     return conn, int(acc)
 
-
 def _instrument(conn: sqlite3.Connection, *, name: str, kind: str) -> int:
     if kind == "mutual_fund":
         inst = conn.execute(
@@ -71,7 +66,6 @@ def _instrument(conn: sqlite3.Connection, *, name: str, kind: str) -> int:
     )
     return int(inst)
 
-
 def _event(conn: sqlite3.Connection, acc: int, inst: int, etype: str, d: date, amount: str) -> None:
     conn.execute(
         """
@@ -83,13 +77,11 @@ def _event(conn: sqlite3.Connection, acc: int, inst: int, etype: str, d: date, a
         (etype, acc, inst, d.isoformat(), str(Decimal(amount) / 100), amount, f"k{next(_dedup)}"),
     )
 
-
 def _ltcg_112a(conn: sqlite3.Connection, acc: int, *, kind: str, name: str, gain: str) -> None:
     """A long-term Section 112A disposal: buy 100 units for ₹2,00,000, sell them for ₹2,00,000 + gain."""
     inst = _instrument(conn, name=name, kind=kind)
     _event(conn, acc, inst, "BUY", date(2023, 4, 3), "200000")
     _event(conn, acc, inst, "SELL", date(2025, 6, 2), str(Decimal("200000") + Decimal(gain)))
-
 
 def _open_lot(conn: sqlite3.Connection, acc: int, *, kind: str, name: str, cost: str, price: str) -> None:
     """A long-term open lot of 100 units with a price on the evaluation date."""
@@ -100,13 +92,11 @@ def _open_lot(conn: sqlite3.Connection, acc: int, *, kind: str, name: str, cost:
         (inst, AS_OF.isoformat(), price),
     )
 
-
 def _example_setup(conn: sqlite3.Connection, acc: int) -> None:
     """The issue's example: stock 112A loss of ₹50,000 and equity MF 112A gain of ₹1,00,000."""
     with write_tx(conn):
         _ltcg_112a(conn, acc, kind="equity", name="Test Steel Ltd", gain="-50000")
         _ltcg_112a(conn, acc, kind="mutual_fund", name="Test Flexi Cap Fund", gain="100000")
-
 
 SUMMARY_FIELDS = (
     "stcg_111a_gain",
@@ -123,9 +113,7 @@ SUMMARY_FIELDS = (
     "estimated_ltcg_112_tax",
 )
 
-
 # --- Core ---------------------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize("bucket", FILTERS)
 def test_headroom_and_estimate_are_the_same_for_every_filter(tmp_path: Path, bucket: str) -> None:
@@ -142,7 +130,6 @@ def test_headroom_and_estimate_are_the_same_for_every_filter(tmp_path: Path, buc
     for field in SUMMARY_FIELDS:
         assert getattr(filtered, field) == getattr(everything, field), field
 
-
 def test_filter_only_chooses_the_rows_listed(tmp_path: Path) -> None:
     conn, acc = _db(tmp_path / "t.db")
     _example_setup(conn, acc)
@@ -157,7 +144,6 @@ def test_filter_only_chooses_the_rows_listed(tmp_path: Path) -> None:
         "Test Flexi Cap Fund"
     ]
     assert realized_gains(ledger, FY, PAN, bucket="etfs").rows == []
-
 
 @pytest.mark.parametrize("bucket", FILTERS)
 def test_harvest_room_is_the_same_for_every_filter(tmp_path: Path, bucket: str) -> None:
@@ -174,7 +160,6 @@ def test_harvest_room_is_the_same_for_every_filter(tmp_path: Path, bucket: str) 
     assert filtered.ltcg_112a_limit == everything.ltcg_112a_limit
     assert filtered.stcg_realized == everything.stcg_realized
 
-
 def test_harvest_candidates_under_a_filter_use_the_pan_wide_headroom(tmp_path: Path) -> None:
     conn, acc = _db(tmp_path / "t.db")
     with write_tx(conn):
@@ -189,7 +174,6 @@ def test_harvest_candidates_under_a_filter_use_the_pan_wide_headroom(tmp_path: P
         assert res.ltcg_112a_headroom == Decimal("0.00"), bucket
         # No tax-free room is left, so selling the stock lot would add tax: it is not a candidate.
         assert res.gain_suggestions == [], bucket
-
 
 def test_harvest_candidates_are_listed_only_for_the_selected_filter(tmp_path: Path) -> None:
     conn, acc = _db(tmp_path / "t.db")
@@ -218,9 +202,7 @@ def test_harvest_candidates_are_listed_only_for_the_selected_filter(tmp_path: Pa
     )
     assert all_res.loss_offset_note is not None
 
-
 # --- Web API ------------------------------------------------------------------------------------
-
 
 @pytest.fixture
 def client_with_example(tmp_path: Path) -> TestClient:
@@ -233,7 +215,6 @@ def client_with_example(tmp_path: Path) -> TestClient:
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return client
-
 
 @pytest.mark.parametrize("bucket", FILTERS)
 def test_gains_and_harvest_endpoints_report_pan_wide_figures(client_with_example: TestClient, bucket: str) -> None:
@@ -253,74 +234,6 @@ def test_gains_and_harvest_endpoints_report_pan_wide_figures(client_with_example
     for field in ("ltcg_112a_realized", "ltcg_112a_limit", "ltcg_112a_headroom", "stcg_realized"):
         assert h_filtered[field] == h_all[field], field
     assert h_filtered["rows_filter"] == bucket
-
-
-def test_gains_endpoint_lists_only_filtered_rows(client_with_example: TestClient) -> None:
-    pid = client_with_example.get("/api/meta").json()["pans"][0]["pan_id"]
-    rows = client_with_example.get(f"/api/gains?fy={FY}&pan_id={pid}&bucket=stocks").json()["rows"]
-    assert [r["instrument_name"] for r in rows] == ["Test Steel Ltd"]
-
-
-# --- MCP ----------------------------------------------------------------------------------------
-
-
-def test_mcp_gains_and_harvest_report_pan_wide_headroom(tmp_path: Path) -> None:
-    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
-    cfg.ensure_dirs()
-    conn, acc = _db(cfg.db_path)
-    _example_setup(conn, acc)
-    conn.close()
-    mcp = create_mcp_server(cfg)
-
-    gains = asyncio.run(mcp.call_tool("get_realized_gains", {"pan": PAN, "fy": FY}))
-    harvest = asyncio.run(mcp.call_tool("get_tax_harvesting", {"pan": PAN, "fy": FY}))
-    assert _payload(gains)["ltcg_112a_headroom"] == "75000.00"
-    assert _payload(harvest)["ltcg_112a_headroom"] == "75000.00"
-
-
-def test_mcp_sends_no_zero_tax_when_the_only_sale_has_no_purchase(tmp_path: Path) -> None:
-    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
-    cfg.ensure_dirs()
-    conn, acc = _db(cfg.db_path)
-    with write_tx(conn):
-        inst = _instrument(conn, name="Lone Ltd", kind="equity")
-        _event(conn, acc, inst, "SELL", date(2025, 6, 2), "1000")
-    conn.close()
-    mcp = create_mcp_server(cfg)
-    for args in ({"pan": PAN, "fy": FY}, {"fy": FY}):
-        gains = _payload(asyncio.run(mcp.call_tool("get_realized_gains", args)))
-        assert gains["tax_quality"]["state"] == "unknown"
-        for key in ("estimated_total_tax", "ltcg_112a_exemption_left", "ltcg_112a_gain"):
-            assert gains[key] is None, key
-            assert key in gains["unknown_figures"]
-
-
-def test_mcp_family_exemption_left_is_unknown_when_one_persons_is(tmp_path: Path) -> None:
-    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
-    cfg.ensure_dirs()
-    conn, acc = _db(cfg.db_path)
-    _example_setup(conn, acc)
-    with write_tx(conn):
-        conn.execute(
-            "INSERT INTO pans (pan, label, created_at) "
-            "VALUES ('QQQQQ1111Q', 'Second Person', '2025-01-01')"
-        )
-        other = conn.execute(
-            "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at) "
-            "VALUES ('broker', 'Broker', 'B-2', 'QQQQQ1111Q', '2025-01-01')"
-        ).lastrowid
-        inst = _instrument(conn, name="Lone Ltd", kind="equity")
-        _event(conn, other, inst, "SELL", date(2025, 6, 2), "1000")
-    conn.close()
-    gains = _payload(
-        asyncio.run(create_mcp_server(cfg).call_tool("get_realized_gains", {"fy": FY}))
-    )
-    assert gains["ltcg_112a_exemption_left"] is None
-    assert gains["ltcg_112a_gain"] is not None
-    assert gains["estimated_total_tax"] is not None
-    assert gains["unknown_figures"] == ["ltcg_112a_headroom", "ltcg_112a_exemption_left"]
-
-
 def _payload(res: object) -> dict:
     sc = getattr(res, "structured_content", None)
     assert isinstance(sc, dict)

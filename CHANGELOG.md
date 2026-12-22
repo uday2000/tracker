@@ -5,12 +5,10 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 ## [Unreleased]
 
 ### Changed
+- Added a Windows x64 portable application bundle with the Python runtime, application dependencies and compiled frontend; no Python/Node.js toolchain is required on the target PC. It is a portable CLI bundle, not yet a graphical installer.
 - Redesigned the manual transaction form so asset kind and event type come first, catalog search appears only for market assets, and the fields shown match the selected asset and event.
 - Switching portfolio scope keeps the current page and state, caches each scope and prefetches sibling scopes in the background.
 - Cached report/lot computations and faster Holdings/Quality loads keep pages responsive, and open tabs revalidate when the server ledger changes.
-
-### Fixed
-- Docker builds now install `git`, fixing dependency installation for the pinned `casparser` package.
 
 ## [0.3.2] - 2026-12-21
 

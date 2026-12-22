@@ -22,7 +22,6 @@ from chavanni.core.db import migrate as migrate_mod
 from chavanni.core.db.connect import SCHEMA_VERSION, connect_ro, run_read_only
 from chavanni.core.db.migrate import MigrationError, inspect_database, migrate
 from chavanni.core.secrets import list_secret_names
-from chavanni.core.settings import list_mcp_tokens
 
 
 def _version(db_path: Path) -> int:
@@ -93,9 +92,6 @@ def _folder_state(data: Path, cfg: Path) -> tuple[tuple[object, ...], tuple[obje
         (["secret", "set", "cas_password_test"], "secret set"),
         (["auth", "bootstrap"], "auth bootstrap"),
         (["auth", "create-session"], "auth create-session"),
-        (["mcp-token", "list"], "mcp-token list"),
-        (["mcp-token", "create"], "mcp-token create"),
-        (["mcp-token", "revoke", "1"], "mcp-token revoke"),
         (["run", "backup"], "run backup"),
         (["run", "sync-nav"], "run sync-nav"),
     ],
@@ -329,9 +325,6 @@ def test_seed_demo_creates_a_brand_new_database(tmp_path: Path, monkeypatch: pyt
     ("command", "patch_target"),
     [
         (["web"], "uvicorn.run"),
-        (["scheduler"], "run_scheduler_loop"),
-        (["mcp", "--http"], "run_mcp_http"),
-        (["mcp"], "run_mcp_stdio"),
     ],
 )
 def test_services_still_upgrade_on_start_without_a_prompt(
@@ -386,7 +379,6 @@ def test_pans_on_a_current_database_leaves_no_lock_or_folders(
     [
         (["pans"], False),
         (["secret", "list"], False),
-        (["mcp-token", "list"], False),
         (["migrate"], False),
     ],
 )
@@ -594,7 +586,7 @@ def test_migrate_after_concurrent_upgrade_while_prompt_waits_reports_already_cur
     assert f"already at schema version {next_migration.target_version}" in out
 
 
-@pytest.mark.parametrize("command", [["secret", "list"], ["mcp-token", "list"]])
+@pytest.mark.parametrize("command", [["secret", "list"]])
 @pytest.mark.parametrize("folder", ["missing", "empty"])
 def test_read_only_listing_commands_do_not_create_a_missing_database(
     tmp_path: Path,
@@ -655,10 +647,6 @@ def _seed_current_database(db: Path) -> None:
         conn.execute(
             "INSERT INTO secrets (name, nonce, ciphertext, updated_at) VALUES (?, ?, ?, ?)",
             ("initial", b"n", b"c", "2026-01-01T00:00:00+00:00"),
-        )
-        conn.execute(
-            "INSERT INTO mcp_tokens (label, token_prefix, token_hash, created_at) "
-            "VALUES ('test', 'chv_test', 'hash-initial', '2026-01-01T00:00:00+00:00')"
         )
     finally:
         conn.close()
@@ -848,12 +836,11 @@ def test_concurrent_wal_writers_do_not_break_listings_or_inspection(
             assert state.exists and not state.is_new and state.version == SCHEMA_VERSION
             names = run_read_only(db, list_secret_names)
             assert must_see is None or must_see in names
-            assert run_read_only(db, list_mcp_tokens)
             assert run_read_only(
                 db, lambda conn: conn.execute("SELECT pan FROM pans").fetchall()
             )
             if i % 10 == 0:
-                for command in (["pans"], ["secret", "list"], ["mcp-token", "list"]):
+                for command in (["pans"], ["secret", "list"]):
                     cli_main.main(command)
                 capsys.readouterr()
     finally:
@@ -923,7 +910,6 @@ def test_concurrent_delete_mode_writer_does_not_break_listings_or_inspection(
             assert state.exists and not state.is_new and state.version == SCHEMA_VERSION
             names = run_read_only(db, list_secret_names)
             assert must_see is None or must_see in names
-            assert run_read_only(db, list_mcp_tokens)
     finally:
         stop.set()
         thread.join(timeout=10)
@@ -1000,7 +986,7 @@ def test_a_journal_gone_before_it_is_looked_for_is_tried_again(
         return real(*args, **kwargs)
 
     monkeypatch.setattr(connect_mod, "_execute_read", fails_once)
-    assert run_read_only(db, list_mcp_tokens) is not None
+    assert run_read_only(db, list_secret_names) is not None
     assert len(calls) == 2
 
 
@@ -1060,7 +1046,7 @@ def test_hot_rollback_journal_is_refused_by_inspection_and_recovered_by_migrate_
         check.close()
 
 
-@pytest.mark.parametrize("command", [["pans"], ["secret", "list"], ["mcp-token", "list"]])
+@pytest.mark.parametrize("command", [["pans"], ["secret", "list"]])
 def test_current_database_listings_create_no_lock_or_folders(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1088,7 +1074,7 @@ def test_current_database_listings_create_no_lock_or_folders(
     assert _tree_state(cfg) == before_cfg
 
 
-@pytest.mark.parametrize("command", [["pans"], ["secret", "list"], ["mcp-token", "list"]])
+@pytest.mark.parametrize("command", [["pans"], ["secret", "list"]])
 def test_current_database_listings_work_in_a_0500_folder(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1110,7 +1096,7 @@ def test_current_database_listings_work_in_a_0500_folder(
         data.chmod(0o700)
 
 
-@pytest.mark.parametrize("command", [["pans"], ["secret", "list"], ["mcp-token", "list"]])
+@pytest.mark.parametrize("command", [["pans"], ["secret", "list"]])
 def test_zero_byte_database_listings_report_no_database_yet_without_creating_a_lock(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1206,7 +1192,6 @@ def test_concurrent_shared_locks_never_cause_spurious_database_in_use_errors(
         try:
             while time.monotonic() < deadline:
                 assert run_read_only(db, list_secret_names)
-                assert run_read_only(db, list_mcp_tokens)
                 run_read_only(db, lambda c: c.execute("SELECT count(*) FROM pans").fetchone()[0])
                 local += 1
         except BaseException as exc:  # noqa: BLE001
@@ -1301,7 +1286,7 @@ def test_same_mtime_same_size_overwrite_during_listing_does_not_tear_or_go_stale
     assert {n.split("-", 1)[0] for n in committed if n != "initial"} == {"genB"}
 
 
-@pytest.mark.parametrize("command", [["pans"], ["secret", "list"], ["mcp-token", "list"]])
+@pytest.mark.parametrize("command", [["pans"], ["secret", "list"]])
 def test_readonly_folder_listing_falls_back_to_immutable_only_after_plain_mode_fails(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1336,7 +1321,7 @@ def test_readonly_folder_listing_falls_back_to_immutable_only_after_plain_mode_f
         ("chavanni.db-journal",),
     ],
 )
-@pytest.mark.parametrize("command", [["pans"], ["secret", "list"], ["mcp-token", "list"]])
+@pytest.mark.parametrize("command", [["pans"], ["secret", "list"]])
 def test_readonly_folder_with_sidecars_refuses_cleanly(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1377,7 +1362,7 @@ def test_readonly_folder_with_sidecars_refuses_cleanly(
         data.chmod(0o700)
 
 
-@pytest.mark.parametrize("command", [["pans"], ["secret", "list"], ["mcp-token", "list"]])
+@pytest.mark.parametrize("command", [["pans"], ["secret", "list"]])
 def test_readonly_folder_with_unreadable_locks_dir_still_lists(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1676,7 +1661,7 @@ def test_synthetic_v0_wal_file_with_stray_tables_is_refused_without_sidecars(
     assert not (data / "imports").exists()
 
 
-@pytest.mark.parametrize("command", [["pans"], ["secret", "list"], ["mcp-token", "list"]])
+@pytest.mark.parametrize("command", [["pans"], ["secret", "list"]])
 def test_zero_table_v0_file_reports_no_database_yet_without_sidecars(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1789,7 +1774,7 @@ def test_nonservice_commands_inspect_the_database_once(
 
 
 @pytest.mark.parametrize("code", [sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY])
-@pytest.mark.parametrize("command", [["pans"], ["secret", "list"], ["mcp-token", "list"]])
+@pytest.mark.parametrize("command", [["pans"], ["secret", "list"]])
 def test_sqlite_open_error_on_writable_folder_is_reported_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1891,7 +1876,7 @@ def test_v0_schema_count_database_error_after_concurrent_upgrade_falls_back(
     assert state.exists and not state.is_new and state.version == SCHEMA_VERSION
 
 
-@pytest.mark.parametrize("command", [["pans"], ["secret", "list"], ["mcp-token", "list"]])
+@pytest.mark.parametrize("command", [["pans"], ["secret", "list"]])
 def test_v0_schema_count_database_error_listing_falls_back_and_refuses_cleanly(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1941,7 +1926,7 @@ def test_v0_schema_count_error_when_fallback_also_fails_refuses_once_without_cha
     assert _tree_state(db.parent) == before
 
 
-@pytest.mark.parametrize("command", [["pans"], ["secret", "list"], ["mcp-token", "list"]])
+@pytest.mark.parametrize("command", [["pans"], ["secret", "list"]])
 def test_current_schema_listing_inspects_the_database_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

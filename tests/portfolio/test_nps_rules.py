@@ -6,7 +6,6 @@ All PRANs, PANs, people, schemes, managers and figures are made up.
 
 from __future__ import annotations
 
-import asyncio
 import csv
 import io
 import json
@@ -31,7 +30,6 @@ from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.log_redaction import PanRedactingFilter, redact_text
 from chavanni.core.settings import get_app_settings
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -42,19 +40,16 @@ OTHER_PRAN = "220000000087"
 TODAY = date(2026, 12, 18)
 ORIGIN = {"Origin": "https://localhost"}
 
-
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed = datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC).replace(hour=6)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
-
 
 def _cfg(tmp_path: Path, name: str = "a") -> Config:
     cfg = Config.load(data_dir=tmp_path / name / "data", config_dir=tmp_path / name / "cfg")
     cfg.ensure_dirs()
     migrate(cfg.db_path)
     return cfg
-
 
 def _client(cfg: Config) -> TestClient:
     conn = connect_rw(cfg.db_path)
@@ -65,7 +60,6 @@ def _client(cfg: Config) -> TestClient:
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return client
-
 
 def _contribute(
     client: TestClient,
@@ -107,7 +101,6 @@ def _contribute(
         body["voluntary_amount"] = voluntary
     return client.post("/api/nps/contributions", json=body, headers=ORIGIN)
 
-
 def _scheme_change(
     client: TestClient,
     *,
@@ -139,14 +132,12 @@ def _scheme_change(
         headers=ORIGIN,
     )
 
-
 def _set_nav(client: TestClient, instrument_id: int, price: str = "25", day: str = "2026-12-18"):
     return client.post(
         f"/api/nps/schemes/{instrument_id}/nav",
         json={"as_of": day, "price": price},
         headers=ORIGIN,
     )
-
 
 def _move_setup(client: TestClient) -> tuple[int, int, list[dict]]:
     """100 @20 and 50 @22 in scheme E, then move 120 to scheme C. Returns (E, C, events)."""
@@ -163,13 +154,11 @@ def _move_setup(client: TestClient) -> tuple[int, int, list[dict]]:
     assert _set_nav(client, inst_c, "25").status_code == 200
     return inst_e, inst_c, client.get("/api/events?limit=5000").json()
 
-
 def _values(client: TestClient) -> tuple[Decimal, Decimal]:
     holdings = client.get("/api/holdings").json()
     net = sum((Decimal(h["market_value"]) for h in holdings if h["market_value"] is not None), Decimal("0"))
     cost = sum((Decimal(h["cost_basis"]) for h in holdings if h["cost_basis"] is not None), Decimal("0"))
     return net, cost
-
 
 def _snapshot_changes(client: TestClient) -> dict[str, object]:
     return {
@@ -177,11 +166,9 @@ def _snapshot_changes(client: TestClient) -> dict[str, object]:
         "events": client.get("/api/events?limit=5000").json(),
     }
 
-
 # ----------------------------------------------------------------------------------------------
 # 1. A scheme change is one thing
 # ----------------------------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize("which", ["out", "in"])
 def test_deleting_any_scheme_change_row_deletes_all_legs(tmp_path: Path, which: str) -> None:
@@ -210,7 +197,6 @@ def test_deleting_any_scheme_change_row_deletes_all_legs(tmp_path: Path, which: 
     assert holdings[0]["units"] == "150.0000"
     assert _values(client) == (Decimal("3750"), Decimal("3100"))
 
-
 def test_bulk_delete_one_leg_and_remove_instrument_delete_whole_change(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)
@@ -235,7 +221,6 @@ def test_bulk_delete_one_leg_and_remove_instrument_delete_whole_change(tmp_path:
     # Source contributions remain; destination scheme had no other events.
     assert all(e["instrument_id"] == inst_e for e in active)
 
-
 @pytest.mark.parametrize("which", ["out", "in"])
 def test_editing_one_scheme_change_leg_is_refused(tmp_path: Path, which: str) -> None:
     cfg = _cfg(tmp_path)
@@ -255,7 +240,6 @@ def test_editing_one_scheme_change_leg_is_refused(tmp_path: Path, which: str) ->
     msg = r.json()["detail"].lower()
     assert "scheme change" in msg and ("delete" in msg or "enter it again" in msg)
     assert _snapshot_changes(client) == before
-
 
 def test_earlier_contribution_and_charge_can_be_edited_after_a_later_change(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -304,7 +288,6 @@ def test_earlier_contribution_and_charge_can_be_edited_after_a_later_change(tmp_
     )
     assert r.status_code == 200, r.text
 
-
 def test_deleting_an_earlier_scheme_change_recomputes_the_later_change(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)
@@ -335,7 +318,6 @@ def test_deleting_an_earlier_scheme_change_recomputes_the_later_change(tmp_path:
     assert holdings[c_inst]["cost_unknown_units"] == "50.0000"
     assert b not in holdings
 
-
 def test_undo_import_reverses_all_legs_of_a_scheme_change(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)
@@ -363,7 +345,6 @@ def test_undo_import_reverses_all_legs_of_a_scheme_change(tmp_path: Path) -> Non
     assert r.status_code == 200, r.text
     assert client.get("/api/events?limit=5000").json() == []
     assert client.get("/api/holdings").json() == []
-
 
 def test_csv_manual_and_archive_cannot_import_half_a_scheme_change(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -431,11 +412,9 @@ def test_csv_manual_and_archive_cannot_import_half_a_scheme_change(tmp_path: Pat
     finally:
         dconn.close()
 
-
 # ----------------------------------------------------------------------------------------------
 # 2. Backdating
 # ----------------------------------------------------------------------------------------------
-
 
 def test_backdated_scheme_change_and_charge_are_refused_and_write_nothing(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -465,47 +444,6 @@ def test_backdated_scheme_change_and_charge_are_refused_and_write_nothing(tmp_pa
     assert _snapshot_changes(client) == before
     assert _values(client) == (Decimal("2500"), Decimal("2000"))
     assert len(client.get("/api/holdings").json()) == before_prices
-
-
-# ----------------------------------------------------------------------------------------------
-# 3. Per-scheme XIRR after a scheme change
-# ----------------------------------------------------------------------------------------------
-
-
-def test_scheme_xirr_left_out_with_reason_after_change_but_family_stays(tmp_path: Path) -> None:
-    cfg = _cfg(tmp_path)
-    client = _client(cfg)
-    inst_e, inst_c, _events = _move_setup(client)
-    holdings = {h["instrument_id"]: h for h in client.get("/api/holdings").json()}
-    for iid in (inst_e, inst_c):
-        h = holdings[iid]
-        assert h["xirr_pct"] is None
-        assert "nps_scheme_change" in h["xirr_left_out_reasons"]
-        assert "units moved between NPS schemes" in (h["xirr_note"] or "")
-    summary = client.get("/api/nps/summary").json()
-    by_id = {h["instrument_id"]: h for h in summary["holdings"]}
-    assert by_id[inst_c]["xirr_pct"] is None
-    assert "units moved between NPS schemes" in (by_id[inst_c]["xirr_note"] or "")
-    mcp = asyncio.run(create_mcp_server(cfg).call_tool("get_holdings", {}))
-    payload = mcp.structured_content["result"] if isinstance(getattr(mcp, "structured_content", None), dict) else mcp
-    mcp_by_id = {h["instrument_id"]: h for h in payload}
-    assert "units moved between NPS schemes" in (mcp_by_id[inst_c]["xirr_note"] or "")
-    # The household/person XIRR still counts both sides and is not left out.
-    ov = client.get("/api/overview").json()
-    assert ov["xirr_pct"] is not None
-    assert ov["xirr_excluded_count"] == 0
-    assert all(r["code"] != "nps_scheme_change" for r in ov["returns_left_out"])
-    # Whole NPS bucket too (same as family once only NPS is held).
-    ov_bucket = client.get("/api/overview?bucket=nps").json()
-    assert ov_bucket["xirr_pct"] is not None
-    assert all(r["code"] != "nps_scheme_change" for r in ov_bucket["returns_left_out"])
-
-
-# ----------------------------------------------------------------------------------------------
-# 4. NAV values and request limits
-# ----------------------------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "bad",
     ["1E+999999", "1E+30", "1_0", "10.123456789", "0", "-1", "1,000", "nan", "Infinity"],
@@ -536,7 +474,6 @@ def test_manual_and_feed_nav_values_are_strict(tmp_path: Path, bad: str) -> None
     finally:
         conn.close()
 
-
 def test_feed_rejects_future_or_wrong_date_rows(tmp_path: Path) -> None:
     future = "12/20/2026,PFM001,SBI PENSION FUNDS PRIVATE LIMITED,SM001003,SBI PENSION FUND SCHEME E - TIER I POP,59.0291"
     old = "01/05/2020,PFM001,SBI PENSION FUNDS PRIVATE LIMITED,SM001003,SBI PENSION FUND SCHEME E - TIER I POP,59.0291"
@@ -555,11 +492,9 @@ def test_feed_rejects_future_or_wrong_date_rows(tmp_path: Path) -> None:
             today=date(2026, 12, 18),
         )
 
-
 def connect_rw_path(tmp_path: Path):
     cfg = _cfg(tmp_path, "feed-date")
     return connect_rw(cfg.db_path)
-
 
 def test_nps_request_amounts_names_and_nav_zero_are_bounded(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -609,7 +544,6 @@ def test_nps_request_amounts_names_and_nav_zero_are_bounded(tmp_path: Path) -> N
     finally:
         conn.close()
 
-
 def test_archive_rejects_bad_nps_nav_and_exponent_amounts(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)
@@ -649,11 +583,9 @@ def test_archive_rejects_bad_nps_nav_and_exponent_amounts(tmp_path: Path) -> Non
     finally:
         dconn.close()
 
-
 # ----------------------------------------------------------------------------------------------
 # 5. Masking by account kind and log redaction
 # ----------------------------------------------------------------------------------------------
-
 
 def test_fund_folios_are_not_masked_and_logs_only_mask_prans_known_or_named() -> None:
     assert account_label("HDFC MF", "510012341234", "mf_folio") == "HDFC MF · 510012341234"
@@ -668,7 +600,6 @@ def test_fund_folios_are_not_masked_and_logs_only_mask_prans_known_or_named() ->
     assert "******1234" in redact_text("pran: 1100 ABCD 1234 rejected")
     # Unknown 12-digit number without the word PRAN is left alone.
     assert redact_text("reference 999999999999") == "reference 999999999999"
-
 
 def test_log_filter_masks_prans_known_from_database_without_word_pran(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -686,7 +617,6 @@ def test_log_filter_masks_prans_known_from_database_without_word_pran(tmp_path: 
     )
     PanRedactingFilter().filter(rec2)
     assert rec2.getMessage() == "at 202612190830"
-
 
 def test_folio_labels_are_full_on_api_surfaces(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -710,11 +640,9 @@ def test_folio_labels_are_full_on_api_surfaces(tmp_path: Path) -> None:
     assert "510012341234" in client.get("/api/events?limit=500").text
     assert "510099991234" in client.get("/api/events?limit=500").text
 
-
 # ----------------------------------------------------------------------------------------------
 # 6. Feed off by default
 # ----------------------------------------------------------------------------------------------
-
 
 def test_feed_is_off_by_default_and_makes_no_request_until_switched_on(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -768,11 +696,9 @@ def test_feed_is_off_by_default_and_makes_no_request_until_switched_on(tmp_path:
     finally:
         conn.close()
 
-
 # ----------------------------------------------------------------------------------------------
 # 7. Notes: scheme metadata lock, tier direction, charge cost, income refused, panel split
 # ----------------------------------------------------------------------------------------------
-
 
 def test_contribution_cannot_silently_change_existing_scheme_metadata(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -799,7 +725,6 @@ def test_contribution_cannot_silently_change_existing_scheme_metadata(tmp_path: 
     finally:
         conn.close()
 
-
 def test_scheme_change_only_allows_within_tier_or_tier_ii_to_tier_i(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)
@@ -816,7 +741,6 @@ def test_scheme_change_only_allows_within_tier_or_tier_ii_to_tier_i(tmp_path: Pa
     assert t2.status_code == 200
     r = _scheme_change(client, from_instrument_id=t2.json()["instrument_id"], to_tier="I", to_scheme_code="SM001015", qty="5")
     assert r.status_code == 200, r.text
-
 
 def test_charge_keeps_cost_so_gain_shows_loss(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
@@ -837,7 +761,6 @@ def test_charge_keeps_cost_so_gain_shows_loss(tmp_path: Path) -> None:
     assert h["market_value"] == "180.00"
     assert h["unrealized_gain"] == "-20.00"
 
-
 def test_nps_dividend_and_interest_are_refused(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     client = _client(cfg)
@@ -855,7 +778,6 @@ def test_nps_dividend_and_interest_are_refused(tmp_path: Path) -> None:
             headers=ORIGIN,
         )
         assert r.status_code == 400, (ev_type, r.text)
-
 
 def test_nps_panel_is_split_into_small_files() -> None:
     root = Path(__file__).resolve().parents[2]

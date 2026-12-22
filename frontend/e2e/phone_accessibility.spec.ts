@@ -140,7 +140,6 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
         { label: "family", button: /^Family & PANs/ },
         { label: "sync", button: /^Sync & Backups/ },
         { label: "security", button: /^Security & Secrets/ },
-        { label: "mcp", button: /^MCP & AI Agents/ },
       ],
     },
   ];

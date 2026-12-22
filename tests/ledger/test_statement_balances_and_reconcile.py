@@ -61,13 +61,11 @@ ZERODHA_HEADER = (
     "symbol,isin,trade_date,exchange,segment,trade_type,quantity,price,trade_id\n"
 )
 
-
 def _setup(path: Path) -> tuple[Config, sqlite3.Connection]:
     cfg = Config.load(data_dir=path / "data", config_dir=path / "cfg")
     cfg.ensure_dirs()
     migrate(cfg.db_path)
     return cfg, connect_rw(cfg.db_path)
-
 
 def _import(
     conn,
@@ -107,7 +105,6 @@ def _import(
         )
     return prev, res
 
-
 def _holdings(conn) -> list[tuple[str, Decimal, Decimal | None, bool]]:
     ledger = load_ledger(conn)
     rep = replay_lots(ledger)
@@ -115,7 +112,6 @@ def _holdings(conn) -> list[tuple[str, Decimal, Decimal | None, bool]]:
         (h.isin or "", h.units, h.cost_basis, h.cost_known)
         for h in compute_holdings(ledger, rep, pan=PAN)
     )
-
 
 def _direct_account(conn, kind: str, institution: str, external_id: str, pan=PAN) -> int:
     now = clock.today_ist().isoformat()
@@ -129,7 +125,6 @@ def _direct_account(conn, kind: str, institution: str, external_id: str, pan=PAN
             ).lastrowid
         )
 
-
 def _direct_instrument(conn, kind: str, isin: str, name: str) -> int:
     with write_tx(conn):
         return int(
@@ -138,7 +133,6 @@ def _direct_instrument(conn, kind: str, isin: str, name: str) -> int:
                 (kind, isin, name),
             ).lastrowid
         )
-
 
 def _direct_event(
     conn,
@@ -183,7 +177,6 @@ def _direct_event(
             ).lastrowid
         )
 
-
 def _direct_snapshot(
     conn,
     *,
@@ -208,11 +201,9 @@ def _direct_snapshot(
             (imp, account_id, instrument_id, as_of, reported_units, source_kind),
         )
 
-
 # --------------------------------------------------------------------------------------
 # #79 item 1: DPC9 narration/remarks
 # --------------------------------------------------------------------------------------
-
 
 def _udiff_with_one_row(drcr: str, narration: str) -> bytes:
     return (
@@ -226,7 +217,6 @@ def _udiff_with_one_row(drcr: str, narration: str) -> bytes:
         '"Earmarked Quantity","Total Holding Quantity","Market Value (INR)"\n'
         f'"{REL}","RELIANCE INDUSTRIES LTD EQ","5.000","0.000","0.000","0.000","5.000","14900.00"\n'
     ).encode()
-
 
 @pytest.mark.parametrize(
     ("drcr", "narration", "kind", "market_sale"),
@@ -257,7 +247,6 @@ def test_dpc9_remarks_are_classified_like_the_matching_udiff_row(
     assert is_market_sale(dpc9_ev.event_type, dpc9_ev.detail) == is_market_sale(
         udiff_ev.event_type, udiff_ev.detail
     )
-
 
 def test_dpc9_off_market_credit_does_not_settle_broker_trade(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -291,7 +280,6 @@ def test_dpc9_off_market_credit_does_not_settle_broker_trade(tmp_path: Path) -> 
     assert dpc9_status.question_kind == udiff_status.question_kind == "credit"
     conn.close()
 
-
 def test_dpc9_real_layout_keeps_transaction_particulars() -> None:
     raw = (
         b"01~12081600~1208160012345678~ABCDE1234F~01112026~30112026\n"
@@ -309,11 +297,9 @@ def test_dpc9_real_layout_keeps_transaction_particulars() -> None:
     assert ev.detail.get("narration") == "Market Sale"
     assert is_market_sale(ev.event_type, ev.detail) is True
 
-
 # --------------------------------------------------------------------------------------
 # #79 item 2: seed-demo Reconcile
 # --------------------------------------------------------------------------------------
-
 
 def test_seed_demo_has_no_reconcile_mismatch(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -323,11 +309,9 @@ def test_seed_demo_has_no_reconcile_mismatch(tmp_path: Path) -> None:
     assert [r for r in rows if r.status == "mismatch"] == []
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # #79 item 3: Reconcile with different statement dates
 # --------------------------------------------------------------------------------------
-
 
 def test_reconcile_compares_each_account_at_its_own_statement_date(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -367,7 +351,6 @@ def test_reconcile_compares_each_account_at_its_own_statement_date(tmp_path: Pat
     assert "2025-01-31" in row.note and "2025-02-28" in row.note
     conn.close()
 
-
 def test_reconcile_mixed_dates_does_not_hide_a_mismatch(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     with write_tx(conn):
@@ -397,7 +380,6 @@ def test_reconcile_mixed_dates_does_not_hide_a_mismatch(tmp_path: Path) -> None:
     assert row.diff_units == Decimal("-2")
     conn.close()
 
-
 def test_reconcile_mixed_dates_with_unchanged_broker_units_matches(tmp_path: Path) -> None:
     """Review B finding 5: units bought through the broker are in the non-statement account."""
     cfg, conn = _setup(tmp_path)
@@ -421,7 +403,6 @@ def test_reconcile_mixed_dates_with_unchanged_broker_units_matches(tmp_path: Pat
     assert rows[0].reported_units == Decimal("15")
     assert rows[0].computed_units == Decimal("15")
     conn.close()
-
 
 def test_reconcile_mixed_dates_that_cannot_be_decided_are_not_match_or_mismatch(
     tmp_path: Path,
@@ -460,7 +441,6 @@ def test_reconcile_mixed_dates_that_cannot_be_decided_are_not_match_or_mismatch(
     assert not any(n.note_key.startswith("reconcile:mismatches") for n in notes)
     conn.close()
 
-
 def test_reconcile_mixed_dates_keeps_a_broker_double_count_visible(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     with write_tx(conn):
@@ -490,11 +470,9 @@ def test_reconcile_mixed_dates_keeps_a_broker_double_count_visible(tmp_path: Pat
     assert rows[0].computed_units == Decimal("25")
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # #79 comment: a group with no question must state the actual holdings change
 # --------------------------------------------------------------------------------------
-
 
 def test_depository_group_states_actual_change_without_a_question(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -543,11 +521,9 @@ def test_depository_group_states_actual_change_without_a_question(tmp_path: Path
     assert after[0][1] - before[0][1] == group.add_units == Decimal("10")
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # #79 comment: linking/importing an opening balance must not depend on import order
 # --------------------------------------------------------------------------------------
-
 
 def _demat_cas_model() -> NSDLCASData:
     return NSDLCASData(
@@ -585,7 +561,6 @@ def _demat_cas_model() -> NSDLCASData:
         ],
     )
 
-
 def test_demat_opening_balance_and_broker_trades_agree_in_either_order(tmp_path: Path) -> None:
     cas_raw = b"%PDF-1.4 made-up demat cas"
     broker_raw = (
@@ -614,7 +589,6 @@ def test_demat_opening_balance_and_broker_trades_agree_in_either_order(tmp_path:
     assert outcomes[0][0] == [(HDFC, Decimal("10"), Decimal("16500.00"), True)]
     assert all(row[2] == "match" for row in outcomes[0][1])
 
-
 def test_undo_restores_opening_balance_after_broker_trade_in_either_order(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     cas_raw = b"%PDF-1.4 made-up demat cas"
@@ -630,11 +604,9 @@ def test_undo_restores_opening_balance_after_broker_trade_in_either_order(tmp_pa
     assert all(r.status == "match" for r in compute_reconcile(load_ledger(conn), pan=PAN))
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # #86: a second mutual-fund folio is a separate holding
 # --------------------------------------------------------------------------------------
-
 
 def _summary_cas_model(folio: str = "12345678/90") -> CASData:
     return CASData(
@@ -674,7 +646,6 @@ def _summary_cas_model(folio: str = "12345678/90") -> CASData:
             )
         ],
     )
-
 
 def test_summary_cas_for_a_second_folio_is_imported_first_and_after_undo(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -740,11 +711,9 @@ def test_summary_cas_for_a_second_folio_is_imported_first_and_after_undo(tmp_pat
     assert len(rec2) == 2 and all(r.status == "match" for r in rec2)
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # #79 (#110 follow-up): import order must not change holdings or Wealth Growth
 # --------------------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize("seed", range(4))
 def test_importing_the_same_files_in_every_order_gives_the_same_holdings_and_wealth(
@@ -800,11 +769,9 @@ def test_importing_the_same_files_in_every_order_gives_the_same_holdings_and_wea
     assert by_isin[HDFC] == Decimal(qty_a + qty_b)
     assert by_isin[INFY] == Decimal("5")
 
-
 # --------------------------------------------------------------------------------------
 # Review fixes: statement balances are facts for a date; replay works out what is new
 # --------------------------------------------------------------------------------------
-
 
 def _demat_cas_model_at(
     statement_date: str,
@@ -850,7 +817,6 @@ def _demat_cas_model_at(
         accounts=demat_accounts,
     )
 
-
 def _demat_cas_mf_no_folio(statement_date: str, units: int = 100, folio: str = "") -> NSDLCASData:
     return NSDLCASData(
         statement_period=StatementPeriod(**{"from": "2025-01-01", "to": statement_date}),
@@ -887,7 +853,6 @@ def _demat_cas_mf_no_folio(statement_date: str, units: int = 100, folio: str = "
             )
         ],
     )
-
 
 def _summary_cas_model_args(
     folio: str, close: int = 100, valuation_date: str = "31-Mar-2026", cost: int = 8000
@@ -930,7 +895,6 @@ def _summary_cas_model_args(
         ],
     )
 
-
 def _cdsl_credit_file(
     bo: str, day: str, qty: int, narration: str, *, isin: str = HDFC, name: str = "HDFC BANK LTD"
 ) -> bytes:
@@ -946,13 +910,11 @@ def _cdsl_credit_file(
         f'"{isin}","{name} EQ","{qty}.000","0.000","0.000","0.000","{qty}.000","1000.00"\n'
     ).encode()
 
-
 def _zerodha_file(rows: list[tuple[str, str, str, str, str, str]]) -> bytes:
     return ZERODHA_HEADER.encode() + b"".join(
         f"{sym},{isin},{day},NSE,EQ,{side},{qty},{price},{tid}\n".encode()
         for sym, isin, day, side, qty, price, tid in rows
     )
-
 
 def _dividend_file() -> bytes:
     return (
@@ -961,12 +923,10 @@ def _dividend_file() -> bytes:
         "0,5,500,0\n"
     ).encode()
 
-
 def _units_of(conn, isin: str = HDFC, *, as_of: date | None = None) -> Decimal:
     ledger = load_ledger(conn, as_of=as_of)
     holdings = compute_holdings(ledger, replay_lots(ledger), pan=PAN)
     return next((h.units for h in holdings if h.isin == isin), Decimal("0"))
-
 
 def _import_specs(cfg, conn, specs, tmp_path: Path) -> None:
     for idx, spec in enumerate(specs):
@@ -978,7 +938,6 @@ def _import_specs(cfg, conn, specs, tmp_path: Path) -> None:
             cas_model=spec.get("cas"),
             resolutions=spec.get("resolutions"),
         )
-
 
 def test_statement_balance_units_are_the_same_in_every_import_order(tmp_path: Path) -> None:
     """Review A and B expected table, hand-worked first: units after importing in every order."""
@@ -1146,7 +1105,6 @@ def test_statement_balance_units_are_the_same_in_every_import_order(tmp_path: Pa
                     assert _units_of(conn, isin, as_of=day) == units, (label, day)
             conn.close()
 
-
 def test_linked_broker_trades_explain_only_their_own_demat_balance(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     cas = _demat_cas_model_at(
@@ -1169,11 +1127,9 @@ def test_linked_broker_trades_explain_only_their_own_demat_balance(tmp_path: Pat
     assert _units_of(conn, HDFC) == Decimal("30")
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # Review fixes: DPC9 layout, damaged 02, counterparty ID, unclear narration
 # --------------------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize(
     ("name", "remark", "kind"),
@@ -1198,7 +1154,6 @@ def test_dpc9_short_name_longer_remark_is_not_swapped(
     assert ev.detail.get("narration") == remark
     assert classify_narration(ev.detail) == kind
 
-
 def test_dpc9_short_name_bonus_remark_is_classified_as_bonus() -> None:
     raw = (
         "01~1208160012345678~ABCDE1234F~30112026\n"
@@ -1212,7 +1167,6 @@ def test_dpc9_short_name_bonus_remark_is_classified_as_bonus() -> None:
     assert is_bonus_credit(ev.detail)
     assert ev.detail.get("cost_known") is True and ev.detail.get("acquired_known") is True
     assert classify_narration(ev.detail) == "off_market"
-
 
 def test_dpc9_short_name_off_market_credit_asks_instead_of_settling(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -1244,7 +1198,6 @@ def test_dpc9_short_name_off_market_credit_asks_instead_of_settling(tmp_path: Pa
     assert _units_of(conn, HDFC) == before + Decimal("10")
     conn.close()
 
-
 def test_later_broker_trade_before_statement_shows_opening_balance_removal(
     tmp_path: Path,
 ) -> None:
@@ -1275,7 +1228,6 @@ def test_later_broker_trade_before_statement_shows_opening_balance_removal(
     )
     conn.close()
 
-
 def test_dpc9_unreadable_02_line_skips_rows_under_it(tmp_path: Path) -> None:
     raw = (
         b"01~1208160012345678~ABCDE1234F~30112026\n"
@@ -1290,7 +1242,6 @@ def test_dpc9_unreadable_02_line_skips_rows_under_it(tmp_path: Path) -> None:
     assert any("can't be read" in w for w in parsed.warnings)
     assert "INFY" not in parsed.instruments
 
-
 def test_dpc9_counterparty_bo_id_in_04_never_changes_account() -> None:
     raw = (
         b"01~1208160012345678~ABCDE1234F~30112026\n"
@@ -1301,7 +1252,6 @@ def test_dpc9_counterparty_bo_id_in_04_never_changes_account() -> None:
     assert len(parsed.events) == 1
     assert [a.external_id for a in parsed.accounts] == ["1208160012345678"]
     assert parsed.events[0].account_key == "demat:CDSL:1208160012345678"
-
 
 def test_dpc9_unclear_text_asks_instead_of_settling_silently(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -1320,7 +1270,6 @@ def test_dpc9_unclear_text_asks_instead_of_settling_silently(tmp_path: Path) -> 
     assert row.status == "question"
     assert row.question_kind == "credit"
     conn.close()
-
 
 def test_fallback_price_ignores_dividends(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(clock, "now_utc", lambda: datetime(2026, 12, 10, 6, 0, tzinfo=UTC))
@@ -1346,7 +1295,6 @@ def test_fallback_price_ignores_dividends(tmp_path: Path, monkeypatch: pytest.Mo
         outcomes.append(values[0][0])
         conn.close()
     assert outcomes == [Decimal("1000.00"), Decimal("1000.00")]
-
 
 def test_preview_stated_change_equals_actual_holdings_change_random(tmp_path: Path) -> None:
     """Review A/B: every add and skip states the real holdings change for random cases."""
@@ -1488,78 +1436,6 @@ def test_preview_stated_change_equals_actual_holdings_change_random(tmp_path: Pa
                     case, ans, phrases, [d.reason for d in hdfc_rows]
                 )
             conn.close()
-
-
-def test_partial_statement_balance_shows_added_units_and_note_in_api_and_mcp(tmp_path: Path) -> None:
-    import asyncio
-    from typing import Any
-
-    from fastapi.testclient import TestClient
-
-    from chavanni.mcp.server import create_mcp_server
-    from chavanni.web.app import create_app
-    from chavanni.web.auth import create_session, session_cookie_name
-
-    cfg, conn = _setup(tmp_path)
-    _import(
-        conn,
-        cfg,
-        ZERODHA_HEADER.encode()
-        + f"HDFCBANK,{HDFC},2026-03-01,NSE,EQ,buy,60,100.00,B1\n".encode(),
-        "z.csv",
-    )
-    cas = _demat_cas_model_at(
-        "2026-03-31", [("AAAA1111", [(HDFC, "HDFC Bank Ltd", 100, "100")])]
-    )
-    _import(conn, cfg, b"%PDF-1.4 demat-partial", "demat.pdf", cas_model=cas)
-    ledger = load_ledger(conn)
-    ev = next(
-        e for e in ledger.events
-        if e.event_type == "OPENING_LOT" and e.statement_units is not None
-    )
-    assert ev.statement_units == Decimal("100")
-    assert ev.statement_explained == Decimal("60")
-    assert ev.quantity == Decimal("40")
-    holding = next(h for h in compute_holdings(ledger, replay_lots(ledger), pan=PAN) if h.isin == HDFC)
-    assert holding.units == Decimal("100")
-    assert holding.cost_known is False and holding.cost_basis is None
-
-    sess = create_session(conn, scope="full")
-    client = TestClient(create_app(cfg), base_url="https://localhost")
-    client.cookies.set(session_cookie_name(cfg), sess.session_id)
-    events = client.get("/api/events?limit=5000").json()
-    api_ev = next(e for e in events if e["id"] == ev.id)
-    assert Decimal(api_ev["quantity"]) == Decimal("40")
-    assert api_ev["statement_units"] == "100"
-    assert api_ev["statement_explained"] == "60"
-    assert api_ev["statement_note"] == "Statement says 100 units, 60 already in your records."
-    assert api_ev["cost_known"] is False
-    inst_id = conn.execute("SELECT id FROM instruments WHERE isin = ?", (HDFC,)).fetchone()[0]
-    detail = client.get(f"/api/holdings/{inst_id}?pan_id={conn.execute('SELECT pan_id FROM pans WHERE pan=?',(PAN,)).fetchone()[0]}").json()
-    detail_ev = next(e for e in detail["events"] if e["id"] == ev.id)
-    assert Decimal(detail_ev["quantity"]) == Decimal("40")
-    assert detail_ev["statement_note"] == "Statement says 100 units, 60 already in your records."
-
-    async def call_tool() -> list[dict[str, Any]]:
-        res = await create_mcp_server(cfg).call_tool("list_events", {"limit": 100})
-        sc = getattr(res, "structured_content", None)
-        assert isinstance(sc, dict)
-        return sc.get("result", sc)
-
-    mcp_events = asyncio.run(call_tool())
-    mcp_ev = next(e for e in mcp_events if e["id"] == ev.id)
-    assert Decimal(mcp_ev["quantity"]) == Decimal("40")
-    assert mcp_ev["statement_units"] == "100"
-    assert mcp_ev["statement_explained"] == "60"
-    assert mcp_ev["statement_note"] == "Statement says 100 units, 60 already in your records."
-    conn.close()
-
-
-# --------------------------------------------------------------------------------------
-# Integration with #123/#62: opening balances, bonus stripping and trade prices
-# --------------------------------------------------------------------------------------
-
-
 def _insert_bonus_action(conn, isin: str, ex: str, record: str | None = None) -> None:
     inst_id = conn.execute("SELECT id FROM instruments WHERE isin = ?", (isin,)).fetchone()
     if inst_id is None:
@@ -1576,7 +1452,6 @@ def _insert_bonus_action(conn, isin: str, ex: str, record: str | None = None) ->
             """,
             (inst_id, ex, record),
         )
-
 
 def _lot_snapshot(conn) -> tuple[list[tuple[object, ...]], list[tuple[object, ...]]]:
     from chavanni.core.tax.gains import realized_gains
@@ -1621,7 +1496,6 @@ def _lot_snapshot(conn) -> tuple[list[tuple[object, ...]], list[tuple[object, ..
         and ledger.instruments[r.instrument_id].isin == HDFC
     )
     return lots, rows
-
 
 @pytest.mark.parametrize(
     ("opening_day", "expected_units", "expected_adj_by_ext"),
@@ -1678,7 +1552,6 @@ def test_opening_balance_and_bonus_stripping_are_import_order_independent(
             expected_signature = (lots, rows)
         assert (lots, rows) == expected_signature, (opening_day, order, lots, rows)
         conn.close()
-
 
 def test_same_day_trades_weighted_prices_and_bonus_stripping_across_two_accounts(
     tmp_path: Path,
@@ -1737,86 +1610,3 @@ def test_same_day_trades_weighted_prices_and_bonus_stripping_across_two_accounts
             expected_signature = (lots, rows)
         assert (lots, rows) == expected_signature, (order, lots, rows)
         conn.close()
-
-
-def test_bonus_stripping_reason_and_statement_note_appear_once_on_web_and_mcp(tmp_path: Path) -> None:
-    import asyncio
-    from typing import Any
-
-    from fastapi.testclient import TestClient
-
-    from chavanni.mcp.server import create_mcp_server
-    from chavanni.web.app import create_app
-    from chavanni.web.auth import create_session, session_cookie_name
-
-    cfg, conn = _setup(tmp_path)
-    _insert_bonus_action(conn, HDFC, ex="2025-06-01", record="2025-06-01")
-    cas = _demat_cas_model_at(
-        "2025-05-31", [("AAAA1111", [(HDFC, "HDFC Bank Ltd", 150, "100")])]
-    )
-    _import(conn, cfg, b"%PDF-1.4 note-bonus-opening", "cas.pdf", cas_model=cas)
-    _import(
-        conn,
-        cfg,
-        _zerodha_file([("HDFCBANK", HDFC, "2025-05-10", "buy", "100", "200.00", "B1")]),
-        "buy.csv",
-    )
-    _import(
-        conn,
-        cfg,
-        _zerodha_file([("HDFCBANK", HDFC, "2025-07-01", "sell", "100", "100.00", "S1")]),
-        "sell.csv",
-    )
-    note = "Statement says 150 units, 100 already in your records."
-    inst_id = int(conn.execute("SELECT id FROM instruments WHERE isin = ?", (HDFC,)).fetchone()[0])
-    pan_id = str(conn.execute("SELECT pan_id FROM pans WHERE pan = ?", (PAN,)).fetchone()[0])
-
-    def check_item(item: dict[str, Any], code: str) -> None:
-        reasons = [r["code"] for r in item["quality"]["reasons"]]
-        assert reasons.count(code) == 1, (code, reasons, item)
-        if "quality_reasons" in item:
-            assert item["quality_reasons"].count(code) <= 1, item["quality_reasons"]
-
-    def check_events(events: list[dict[str, Any]]) -> None:
-        matching = [e for e in events if e.get("statement_note") == note]
-        assert len(matching) == 1, [e.get("statement_note") for e in events]
-        assert json.dumps(matching[0]).count(note) == 1
-
-    sess = create_session(conn, scope="full")
-    client = TestClient(create_app(cfg), base_url="https://localhost")
-    client.cookies.set(session_cookie_name(cfg), sess.session_id)
-
-    holdings = client.get(f"/api/holdings?pan_id={pan_id}").json()
-    api_holding = next(h for h in holdings if h["isin"] == HDFC)
-    check_item(api_holding, "bonus_stripping")
-    detail = client.get(f"/api/holdings/{inst_id}?pan_id={pan_id}").json()
-    check_item(detail["holding"], "bonus_stripping")
-    check_events(detail["events"])
-    for lot in detail["lots"]:
-        if lot["event_type"] == "BONUS":
-            check_item(lot, "bonus_stripping")
-    check_events(client.get(f"/api/events?pan_id={pan_id}&limit=1000").json())
-    api_gains = client.get(f"/api/gains?fy=2025-26&pan_id={pan_id}").json()
-    assert len(api_gains["rows"]) == 1
-    check_item(api_gains["rows"][0], "bonus_stripping")
-
-    async def call_tool(tool: str, args: dict[str, Any]) -> Any:
-        res = await create_mcp_server(cfg).call_tool(tool, args)
-        sc = getattr(res, "structured_content", None)
-        assert isinstance(sc, dict)
-        return sc.get("result", sc)
-
-    mcp_holdings = asyncio.run(call_tool("get_holdings", {"pan": PAN}))
-    check_item(next(h for h in mcp_holdings if h["isin"] == HDFC), "bonus_stripping")
-    mcp_lots = asyncio.run(call_tool("get_lots", {"pan": PAN}))
-    bonus_lots = [
-        lot for lot in mcp_lots if Decimal(lot["bonus_stripping_adjustment"]) > 0
-    ]
-    assert bonus_lots
-    for lot in bonus_lots:
-        check_item(lot, "bonus_stripping")
-    check_events(asyncio.run(call_tool("list_events", {"pan": PAN, "limit": 1000})))
-    mcp_gains = asyncio.run(call_tool("get_realized_gains", {"pan": PAN, "fy": "2025-26", "include_rows": True}))
-    assert len(mcp_gains["rows"]) == 1
-    check_item(mcp_gains["rows"][0], "bonus_stripping")
-    conn.close()

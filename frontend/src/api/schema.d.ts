@@ -1240,41 +1240,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/settings/mcp-tokens": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Mcp Tokens */
-        get: operations["get_mcp_tokens_api_settings_mcp_tokens_get"];
-        put?: never;
-        /** Post Mcp Token */
-        post: operations["post_mcp_token_api_settings_mcp_tokens_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/settings/mcp-tokens/{token_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Mcp Token */
-        delete: operations["delete_mcp_token_api_settings_mcp_tokens__token_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/settings/sessions": {
         parameters: {
             query?: never;
@@ -3408,7 +3373,7 @@ export interface components {
             estimate_note?: string | null;
             /**
              * Estimate Leaves Out
-             * @description What the estimated tax leaves out, only entries that can matter for this page; same list in CSV footer and MCP.
+             * @description What the estimated tax leaves out, only entries that can matter for this page; same list in the CSV footer and API output.
              */
             estimate_leaves_out?: string[];
             /**
@@ -4699,7 +4664,7 @@ export interface components {
             voluntary_amount?: string | null;
             /**
              * Pran
-             * @description NPS PRAN (12 letters/digits). Masked in screens, logs and MCP output.
+             * @description NPS PRAN (12 letters/digits). Masked in screens and logs.
              */
             pran?: string | null;
             /**
@@ -4746,64 +4711,6 @@ export interface components {
             message: string;
             /** Missing */
             missing: string[];
-        };
-        /** McpTokenCreateRequest */
-        McpTokenCreateRequest: {
-            /** Label */
-            label: string;
-            /** Expires In Days */
-            expires_in_days?: number | null;
-            /** Pan Ids */
-            pan_ids?: string[] | null;
-        };
-        /** McpTokenCreatedResponse */
-        McpTokenCreatedResponse: {
-            /** Id */
-            id: number;
-            /** Label */
-            label: string;
-            /** Token Prefix */
-            token_prefix: string;
-            /** Token */
-            token: string;
-            /** Expires At */
-            expires_at?: string | null;
-            /** Allowed Pans */
-            allowed_pans?: components["schemas"]["McpTokenPanDto"][] | null;
-        };
-        /** McpTokenDto */
-        McpTokenDto: {
-            /** Id */
-            id: number;
-            /** Label */
-            label: string;
-            /** Token Prefix */
-            token_prefix: string;
-            /** Created At */
-            created_at: string;
-            /** Last Used At */
-            last_used_at: string | null;
-            /** Revoked At */
-            revoked_at: string | null;
-            /** Expires At */
-            expires_at?: string | null;
-            /**
-             * Expired
-             * @default false
-             */
-            expired: boolean;
-            /** Allowed Pans */
-            allowed_pans?: components["schemas"]["McpTokenPanDto"][] | null;
-        };
-        /**
-         * McpTokenPanDto
-         * @description A PAN an MCP token is limited to, named by its opaque id and label (never the PAN).
-         */
-        McpTokenPanDto: {
-            /** Pan Id */
-            pan_id: string;
-            /** Label */
-            label: string;
         };
         /** MetaResponse */
         MetaResponse: {
@@ -6211,12 +6118,6 @@ export interface components {
             db_size_bytes: number;
             /** Journal Mode */
             journal_mode: string;
-            /** Mcp Http Enabled */
-            mcp_http_enabled: boolean;
-            /** Mcp Http Url */
-            mcp_http_url: string;
-            /** Mcp Stdio Command */
-            mcp_stdio_command: string;
             /** Preferences */
             preferences: {
                 [key: string]: string;
@@ -9360,92 +9261,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountLinkResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_mcp_tokens_api_settings_mcp_tokens_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["McpTokenDto"][];
-                };
-            };
-        };
-    };
-    post_mcp_token_api_settings_mcp_tokens_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["McpTokenCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["McpTokenCreatedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_mcp_token_api_settings_mcp_tokens__token_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
                 };
             };
             /** @description Validation Error */

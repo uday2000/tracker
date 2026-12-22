@@ -1,7 +1,7 @@
 """Process-wide ledger cache that only rebuilds when a ledger-affecting table changes.
 
 `load_ledger` parses every event and price into Decimals. Overview, holdings, reconcile, look-through,
-income and gains requests all need the same ledger, and MCP inside the web app uses the same cache.
+income and gains requests all need the same ledger.
 
 Invalidation is table-aware (issue #29). SQLite `PRAGMA data_version` changes when ANY connection,
 in this process or another (for example the scheduler), commits to the database. Writes to tables
@@ -216,7 +216,7 @@ class LedgerCache:
         """Return a cheap content token for the current ledger snapshot.
 
         The token changes only when a table read by `load_ledger` changes, so a polling client
-        can detect writes from another tab, MCP or the scheduler without loading the ledger.
+        can detect writes from another tab or the scheduler without loading the ledger.
         """
         with self._lock:
             conn = self._connection()

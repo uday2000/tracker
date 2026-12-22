@@ -558,6 +558,7 @@ def test_cli_port_and_poll_seconds_validation(tmp_path, monkeypatch, capsys) -> 
         ["scheduler", "--poll-seconds", "-1"],
         ["scheduler", "--poll-seconds", "nan"],
         ["scheduler", "--poll-seconds", "inf"],
+        ["scheduler", "--poll-seconds", "not-a-number"],
     ):
         with pytest.raises(SystemExit) as excinfo:
             cli_main(argv)
@@ -565,16 +566,6 @@ def test_cli_port_and_poll_seconds_validation(tmp_path, monkeypatch, capsys) -> 
         err = capsys.readouterr().err
         assert "Traceback" not in err
         assert "port" in err.lower() or "poll-seconds" in err.lower()
-
-
-def test_mcp_token_revoke_missing_exits_nonzero(tmp_path, monkeypatch, capsys) -> None:
-    _env(tmp_path, monkeypatch)
-    for token_id in ("77", "99999999999999999999"):
-        with pytest.raises(SystemExit) as excinfo:
-            cli_main(["mcp-token", "revoke", token_id])
-        assert excinfo.value.code == 1
-        err = capsys.readouterr().err
-        assert "not found" in err and "Traceback" not in err
 
 
 def test_backup_encrypted_refuses_existing_file_without_overwrite(

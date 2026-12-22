@@ -715,27 +715,6 @@ def test_pending_bonus_two_accounts_two_pans_split_and_missing_price(world: Worl
     assert "Includes 750 bonus shares due on 15 May 2024." in (no_price.pending_bonus_note or "")
 
 
-def test_mcp_get_holdings_and_overview_report_pending_bonus(world: World) -> None:
-    import asyncio
-
-    from chavanni.mcp.server import create_mcp_server
-
-    inst = world.instrument()
-    world.buy(world.acc_a, inst, "2026-11-20", "100", "20000")
-    world.action(inst, "BONUS", "2026-12-05", "1", "1", allotment="2026-12-15")
-    world.price(inst, "600")
-
-    async def call(name: str) -> Any:
-        res = await create_mcp_server(world.cfg).call_tool(name, {})
-        return res.structured_content.get("result", res.structured_content)
-
-    holdings = asyncio.run(call("get_holdings"))
-    (h,) = holdings
-    assert h["pending_bonus_units"] == "100"
-    assert "Includes 100 bonus shares due on 15 Dec 2026." in (h["pending_bonus_note"] or "")
-    overview = asyncio.run(call("get_overview"))
-    assert "Includes 100 bonus shares due on 15 Dec 2026." in (overview["pending_bonus_note"] or "")
-
 
 def test_preview_matches_an_imported_bonus_credit_once_without_a_double_count_warning(
     world: World,

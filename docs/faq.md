@@ -10,7 +10,7 @@ WebAuthn only allows `localhost` or a domain name as the relying party, never an
 
 ### The bootstrap token expired or I'm locked out of recovery login.
 
-Run `uv run chavanni auth bootstrap` (inside Docker: `docker compose exec web chavanni auth bootstrap`) for a new 15-minute token. If the app is rate-limiting sign-in attempts, the owner can still get in from a host shell with `uv run chavanni auth create-session` (or restart the web server).
+Run `uv run chavanni auth bootstrap` (or `Chavanni.exe auth bootstrap` with the portable bundle) for a new 15-minute token. If the app is rate-limiting sign-in attempts, the owner can still get in from a host shell with `uv run chavanni auth create-session` (or restart the web server).
 
 ### Passkeys stopped working after a hostname change or restore.
 
@@ -34,7 +34,7 @@ A sale with no earlier purchase on record (for example because an earlier statem
 
 ### Why is my PAN shown as `••••••XXXX`? How do I see it?
 
-PANs are masked by default in screens, logs and MCP output. Each shown PAN has an eye button that reveals that one PAN; privacy mode (`P`) masks all PANs and rupee amounts. URLs and API filters use opaque `pan_id`s rather than raw PANs.
+PANs are masked by default in screens and logs. Each shown PAN has an eye button that reveals that one PAN; privacy mode (`P`) masks all PANs and rupee amounts. URLs and API filters use opaque `pan_id`s rather than raw PANs.
 
 ### Is the tax estimate my actual tax liability?
 
@@ -46,27 +46,19 @@ NPS withdrawals, exit/annuity tax and Tier II sales are not supported. NPS is le
 
 ### Where is my data stored, and how do I move or back it up?
 
-By default data is in `~/.local/share/chavanni` and settings in `~/.config/chavanni`. Use **Settings → Sync & Backups** for daily/monthly backups, a second backup folder and encrypted full backups. A complete move to a new machine needs `chavanni backup-encrypted` (which includes the master key and raw statements) followed by `chavanni restore`. See [Backups and restore](operations.md#backups-and-restore).
+On Windows, data is in `%LOCALAPPDATA%\\Chavanni` and settings in `%APPDATA%\\Chavanni` by default. On Linux, data is in `~/.local/share/chavanni` and settings in `~/.config/chavanni`. Use **Settings → Sync & Backups** for daily/monthly backups, a second backup folder and encrypted full backups. A complete move to a new machine needs `chavanni backup-encrypted` (which includes the master key and raw statements) followed by `chavanni restore`. See [Backups and restore](operations.md#backups-and-restore).
 
 ### Delete the sample data — does it touch my real portfolio?
 
-No. Sample data lives in its own folder with its own database, master key and backups. Click **Leave** in the sample banner; only the sample folder is deleted. The CLI and MCP use real data unless `--sample` is passed.
+No. Sample data lives in its own folder with its own database, master key and backups. Click **Leave** in the sample banner; only the sample folder is deleted. The CLI uses real data unless `--sample` is passed.
 
 ### Why does a command say "run `chavanni migrate`"?
 
-Only `chavanni migrate` and the long-running services (`web`, `scheduler`, `mcp`) may upgrade the database schema. Other commands refuse an out-of-date database and leave it untouched. Run `uv run chavanni migrate` (or restart the services) as described in [Upgrading](getting-started.md#upgrading).
+Only `chavanni migrate` and the long-running `web` service may upgrade the database schema. Other commands refuse an out-of-date database and leave it untouched. Run `uv run chavanni migrate` (or restart the web service) as described in [Updating](getting-started.md#updating).
 
 ### The server fails to start because port 8765 is in use.
 
 Choose another port with `--port <number>` and open that URL. Ensure only one web server runs against a data folder; a second web server refuses to start so in-memory rate limits cannot be split across workers.
-
-### Can an AI client see every PAN?
-
-- `chavanni mcp` over stdio runs as you and can read every PAN.
-- HTTP MCP (`/mcp` or `chavanni mcp --http`) requires a Bearer token. Create a token with `chavanni mcp-token create --pan-id <id>` to restrict it to selected PANs and optionally set an expiry.
-- `chavanni mcp --http` serves plain HTTP; keep it on loopback or put it behind a TLS proxy.
-
-See [CLI & MCP](cli-and-mcp.md#mcp-server).
 
 ### How do I develop or run the test suite?
 

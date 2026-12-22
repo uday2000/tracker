@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
+import os
+
+if os.name == "nt":  # pragma: no cover - exercised on Windows CI
+    import msvcrt
+else:
+    import fcntl
 import logging
 import sqlite3
 from collections.abc import Callable
@@ -40,6 +45,26 @@ from chavanni.core.log_redaction import redact_text
 from chavanni.core.permissions import ensure_private_dir, open_private_lock_file
 
 log = logging.getLogger(__name__)
+
+
+def _lock_job_file(fh) -> None:
+    if os.name == "nt":
+        fh.seek(0, os.SEEK_END)
+        if fh.tell() == 0:
+            fh.write("0")
+            fh.flush()
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock_job_file(fh) -> None:
+    if os.name == "nt":
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
 @dataclass(frozen=True, slots=True)
@@ -537,11 +562,11 @@ def clear_interrupted_job_runs(conn: sqlite3.Connection, config: Config) -> int:
         job_name = str(row["job_name"])
         if job_name not in JOBS:
             continue
-        fh = open_private_lock_file(config.locks_dir / f"{job_name}.lock", "w")
+        fh = open_private_lock_file(config.locks_dir / f"{job_name}.lock", "a")
         try:
             try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
+                _lock_job_file(fh)
+            except (BlockingIOError, OSError):
                 continue
             try:
                 finished = datetime.now(UTC).isoformat()
@@ -557,14 +582,14 @@ def clear_interrupted_job_runs(conn: sqlite3.Connection, config: Config) -> int:
                     )
                     cleared += cur.rowcount
             finally:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                _unlock_job_file(fh)
         finally:
             fh.close()
     return cleared
 
 
 def run_job(config: Config, job_name: str) -> JobResult:
-    """Execute a registered job under non-blocking flock and record job_runs row."""
+    """Execute a registered job under a non-blocking process lock and record its job_runs row."""
     if job_name not in JOBS:
         raise KeyError(f"Unknown job '{job_name}'. Available: {', '.join(sorted(JOBS))}")
     if config.sample_mode and job_name != "backup":
@@ -574,11 +599,11 @@ def run_job(config: Config, job_name: str) -> JobResult:
 
     config.ensure_dirs()
     lock_path: Path = config.locks_dir / f"{job_name}.lock"
-    lock_fh = open_private_lock_file(lock_path, "w")
+    lock_fh = open_private_lock_file(lock_path, "a")
     try:
         try:
-            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
+            _lock_job_file(lock_fh)
+        except (BlockingIOError, OSError) as exc:
             raise RuntimeError(f"Job '{job_name}' is already running.") from exc
 
         conn = connect_rw(config.db_path)
@@ -637,5 +662,5 @@ def run_job(config: Config, job_name: str) -> JobResult:
         finally:
             conn.close()
     finally:
-        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+        _unlock_job_file(lock_fh)
         lock_fh.close()

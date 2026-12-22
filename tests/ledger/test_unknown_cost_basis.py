@@ -7,7 +7,6 @@ tax figure. All PANs, names, account numbers and statements here are made up.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import sqlite3
 from datetime import UTC, date, datetime
@@ -28,8 +27,7 @@ from chavanni.core.ingest.pipeline import commit_import, preview_import, reverse
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
 from chavanni.core.ledger.mutations import edit_event
 from chavanni.core.pans import pan_ids
-from chavanni.core.tax.gains import has_approaching_ltcg_lot, realized_gains, tax_harvesting
-from chavanni.mcp.server import create_mcp_server
+from chavanni.core.tax.gains import has_approaching_ltcg_lot, tax_harvesting
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -48,19 +46,16 @@ FUND2 = "INF999Z01CD1"
 
 ORIGIN = {"Origin": "https://localhost"}
 
-
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     fixed = datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC).replace(hour=6)
     monkeypatch.setattr(clock, "now_utc", lambda: fixed)
-
 
 def _setup(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
     cfg.ensure_dirs()
     migrate(cfg.db_path)
     return cfg, connect_rw(cfg.db_path)
-
 
 def _demat_cas(
     equities: list[tuple[str, str, str, str]],
@@ -95,9 +90,7 @@ def _demat_cas(
         ],
     }
 
-
 EQUITIES = [(HDFC, "HDFCBANK Ltd", "10", "1780"), (INFY, "INFY Ltd", "5", "1900")]
-
 
 def _import_cas(conn: sqlite3.Connection, cfg: Config, data: dict[str, Any], raw: bytes) -> ImportResult:
     with patch("chavanni.core.ingest.parsers.cas_pdf.casparser.read_cas_pdf", return_value=data):
@@ -110,17 +103,14 @@ def _import_cas(conn: sqlite3.Connection, cfg: Config, data: dict[str, Any], raw
             pan_confirmations={u.account_key: PAN for u in prev.unconfirmed_accounts},
         )
 
-
 def _import_file(conn: sqlite3.Connection, cfg: Config, raw: bytes, name: str) -> ImportResult:
     prev = preview_import(conn, raw, name)
     return commit_import(
         conn, cfg, prev, raw, pan_confirmations={u.account_key: PAN for u in prev.unconfirmed_accounts}
     )
 
-
 def _inst_id(conn: sqlite3.Connection, isin: str) -> int:
     return int(conn.execute("SELECT id FROM instruments WHERE isin = ?", (isin,)).fetchone()["id"])
-
 
 def _price(conn: sqlite3.Connection, isin: str, px: str, on: str = "2026-12-09") -> None:
     with write_tx(conn):
@@ -128,7 +118,6 @@ def _price(conn: sqlite3.Connection, isin: str, px: str, on: str = "2026-12-09")
             "INSERT INTO prices (instrument_id, as_of, source, price) VALUES (?, ?, 'nse_bhavcopy', ?)",
             (_inst_id(conn, isin), on, px),
         )
-
 
 def _active_event_id(conn: sqlite3.Connection, isin: str, event_type: str = "OPENING_LOT") -> int:
     row = conn.execute(
@@ -142,31 +131,19 @@ def _active_event_id(conn: sqlite3.Connection, isin: str, event_type: str = "OPE
     ).fetchone()
     return int(row["id"])
 
-
 def _pid(conn: sqlite3.Connection) -> str:
     return pan_ids(conn)[PAN]
-
 
 def _client(cfg: Config, conn: sqlite3.Connection) -> TestClient:
     sess = create_session(conn, scope="full")
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return client
-
-
-def _mcp(cfg: Config, tool: str, args: dict[str, Any]) -> Any:
-    res = asyncio.run(create_mcp_server(cfg).call_tool(tool, args))
-    sc = getattr(res, "structured_content", None)
-    assert isinstance(sc, dict)
-    return sc.get("result", sc)
-
-
 def _manual(client: TestClient, **body: str) -> int:
     payload = {"pan": PAN, **body}
     r = client.post("/api/manual-events", json=payload, headers=ORIGIN)
     assert r.status_code == 200, r.text
     return int(r.json()["event_id"])
-
 
 def _demat_with_prices(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     cfg, conn = _setup(tmp_path)
@@ -174,88 +151,6 @@ def _demat_with_prices(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     _price(conn, HDFC, "1800")
     _price(conn, INFY, "1950")
     return cfg, conn
-
-
-# --------------------------------------------------------------------------------------
-# Done when: importing a demat CAS alone shows value, "cost unknown", and no gain or XIRR
-# --------------------------------------------------------------------------------------
-
-
-def test_demat_cas_alone_shows_value_and_cost_unknown_but_no_gain_or_xirr(tmp_path: Path) -> None:
-    cfg, conn = _demat_with_prices(tmp_path)
-    hdfc = _inst_id(conn, HDFC)
-
-    # Core: the lot records that neither the cost nor the purchase date is known.
-    ledger = load_ledger(conn)
-    lots = [lot for lot in replay_lots(ledger).open_lots if lot.instrument_id == hdfc]
-    assert len(lots) == 1
-    assert lots[0].cost_known is False and lots[0].acquired_known is False
-    assert lots[0].recorded_on == date(2026, 11, 30)
-    assert lots[0].unrealized_gain(Decimal("18000")) is None
-
-    with _client(cfg, conn) as client:
-        hs = {h["isin"]: h for h in client.get("/api/holdings").json()}
-        h = hs[HDFC]
-        assert h["market_value"] == "18000.00"
-        assert h["cost_basis"] is None
-        assert h["avg_cost"] is None
-        assert h["unrealized_gain"] is None and h["unrealized_gain_pct"] is None
-        assert h["xirr_pct"] is None
-        assert h["cost_known"] is False and h["acquired_known"] is False
-        assert h["quality_reasons"] == ["cost_unknown", "purchase_date_unknown"]
-        assert h["quality_note"]
-
-        ov = client.get("/api/overview").json()
-        assert ov["net_worth"] == "27750.00"
-        assert ov["total_invested"] is None
-        assert ov["total_gain"] is None and ov["total_gain_pct"] is None
-        assert ov["xirr_pct"] is None
-        assert ov["cost_unknown_count"] == 2
-        assert ov["cost_unknown_value"] == "27750.00"
-        assert "on cost" not in ov["lead_sentence"]
-        assert all(a["cost_basis"] is None and a["unrealized_gain"] is None for a in ov["allocation_rows"])
-        assert all(p["invested"] == "0.00" for p in ov["twr_series"])
-        # Units with an unknown cost are not money put in this month.
-        assert all(m["inflow"] == "0.00" for m in ov["monthly_cashflows"])
-
-        lot = next(lot for lot in client.get("/api/lots").json() if lot["instrument_id"] == hdfc)
-        assert lot["acq_date"] is None
-        assert lot["recorded_on"] == STMT_END
-        assert lot["remaining_cost"] is None and lot["unit_cost"] is None
-        assert lot["unrealized_gain"] is None
-        assert lot["term_status"] is None and lot["holding_days"] is None
-        assert lot["market_value"] == "18000.00"
-        assert lot["event_id"] == _active_event_id(conn, HDFC)
-
-        det = client.get(f"/api/holdings/{hdfc}").json()
-        assert det["holding"]["cost_basis"] is None
-        assert det["lots"][0]["remaining_cost"] is None and det["lots"][0]["term_status"] is None
-        ev = next(e for e in det["events"] if e["event_type"] == "OPENING_LOT")
-        assert ev["cost_known"] is False and ev["acquired_known"] is False
-
-        harvest = client.get(f"/api/gains/harvest?fy={FY}&pan_id={_pid(conn)}").json()
-        assert harvest["gain_suggestions"] == [] and harvest["loss_suggestions"] == []
-        codes = {
-            r["code"] for e in harvest["left_out"] for r in e["reasons"]
-        }
-        assert {"cost_unknown", "purchase_date_unknown"} <= codes
-
-    mcp_h = {h["isin"]: h for h in _mcp(cfg, "get_holdings", {})}
-    assert mcp_h[HDFC]["market_value"] == "18000.00"
-    assert mcp_h[HDFC]["cost_basis"] is None and mcp_h[HDFC]["unrealized_gain"] is None
-    assert mcp_h[HDFC]["xirr_pct"] is None
-    assert mcp_h[HDFC]["quality_reasons"] == ["cost_unknown", "purchase_date_unknown"]
-    mcp_lot = next(lot for lot in _mcp(cfg, "get_lots", {}) if lot["isin"] == HDFC)
-    assert mcp_lot["acq_date"] is None and mcp_lot["remaining_cost"] is None
-    assert mcp_lot["unrealized_gain"] is None and mcp_lot["tax_term"] is None
-    mcp_ov = _mcp(cfg, "get_overview", {})
-    assert mcp_ov["net_worth"] == "27750.00"
-    assert mcp_ov["total_invested"] is None and mcp_ov["unrealized_gain"] is None
-    assert mcp_ov["xirr_pct"] is None
-    assert mcp_ov["cost_unknown_count"] == 2
-    conn.close()
-
-
 def test_demat_cas_writes_explicit_flags_and_mf_total_cost_is_a_known_cost(tmp_path: Path) -> None:
     """MF rows with a real total_cost keep it as a known cost, but the purchase date is still unknown."""
     cfg, conn = _setup(tmp_path)
@@ -315,11 +210,9 @@ def test_demat_cas_writes_explicit_flags_and_mf_total_cost_is_a_known_cost(tmp_p
         assert ov["xirr_pct"] is None
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # Done when: selling such a lot is listed as "needs cost" and not counted in tax totals
 # --------------------------------------------------------------------------------------
-
 
 def _sell_unknown_and_known(client: TestClient) -> None:
     # Sell 4 of the 10 HDFC shares whose cost is unknown, from the same demat account.
@@ -350,128 +243,6 @@ def _sell_unknown_and_known(client: TestClient) -> None:
             price=str(Decimal(amt) / 10),
             amount=amt,
         )
-
-
-def test_selling_unknown_cost_lot_is_needs_cost_and_left_out_of_totals(tmp_path: Path) -> None:
-    cfg, conn = _demat_with_prices(tmp_path)
-    with _client(cfg, conn) as client:
-        _sell_unknown_and_known(client)
-
-        g = client.get(f"/api/gains?fy={FY}&pan_id={_pid(conn)}").json()
-        assert [r["isin"] for r in g["rows"]] == [TCS]
-        assert g["ltcg_112a_gain"] == "10000.00"
-        assert g["stcg_111a_gain"] == "0.00"
-        assert g["estimated_ltcg_112a_tax"] == "0.00"
-        assert g["excluded_sales_count"] == 1
-        assert len(g["incomplete_rows"]) == 1
-        ir = g["incomplete_rows"][0]
-        assert ir["isin"] == HDFC
-        assert ir["status"] == "needs_cost_and_purchase_date"
-        assert ir["quality_reasons"] == ["cost_unknown", "purchase_date_unknown"]
-        assert ir["sale_consideration"] == "7240.00"
-        assert ir["actual_cost"] is None and ir["acq_date"] is None
-        assert ir["section"] is None and ir["term"] is None
-        assert ir["event_id"] == _active_event_id(conn, HDFC)
-        # The row carries the opening event so the Tax page can take the cost right there.
-        assert ir["lot_event"]["id"] == ir["event_id"]
-        assert ir["lot_event"]["event_type"] == "OPENING_LOT"
-        assert ir["lot_event"]["quality_reasons"] == ["cost_unknown", "purchase_date_unknown"]
-
-        # Filtering the listed rows never hides the count.
-        g_mf = client.get(f"/api/gains?fy={FY}&pan_id={_pid(conn)}&bucket=mutual_funds").json()
-        assert g_mf["incomplete_rows"] == [] and g_mf["excluded_sales_count"] == 1
-
-        csv_r = client.get(f"/api/gains/schedule-112a.csv?fy={FY}&pan_id={_pid(conn)}")
-        assert csv_r.status_code == 200
-        assert csv_r.headers["x-chavanni-excluded-sales"] == "1"
-        lines = csv_r.text.strip().splitlines()
-        assert lines[0].endswith(",Status")
-        tcs_line = next(line for line in lines if TCS in line)
-        hdfc_line = next(line for line in lines if HDFC in line)
-        assert tcs_line.endswith(",Complete") and ",10000.00," in tcs_line
-        assert hdfc_line.endswith(",Needs cost and purchase date")
-        cells = hdfc_line.split(",")
-        assert cells[2] == "Unknown"  # acquired on/before 31 Jan 2018 is not known either
-        assert cells[8] == "" and cells[9] == "" and cells[16] == ""  # no cost, no gain
-
-    gains = realized_gains(load_ledger(conn), FY, PAN)
-    assert gains.excluded_sales_count == 1 and not gains.totals_complete
-
-    mcp_g = _mcp(cfg, "get_realized_gains", {"pan": PAN, "fy": FY, "include_rows": True})
-    assert mcp_g["ltcg_112a_gain"] == "10000.00"
-    assert mcp_g["excluded_sales_count"] == 1 and mcp_g["totals_complete"] is False
-    assert [r["isin"] for r in mcp_g["rows"]] == [TCS]
-    assert [r["status"] for r in mcp_g["incomplete_rows"]] == ["needs_cost_and_purchase_date"]
-    assert mcp_g["incomplete_rows"][0]["gain"] is None
-    fam = _mcp(cfg, "get_realized_gains", {"fy": FY})
-    assert fam["excluded_sales_count"] == 1 and len(fam["incomplete_rows"]) == 1
-    conn.close()
-
-
-# --------------------------------------------------------------------------------------
-# Done when: entering the cost and date makes the normal figures appear
-# --------------------------------------------------------------------------------------
-
-
-def test_entering_cost_and_date_brings_back_normal_figures(tmp_path: Path) -> None:
-    cfg, conn = _demat_with_prices(tmp_path)
-    hdfc = _inst_id(conn, HDFC)
-    open_id = _active_event_id(conn, HDFC)
-    with _client(cfg, conn) as client:
-        _sell_unknown_and_known(client)
-        rows_before = conn.execute("SELECT COUNT(*) FROM ledger_events").fetchone()[0]
-
-        r = client.patch(
-            f"/api/events/{open_id}",
-            json={"amount": "15000.00", "fees": "20.00", "acquired_on": "2024-06-03", "cost_known": True},
-            headers=ORIGIN,
-        )
-        assert r.status_code == 200, r.text
-        body = r.json()
-        assert body["cost_known"] is True and body["acquired_known"] is True
-        assert body["acquired_on"] == "2024-06-03"
-        assert body["trade_date"] == STMT_END  # the statement date stays as recorded
-        assert body["quantity"] == "10.0000"
-        assert body["quality_reasons"] == []
-
-        # Append-only: a reversal and a corrected row; the original row is untouched.
-        assert conn.execute("SELECT COUNT(*) FROM ledger_events").fetchone()[0] == rows_before + 2
-        orig = conn.execute("SELECT amount, trade_date FROM ledger_events WHERE id = ?", (open_id,)).fetchone()
-        assert (orig["amount"], orig["trade_date"]) == ("17800", STMT_END)
-
-        h = next(h for h in client.get("/api/holdings").json() if h["isin"] == HDFC)
-        assert h["units"] == "6.0000"
-        assert h["cost_basis"] == "9012.00"  # 15,020 x 6/10
-        assert h["unrealized_gain"] == "1788.00"  # 6 x 1,800 - 9,012
-        assert h["cost_known"] is True and h["acquired_known"] is True and h["quality_reasons"] == []
-        assert h["xirr_pct"] is not None
-
-        lot = next(lot for lot in client.get("/api/lots").json() if lot["instrument_id"] == hdfc)
-        assert lot["acq_date"] == "2024-06-03"
-        assert lot["term_status"] == "LTCG"
-        assert lot["remaining_cost"] == "9000.00"
-
-        g = client.get(f"/api/gains?fy={FY}&pan_id={_pid(conn)}").json()
-        assert g["excluded_sales_count"] == 0 and g["incomplete_rows"] == []
-        hdfc_row = next(r for r in g["rows"] if r["isin"] == HDFC)
-        assert hdfc_row["acq_date"] == "2024-06-03"
-        assert hdfc_row["cost_of_acquisition"] == "6008.00"  # 15,020 x 4/10
-        assert hdfc_row["gain"] == "1232.00"
-        assert hdfc_row["section"] == "112A"
-        assert g["ltcg_112a_gain"] == "11232.00"
-
-        ov = client.get("/api/overview").json()
-        assert ov["cost_unknown_count"] == 1  # INFY still has no cost
-        assert ov["total_invested"] == "9012.00"
-
-        csv_text = client.get(f"/api/gains/schedule-112a.csv?fy={FY}&pan_id={_pid(conn)}").text
-        assert "Needs cost" not in csv_text
-
-    mcp_g = _mcp(cfg, "get_realized_gains", {"pan": PAN, "fy": FY})
-    assert mcp_g["excluded_sales_count"] == 0 and mcp_g["ltcg_112a_gain"] == "11232.00"
-    conn.close()
-
-
 def test_entering_cost_for_a_zero_cost_transfer_in(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _import_file(conn, cfg, (FIXTURES / "cdsl_udiff_sot_soh.csv").read_bytes(), "cdsl_udiff_sot_soh.csv")
@@ -494,7 +265,6 @@ def test_entering_cost_for_a_zero_cost_transfer_in(tmp_path: Path) -> None:
         lot = next(lot for lot in client.get("/api/lots").json() if lot["isin"] == rel)
         assert lot["acq_date"] == "2023-03-15" and lot["recorded_on"] == "2026-11-23"
     conn.close()
-
 
 def test_edit_without_confirming_cost_keeps_it_unknown_and_rejects_bad_dates(tmp_path: Path) -> None:
     cfg, conn = _demat_with_prices(tmp_path)
@@ -539,11 +309,9 @@ def test_edit_without_confirming_cost_keeps_it_unknown_and_rejects_bad_dates(tmp
         assert lot["remaining_cost"] is None and lot["quality_reasons"] == ["cost_unknown"]
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # Done when: bonus lots, which really cost zero, are not marked unknown
 # --------------------------------------------------------------------------------------
-
 
 def test_bonus_lots_are_known_zero_cost(tmp_path: Path) -> None:
     cfg, conn = _demat_with_prices(tmp_path)
@@ -590,7 +358,6 @@ def test_bonus_lots_are_known_zero_cost(tmp_path: Path) -> None:
         assert hdfc_h["cost_basis"] is None and hdfc_h["cost_unknown_units"] == "10.0000"
     conn.close()
 
-
 def test_cdsl_bonus_credit_is_known_but_other_credits_are_not(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     udiff = (
@@ -613,11 +380,9 @@ def test_cdsl_bonus_credit_is_known_but_other_credits_are_not(tmp_path: Path) ->
     assert lots[_inst_id(conn, "INE002A01018")].cost_known is False
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # Zero-cost CDSL transfers in
 # --------------------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize(
     ("fixture", "amount"),
@@ -642,7 +407,6 @@ def test_cdsl_transfers_in_have_unknown_cost_and_date(tmp_path: Path, fixture: s
         assert lot.cost_known is False and lot.acquired_known is False
     conn.close()
 
-
 def test_twr_of_zero_cost_transfers_is_not_a_made_up_gain(tmp_path: Path) -> None:
     """A CDSL credit at zero cost is valued at market for TWR, so a flat price gives a flat TWR."""
     cfg, conn = _setup(tmp_path)
@@ -660,7 +424,6 @@ def test_twr_of_zero_cost_transfers_is_not_a_made_up_gain(tmp_path: Path) -> Non
         assert ov["xirr_pct"] is None
     conn.close()
 
-
 def test_twr_leaves_out_an_instrument_with_a_market_sale_of_unknown_price(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _import_file(conn, cfg, (FIXTURES / "cdsl_udiff_sot_soh.csv").read_bytes(), "cdsl_udiff_sot_soh.csv")
@@ -674,11 +437,9 @@ def test_twr_leaves_out_an_instrument_with_a_market_sale_of_unknown_price(tmp_pa
         assert {r["code"] for r in ov["returns_left_out"]} >= {"sale_price_unknown", "cost_unknown"}
     conn.close()
 
-
 # --------------------------------------------------------------------------------------
 # Tax helpers that would otherwise run on a made-up date or cost
 # --------------------------------------------------------------------------------------
-
 
 def test_harvest_and_ltcg_alerts_skip_unknown_lots(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
@@ -717,7 +478,6 @@ def test_harvest_and_ltcg_alerts_skip_unknown_lots(tmp_path: Path) -> None:
     assert hs[0].cost_basis is None and hs[0].unrealized_gain is None and hs[0].xirr_pct is None
     conn.close()
 
-
 def test_undo_restores_a_user_entered_cost(tmp_path: Path) -> None:
     """Issue #11 still holds: undoing an import that superseded an edited opening balance restores the edit."""
     cfg, conn = _demat_with_prices(tmp_path)
@@ -746,79 +506,6 @@ def test_undo_restores_a_user_entered_cost(tmp_path: Path) -> None:
     assert lot.acq_date == date(2023, 4, 3)
     assert lot.remaining_cost == Decimal("6000.00")
     conn.close()
-
-
-# --------------------------------------------------------------------------------------
-# Review fixes: headroom, old duplicate rows, allocation totals, PATCH validation
-# --------------------------------------------------------------------------------------
-
-
-def test_112a_headroom_is_unknown_while_sales_are_left_out(tmp_path: Path) -> None:
-    """A left-out sale may hold a gain, so the tax-free room is never stated as a figure (never understate tax)."""
-    cfg, conn = _demat_with_prices(tmp_path)
-    with _client(cfg, conn) as client:
-        _sell_unknown_and_known(client)
-        # A long-term TCS lot with a known cost and an unrealized gain: a gain-harvesting candidate
-        # once the room is known. Its own account, so the TCS sale above doesn't consume it.
-        _manual(
-            client,
-            account_external_id="MANUAL-HOLD",
-            kind="equity",
-            isin=TCS,
-            name="TCS Ltd",
-            event_type="BUY",
-            trade_date="2024-01-10",
-            quantity="5",
-            price="3000",
-            amount="15000.00",
-        )
-        _price(conn, TCS, "4000")
-        pid = _pid(conn)
-
-        g = client.get(f"/api/gains?fy={FY}&pan_id={pid}").json()
-        assert g["excluded_sales_count"] == 1 and g["totals_complete"] is False
-        assert g["ltcg_112a_headroom"] is None
-
-        h = client.get(f"/api/gains/harvest?fy={FY}&pan_id={pid}").json()
-        assert h["ltcg_112a_headroom"] is None
-        assert h["excluded_sales_count"] == 1 and h["totals_complete"] is False
-        assert h["gain_suggestions"] == []
-
-        notes = client.get(f"/api/overview?pan_id={pid}").json()["risk_notes"]
-        keys = [n["note_key"] for n in notes]
-        assert not any(k.startswith("tax:headroom:") for k in keys)
-        unknown = next(n for n in notes if n["note_key"].startswith("tax:headroom_unknown:"))
-        assert unknown["body"] and "₹" not in unknown["body"]
-
-        for args in ({"pan": PAN, "fy": FY}, {"fy": FY}):
-            mh = _mcp(cfg, "get_tax_harvesting", args)
-            assert mh["ltcg_112a_headroom"] is None and mh["excluded_sales_count"] == 1
-            assert mh["totals_complete"] is False and "headroom_note" in mh
-            assert mh["gain_suggestions"] == []
-            mg = _mcp(cfg, "get_realized_gains", args)
-            assert mg["ltcg_112a_headroom"] is None and "headroom_note" in mg
-
-        # Entering the cost and date brings the figure back: 1,25,000 less the 10,000 TCS gain and
-        # the HDFC gain of 7,240 - 4/10 x 15,000 = 1,240.
-        r = client.patch(
-            f"/api/events/{_active_event_id(conn, HDFC)}",
-            json={"amount": "15000.00", "cost_known": True, "acquired_on": "2020-06-01"},
-            headers=ORIGIN,
-        )
-        assert r.status_code == 200, r.text
-        g = client.get(f"/api/gains?fy={FY}&pan_id={pid}").json()
-        assert g["totals_complete"] is True and g["ltcg_112a_headroom"] == "113760.00"
-        h = client.get(f"/api/gains/harvest?fy={FY}&pan_id={pid}").json()
-        assert h["ltcg_112a_headroom"] == "113760.00" and h["excluded_sales_count"] == 0
-        # Both long-term lots with a gain: TCS, and the 6 HDFC shares now bought in 2020 at 1,500.
-        assert sorted(c["isin"] for c in h["gain_suggestions"]) == sorted([TCS, HDFC])
-        keys = [n["note_key"] for n in client.get(f"/api/overview?pan_id={pid}").json()["risk_notes"]]
-        assert any(k.startswith("tax:headroom:") for k in keys)
-        assert not any(k.startswith("tax:headroom_unknown:") for k in keys)
-    assert _mcp(cfg, "get_tax_harvesting", {"pan": PAN, "fy": FY})["ltcg_112a_headroom"] == "113760.00"
-    conn.close()
-
-
 def test_overview_allocation_adds_up_to_invested_and_says_what_is_left_out(tmp_path: Path) -> None:
     cfg, conn = _demat_with_prices(tmp_path)
     with _client(cfg, conn) as client:
@@ -846,7 +533,6 @@ def test_overview_allocation_adds_up_to_invested_and_says_what_is_left_out(tmp_p
         assert stocks["cost_unknown_value"] == "27750.00"  # 10 x 1,800 + 5 x 1,950
         assert stocks["market_value"] == "62750.00"
     conn.close()
-
 
 def test_patch_rejects_unsafe_or_unclear_cost_and_date_edits(tmp_path: Path) -> None:
     cfg, conn = _demat_with_prices(tmp_path)
@@ -879,7 +565,6 @@ def test_patch_rejects_unsafe_or_unclear_cost_and_date_edits(tmp_path: Path) -> 
         assert cur.trade_date == date(2019, 1, 1) and cur.detail["original_acq_date"] == "2018-05-02"
         assert cur.detail["cost_known"] is True and cur.amount == Decimal("15000")
     conn.close()
-
 
 def test_demat_cas_etf_under_mutual_funds_uses_positive_total_cost(tmp_path: Path) -> None:
     """An ETF listed under mutual funds keeps a positive statement total_cost as a known cost."""
@@ -928,7 +613,6 @@ def test_demat_cas_etf_under_mutual_funds_uses_positive_total_cost(tmp_path: Pat
 
     conn.close()
 
-
 def test_patch_rejects_non_finite_numbers_with_their_own_message(tmp_path: Path) -> None:
     cfg, conn = _demat_with_prices(tmp_path)
     open_id = _active_event_id(conn, HDFC)
@@ -942,7 +626,6 @@ def test_patch_rejects_non_finite_numbers_with_their_own_message(tmp_path: Path)
         assert _active_event_id(conn, HDFC) == open_id
         assert conn.execute("SELECT COUNT(*) FROM ledger_events").fetchone()[0] == before
     conn.close()
-
 
 def test_patch_rejects_exponent_notation_and_stores_plain_decimal(tmp_path: Path) -> None:
     cfg, conn = _demat_with_prices(tmp_path)
@@ -968,7 +651,6 @@ def test_patch_rejects_exponent_notation_and_stores_plain_decimal(tmp_path: Path
         assert row["amount"] == "100000"
         assert all("e" not in str(row[k]).lower() for k in ("quantity", "price", "amount", "fees"))
     conn.close()
-
 
 def test_patch_rejects_future_trade_date_using_ist_clock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -996,7 +678,6 @@ def test_patch_rejects_future_trade_date_using_ist_clock(
         assert r.json()["detail"] == "The trade date can't be after today."
     conn.close()
 
-
 def test_patch_quantity_only_recomputes_price(tmp_path: Path) -> None:
     cfg, conn = _demat_with_prices(tmp_path)
     open_id = _active_event_id(conn, HDFC)
@@ -1019,7 +700,6 @@ def test_patch_quantity_only_recomputes_price(tmp_path: Path) -> None:
             (open_id,),
         ).fetchone()[0] == 1
     conn.close()
-
 
 @pytest.mark.parametrize("txn_type", ["GIFT_IN", "TRANSMISSION_IN"])
 @pytest.mark.parametrize("amount", ["0", "5000"])

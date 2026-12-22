@@ -84,112 +84,9 @@ jobs:
           print(f"CHANGELOG.md has release highlights for {expected}.")
           PY
 
-  image:
-    name: Publish public GHCR image
-    needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract image metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=semver,pattern={{version}},value=${{ github.ref_name }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ github.ref_name }}
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.description=Local-first Indian stocks and mutual funds portfolio and tax workbench
-            org.opencontainers.image.licenses=MIT
-
-      - name: Build and push multi-arch image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Make GHCR package public
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY}"
-          tag="${GITHUB_REF_NAME#v}"
-          package="${GITHUB_REPOSITORY#*/}"
-
-          package_is_public() {
-            local config rc=0
-            config="$(mktemp -d)"
-            DOCKER_CONFIG="$config" docker manifest inspect "${image}:${tag}" \
-              >/dev/null 2>&1 || rc=$?
-            rm -rf "$config"
-            return "$rc"
-          }
-
-          if package_is_public; then
-            echo "${image}:${tag} is already publicly pullable."
-            exit 0
-          fi
-
-          if [ "$(gh api "/users/${GITHUB_REPOSITORY_OWNER}" --jq .type)" = "Organization" ]; then
-            candidates=(
-              "/orgs/${GITHUB_REPOSITORY_OWNER}/packages/container/${package}"
-              "/orgs/${GITHUB_REPOSITORY_OWNER}/packages/container/${package}/visibility"
-            )
-          else
-            candidates=(
-              "/user/packages/container/${package}/visibility"
-              "/user/packages/container/${package}"
-              "/users/${GITHUB_REPOSITORY_OWNER}/packages/container/${package}"
-            )
-          fi
-
-          for endpoint in "${candidates[@]}"; do
-            if gh api --method PATCH "$endpoint" -f visibility=public >/dev/null 2>&1; then
-              echo "Updated GHCR package visibility via ${endpoint}."
-              break
-            fi
-          done
-
-          for _ in $(seq 1 10); do
-            if package_is_public; then
-              echo "${image}:${tag} is publicly pullable."
-              exit 0
-            fi
-            sleep 3
-          done
-
-          echo "::error::${image}:${tag} is not publicly pullable; check GHCR package visibility" >&2
-          exit 1
-
   release:
     name: Create GitHub Release
-    needs: [verify, image]
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -230,15 +127,7 @@ jobs:
           print(section)
           PY
 
-          {
-            printf '## Container image\n\n'
-            printf 'Public image: `ghcr.io/%s:%s` (also `:%s` and `:latest`)\n\n' \
-              "$GITHUB_REPOSITORY" "$version" "${version%.*}"
-            printf '```bash\n'
-            printf 'docker pull ghcr.io/%s:%s\n' "$GITHUB_REPOSITORY" "$version"
-            printf '```\n\n'
-            cat "$changelog"
-          } > "$notes"
+          cat "$changelog" > "$notes"
 
           gh release create "$TAG" \
             --title "Chavanni ${version}" \

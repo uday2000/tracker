@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import csv
 import io
 import re
@@ -13,10 +12,8 @@ from itertools import count
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from chavanni.core.analytics.income import compute_income, export_income_csv
-from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
 from chavanni.core.ledger.engine import load_ledger
@@ -33,13 +30,9 @@ from chavanni.core.tax.rules import (
     rule_evidence_for,
     rules_payload,
 )
-from chavanni.mcp.server import create_mcp_server
-from chavanni.web.app import create_app
-from chavanni.web.auth import create_session, session_cookie_name
 
 ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs" / "tax-rules.md"
-
 
 def _doc_sections() -> dict[str, str]:
     text = DOC.read_text(encoding="utf-8")
@@ -50,7 +43,6 @@ def _doc_sections() -> dict[str, str]:
         end = anchors[i + 1].start() if i + 1 < len(anchors) else len(text)
         out[m.group(1)] = text[start:end]
     return out
-
 
 def _doc_levels(section: str) -> set[str]:
     low = section.lower()
@@ -66,7 +58,6 @@ def _doc_levels(section: str) -> set[str]:
     ):
         levels.add("unverified")
     return levels
-
 
 def test_every_rule_has_a_doc_anchor_and_the_docs_evidence_level() -> None:
     text = DOC.read_text(encoding="utf-8").replace("**", "").replace("`", "")
@@ -289,7 +280,6 @@ def test_every_rule_has_a_doc_anchor_and_the_docs_evidence_level() -> None:
         assert words in text, f"{rule.id}: words not in doc: {words!r}"
         assert words in plain_section, f"{rule.id}: words not in anchor #{rule.anchor}: {words!r}"
 
-
 def test_rule_payload_prints_the_same_sentence_and_section_numbers() -> None:
     rule = TAX_RULES["stcg_111a_from_2024"]
     payload = rules_payload([rule.id], "2026-27")[0]
@@ -301,12 +291,10 @@ def test_rule_payload_prints_the_same_sentence_and_section_numbers() -> None:
     assert old["section_label"] == "s.111A"
     assert rule_evidence_for([rule.id, "holding_guessed_class"]) == "unverified"
 
-
 def test_leaves_out_keeps_only_the_requested_entries_in_order() -> None:
     texts = estimate_leaves_out(["cess", "surcharge"])
     assert len(texts) == 2
     assert "Surcharge" in texts[0] and "cess" in texts[1].lower()
-
 
 # ----------------------------------------------------------------------------------------------
 # SGB redemption (issue #23; docs/tax-rules.md#sgb-redemption-exemption, using #22/#63 details)
@@ -316,7 +304,6 @@ _SGB_PAN = "AAAPZ6060Q"
 _sgb_seq = count(1)
 SGB_2015_I = "IN0020150085"  # 2015-I, issue 2015-11-30, maturity 2023-11-30
 SGB_LATER = "IN0020180033"  # 2018-19 Series I, issue 2018-05-04, maturity 2026-05-04
-
 
 def _sgb_classify(*, isin: str | None, acq: date, sell: date, lot: str, event: str = "REDEMPTION"):
     return classify_disposal(
@@ -329,7 +316,6 @@ def _sgb_classify(*, isin: str | None, acq: date, sell: date, lot: str, event: s
         sgb_details=effective_sgb_details(isin) if isin else effective_sgb_details(None),
     )
 
-
 def test_sgb_2015_scheme_exempt_before_april_2026_even_early_or_from_exchange() -> None:
     # Original subscriber, early redemption before 1 April 2026: s.47(viic) had no holding condition.
     d = _sgb_classify(isin=SGB_2015_I, acq=date(2015, 11, 30), sell=date(2022, 1, 1), lot="SGB_ISSUE")
@@ -337,7 +323,6 @@ def test_sgb_2015_scheme_exempt_before_april_2026_even_early_or_from_exchange() 
     # Bought on the exchange and redeemed with RBI before 1 April 2026: also exempt for the 2015 Scheme.
     d = _sgb_classify(isin=SGB_2015_I, acq=date(2019, 1, 1), sell=date(2022, 1, 1), lot="BUY")
     assert (d.term, d.section) == ("EXEMPT", "EXEMPT")
-
 
 def test_sgb_later_series_before_april_2026_is_taxable_not_verified() -> None:
     details = effective_sgb_details(SGB_LATER)
@@ -354,7 +339,6 @@ def test_sgb_later_series_before_april_2026_is_taxable_not_verified() -> None:
     assert d_unknown.term != "EXEMPT"
     assert d_unknown.not_verified_note and "series" in d_unknown.not_verified_note.lower()
 
-
 def test_sgb_from_april_2026_exempt_only_original_subscriber_to_maturity() -> None:
     details = effective_sgb_details(SGB_LATER)
     assert details.maturity_date == date(2026, 5, 4)
@@ -368,7 +352,6 @@ def test_sgb_from_april_2026_exempt_only_original_subscriber_to_maturity() -> No
     # Bought on the exchange and redeemed at maturity after 1 April 2026: taxable.
     bought = _sgb_classify(isin=SGB_LATER, acq=date(2020, 1, 1), sell=details.maturity_date, lot="BUY")
     assert bought.term != "EXEMPT" and "sgb_taxable_post_2026" in bought.rule_ids
-
 
 def _sgb_db(tmp_path: Path) -> tuple[sqlite3.Connection, int]:
     db = tmp_path / "sgb-explain.db"
@@ -386,7 +369,6 @@ def _sgb_db(tmp_path: Path) -> tuple[sqlite3.Connection, int]:
         ).lastrowid
     return conn, int(acc)
 
-
 def _sgb_event(conn: sqlite3.Connection, acc: int, inst: int, etype: str, d: date, amount: str) -> None:
     conn.execute(
         """
@@ -397,7 +379,6 @@ def _sgb_event(conn: sqlite3.Connection, acc: int, inst: int, etype: str, d: dat
         """,
         (etype, acc, inst, d.isoformat(), amount, amount, f"sgb-{next(_sgb_seq)}"),
     )
-
 
 def test_sgb_missing_maturity_date_is_incomplete_never_exempt(tmp_path: Path) -> None:
     conn, acc = _sgb_db(tmp_path)
@@ -418,7 +399,6 @@ def test_sgb_missing_maturity_date_is_incomplete_never_exempt(tmp_path: Path) ->
     assert SGB_MATURITY_UNKNOWN in row.reasons
     assert row.status == "needs_sgb_details"
     assert rep.excluded_sales_count == 1 and not rep.totals_complete
-
 
 def test_pre_2024_section_112_gain_needing_indexation_is_marked_unsupported() -> None:
     # Unlisted non-equity fund bought 2020, sold 2022 (>24 months): section 112 before 23 Jul 2024.
@@ -491,7 +471,6 @@ def test_pre_2024_section_112_gain_needing_indexation_is_marked_unsupported() ->
     assert later_cert.unsupported is False
     assert "ltcg_112_pre_2024_later_sgb_unlisted" in later_cert.rule_ids
 
-
 def test_fy_2017_18_long_term_equity_is_exempt_under_s10_38_through_tax_calc(tmp_path: Path) -> None:
     db = tmp_path / "fy1718.db"
     migrate(db)
@@ -528,13 +507,11 @@ def test_fy_2017_18_long_term_equity_is_exempt_under_s10_38_through_tax_calc(tmp
     assert rep.estimated_ltcg_112a_tax == Decimal("0.00")
     assert rep.estimated_ltcg_112_tax == Decimal("0.00")
 
-
 # ----------------------------------------------------------------------------------------------
 # Row explanation: rule ids, cost source, assumptions and evidence (#23)
 # ----------------------------------------------------------------------------------------------
 
 _trade_seq = count(1)
-
 
 def _trade(
     conn: sqlite3.Connection,
@@ -571,7 +548,6 @@ def _trade(
         ).lastrowid
     )
 
-
 def _plain_db(tmp_path: Path, name: str = "plain.db") -> tuple[sqlite3.Connection, int]:
     db = tmp_path / name
     migrate(db)
@@ -590,7 +566,6 @@ def _plain_db(tmp_path: Path, name: str = "plain.db") -> tuple[sqlite3.Connectio
         )
     return conn, acc
 
-
 def _equity(conn: sqlite3.Connection, name: str = "Test Ltd", isin: str = "INE111A01011") -> int:
     inst = int(
         conn.execute(
@@ -603,7 +578,6 @@ def _equity(conn: sqlite3.Connection, name: str = "Test Ltd", isin: str = "INE11
         (inst,),
     )
     return inst
-
 
 def test_realized_row_cost_source_actual_grandfathering_and_nil_bonus(tmp_path: Path) -> None:
     conn, acc = _plain_db(tmp_path)
@@ -652,7 +626,6 @@ def test_realized_row_cost_source_actual_grandfathering_and_nil_bonus(tmp_path: 
     assert by_source["nil"].cost_of_acquisition == Decimal("0.00")
     assert any("nil cost" in a for a in by_source["nil"].assumptions)
 
-
 def test_realized_row_cost_source_user_entered_and_unknown(tmp_path: Path) -> None:
     conn, acc = _plain_db(tmp_path, "opening.db")
     with write_tx(conn):
@@ -687,7 +660,6 @@ def test_realized_row_cost_source_user_entered_and_unknown(tmp_path: Path) -> No
     assert row.cost_source == "user-entered"
     assert any("entered by you" in a.lower() for a in row.assumptions)
 
-
 def test_unsupported_pre_2024_indexation_marks_row_quality_and_leaves_out(tmp_path: Path) -> None:
     conn, acc = _plain_db(tmp_path, "indexation.db")
     with write_tx(conn):
@@ -718,124 +690,6 @@ def test_unsupported_pre_2024_indexation_marks_row_quality_and_leaves_out(tmp_pa
     q = realized_row_quality(ledger, row)
     assert TAX_RULE_UNSUPPORTED in q.codes
     assert q.state == "estimated"
-
-
-def test_gains_api_mcp_csv_and_income_share_rules_and_leaves_out(tmp_path: Path) -> None:
-    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
-    cfg.ensure_dirs()
-    migrate(cfg.db_path)
-    conn = connect_rw(cfg.db_path)
-    with write_tx(conn):
-        conn.execute(
-            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, 'Test Person', 1, '2016-01-01')",
-            (_SGB_PAN,),
-        )
-        acc = int(
-            conn.execute(
-                "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at)"
-                " VALUES ('demat', 'TestBroker', 'API1', ?, '2016-01-01')",
-                (_SGB_PAN,),
-            ).lastrowid
-        )
-        eq = _equity(conn)
-        fund = int(
-            conn.execute(
-                "INSERT INTO instruments (kind, isin, name) VALUES ('mutual_fund', 'INF111A01099', 'Debt Fund')"
-            ).lastrowid
-        )
-        conn.execute(
-            "INSERT INTO scheme_classification (instrument_id, effective_from, basis, source)"
-            " VALUES (?, '1990-01-01', 'specified_mf', 'user')",
-            (fund,),
-        )
-        # 112A gain above the exemption and a slab-rate 50AA gain.
-        _trade(conn, acc, eq, "BUY", date(2024, 1, 1), "100", "100000")
-        _trade(conn, acc, eq, "SELL", date(2026, 7, 1), "100", "300000")
-        _trade(conn, acc, fund, "BUY", date(2024, 1, 1), "100", "100000")
-        _trade(conn, acc, fund, "SELL", date(2026, 7, 2), "100", "120000")
-        # An equity row stored with an INF ISIN is an Indian fund for dividend exemption.
-        weird = int(
-            conn.execute(
-                "INSERT INTO instruments (kind, isin, name) VALUES ('equity', 'INF999Z01AB9', 'Mystery Fund')"
-            ).lastrowid
-        )
-        _trade(conn, acc, weird, "DIVIDEND", date(2019, 8, 10), "1", "1000")
-    sess = create_session(conn, scope="full")
-    conn.close()
-
-    client = TestClient(create_app(cfg), base_url="https://localhost")
-    client.cookies.set(session_cookie_name(cfg), sess.session_id)
-    pan_id = next(p["pan_id"] for p in client.get("/api/meta").json()["pans"] if p["pan"] == _SGB_PAN)
-
-    labels_resp = client.get("/api/tax-labels?fy=2026-27").json()
-    assert "professional" in labels_resp["rules_disclaimer"].lower()
-    gains = client.get(f"/api/gains?fy=2026-27&pan_id={pan_id}").json()
-    assert gains["rules_disclaimer"] and "professional" in gains["rules_disclaimer"].lower()
-    assert gains["estimate_leaves_out"]
-    texts = gains["estimate_leaves_out"]
-    assert any("Surcharge" in t for t in texts) and any("cess" in t.lower() for t in texts)
-    assert any("Slab-rate" in t for t in texts)
-    assert any("brought-forward" in t.lower() for t in texts)
-    assert any("basic exemption" in t.lower() for t in texts)
-    assert any("STT" in t for t in texts)
-    equity_row = next(r for r in gains["rows"] if r["section"] == "112A")
-    assert equity_row["section_label"] == "s.198 (s.112A)"
-    assert equity_row["rule_ids"] and equity_row["rules"]
-    assert equity_row["cost_source"] == "actual"
-    assert equity_row["assumptions"]
-    assert equity_row["rule_evidence"] == "verified"
-    slab_row = next(r for r in gains["rows"] if r["section"] == "50AA")
-    assert slab_row["section_label"] == "s.76 (s.50AA)"
-    assert "stcg_50aa" in slab_row["rule_ids"]
-
-    csv_text = client.get(f"/api/gains/schedule-112a.csv?fy=2026-27&pan_id={pan_id}").text
-    csv_rows = list(csv.DictReader(io.StringIO(csv_text)))
-    header_line = csv_text.splitlines()[0]
-    assert "Rule IDs" in header_line and header_line.endswith(",Status")
-    data_rows = [r for r in csv_rows if r.get("PAN") == _SGB_PAN]
-    assert len(data_rows) == 1
-    assert data_rows[0]["Rule Explanation"] == " ".join(
-        p["sentence"] for p in equity_row["rules"]
-    )
-    assert data_rows[0]["Cost Source"] == "actual"
-    assert data_rows[0]["Section"] == "s.198 (s.112A)"
-    for text in texts:
-        assert f"# - {text}" in csv_text
-
-    # MCP returns the same rules, leaves-out list and disclaimer.
-    mcp = create_mcp_server(cfg)
-    res = asyncio.run(
-        mcp.call_tool(
-            "get_realized_gains",
-            {"pan": _SGB_PAN, "fy": "2026-27", "include_rows": True},
-        )
-    )
-    sc = getattr(res, "structured_content", None)
-    mcp_g = sc.get("result", sc) if isinstance(sc, dict) else res
-    assert mcp_g["estimate_leaves_out"] == texts
-    assert mcp_g["rules_disclaimer"] == gains["rules_disclaimer"]
-    mrow = next(r for r in mcp_g["rows"] if r["section"] == "112A")
-    assert mrow["rule_ids"] == equity_row["rule_ids"]
-    assert mrow["rules"] == equity_row["rules"]
-    assert mrow["section_label"] == "s.198 (s.112A)"
-    assert mrow["cost_source"] == "actual"
-
-    # Income: INF ISIN stored as equity is an Indian fund (s.10(35) exempt), and the CSV has the
-    # rule section/status columns.
-    inc = client.get(f"/api/income?fy=2019-20&pan_id={pan_id}").json()
-    (event,) = inc["events"]
-    assert event["rule_section"] == "10(35)" and event["rule_status"] == "verified"
-    assert event["rule_ids"] == ["dividend_exempt_10_35"]
-    assert event["rules"] and event["rules"][0]["sentence"] == TAX_RULES["dividend_exempt_10_35"].sentence
-    assert event["assumptions"]
-    assert inc["rules_disclaimer"] and "professional" in inc["rules_disclaimer"].lower()
-    inc_csv = client.get(f"/api/income.csv?fy=2019-20&pan_id={pan_id}").text
-    (inc_row,) = list(csv.DictReader(io.StringIO(inc_csv)))
-    assert inc_row["Rule Section"] == "10(35)"
-    assert inc_row["Rule Status"] == "verified"
-    assert inc_row["Rule IDs"] == "dividend_exempt_10_35"
-
-
 def test_income_fy_2026_27_uses_2025_act_section_numbers_and_tax_labels_do_too() -> None:
     labels = fy_tax_labels("2026-27")
     assert "196" in labels.stcg_111a_label and "111A" in labels.stcg_111a_label
@@ -845,7 +699,6 @@ def test_income_fy_2026_27_uses_2025_act_section_numbers_and_tax_labels_do_too()
     # Pre-2026-27 labels stay on the 1961 Act.
     old = fy_tax_labels("2025-26")
     assert "111A" in old.stcg_111a_label and "196" not in old.stcg_111a_label
-
 
 def test_maturity_unknown_incomplete_row_exposes_rule_and_assumptions(tmp_path: Path) -> None:
     conn, acc = _sgb_db(tmp_path)
@@ -865,69 +718,6 @@ def test_maturity_unknown_incomplete_row_exposes_rule_and_assumptions(tmp_path: 
     assert row.cost_source == "actual"
     assert row.assumptions
     assert row.section_label is None
-
-
-def test_harvest_suggestions_print_same_rule_ids_and_2025_section_numbers(tmp_path: Path) -> None:
-    cfg = Config.load(data_dir=tmp_path / "hdata", config_dir=tmp_path / "hcfg")
-    cfg.ensure_dirs()
-    migrate(cfg.db_path)
-    conn = connect_rw(cfg.db_path)
-    with write_tx(conn):
-        conn.execute(
-            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, 'Test Person', 1, '2016-01-01')",
-            (_SGB_PAN,),
-        )
-        acc = int(
-            conn.execute(
-                "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at)"
-                " VALUES ('demat', 'TestBroker', 'H1', ?, '2016-01-01')",
-                (_SGB_PAN,),
-            ).lastrowid
-        )
-        eq = _equity(conn)
-        _trade(conn, acc, eq, "BUY", date(2024, 1, 1), "100", "100000")
-        conn.execute(
-            "INSERT INTO prices (instrument_id, as_of, source, price) VALUES (?, '2026-12-18', 'nse_bhavcopy', '2000')",
-            (eq,),
-        )
-    sess = create_session(conn, scope="full")
-    conn.close()
-    client = TestClient(create_app(cfg), base_url="https://localhost")
-    client.cookies.set(session_cookie_name(cfg), sess.session_id)
-    pan_id = next(p["pan_id"] for p in client.get("/api/meta").json()["pans"] if p["pan"] == _SGB_PAN)
-    harvest = client.get(f"/api/gains/harvest?fy=2026-27&pan_id={pan_id}").json()
-    assert harvest["rules_disclaimer"] and "professional" in harvest["rules_disclaimer"].lower()
-    assert isinstance(harvest["estimate_leaves_out"], list)
-    assert harvest["gain_suggestions"], harvest
-    sug = harvest["gain_suggestions"][0]
-    assert "ltcg_112a_from_2024" in sug["rule_ids"]
-    assert "s.198 (s.112A)" in sug["section_labels"]
-    assert "s.198 (s.112A)" in sug["section_labels"]
-    assert sug["rules"] and all(rule["sentence"] for rule in sug["rules"])
-    assert any(rule["section_label"] == "s.198 (s.112A)" for rule in sug["rules"])
-    assert sug["assumptions"]
-    assert sug["rule_evidence"] in {"verified", "supported", "unverified"}
-
-    mcp = create_mcp_server(cfg)
-    res = asyncio.run(
-        mcp.call_tool("get_tax_harvesting", {"pan": _SGB_PAN, "fy": "2026-27"})
-    )
-    sc = getattr(res, "structured_content", None)
-    mps = sc.get("result", sc) if isinstance(sc, dict) else res
-    assert mps["estimate_leaves_out"] == harvest["estimate_leaves_out"]
-    assert mps["rules_disclaimer"] == harvest["rules_disclaimer"]
-    msug = mps["gain_suggestions"][0]
-    assert msug["rule_ids"] == sug["rule_ids"]
-    assert msug["rules"] == sug["rules"]
-    assert msug["section_labels"] == sug["section_labels"]
-    assert msug["assumptions"] == sug["assumptions"]
-
-
-# ----------------------------------------------------------------------------------------------
-# Fix round for PR #132 (fix132.md)
-# ----------------------------------------------------------------------------------------------
-
-
 def test_holding_rule_matches_the_calculation_and_is_in_force_for_every_asset_and_date() -> None:
     # (name, kind, basis, sale dates, expected holding rule by date, expected months by rule)
     cases = [
@@ -1023,7 +813,6 @@ def test_holding_rule_matches_the_calculation_and_is_in_force_for_every_asset_an
         assert d.section == "50AA"
         assert not any(rid.startswith("holding_") for rid in d.rule_ids), d.rule_ids
 
-
 def test_only_series_2015_i_is_the_2015_scheme() -> None:
     for isin, expected in [
         ("IN0020150085", "EXEMPT"),  # 2015-I
@@ -1045,7 +834,6 @@ def test_only_series_2015_i_is_the_2015_scheme() -> None:
         else:
             assert d.term != "EXEMPT", (isin, d)
             assert d.rule_evidence == "unverified" if hasattr(d, "rule_evidence") else True
-
 
 def test_sgb_loss_on_unverified_redemption_is_not_set_off_and_does_not_lower_tax(tmp_path: Path) -> None:
     conn, acc = _plain_db(tmp_path, "sgb-loss.db")
@@ -1074,7 +862,6 @@ def test_sgb_loss_on_unverified_redemption_is_not_set_off_and_does_not_lower_tax
     # The loss is not in the slab / capital-gains totals either.
     assert rep.stcg_slab_gain == Decimal("0.00")
     assert rep.ltcg_112_gain == Decimal("0.00")
-
 
 def test_evidence_level_of_a_row_is_lowest_rule_level() -> None:
     # Gold ETF listed non-equity unit after 23 Jul 2024: Supported holding period.
@@ -1113,7 +900,6 @@ def test_evidence_level_of_a_row_is_lowest_rule_level() -> None:
     assert rule_evidence_for(sgb.rule_ids) == "unverified"
     assert "holding_sgb_not_listed" in sgb.rule_ids
 
-
 def test_sgb_missing_issue_date_is_incomplete_even_with_maturity_entered(tmp_path: Path) -> None:
     conn, acc = _sgb_db(tmp_path)
     with write_tx(conn):
@@ -1132,7 +918,6 @@ def test_sgb_missing_issue_date_is_incomplete_even_with_maturity_entered(tmp_pat
     assert SGB_MATURITY_UNKNOWN in rep.incomplete_rows[0].reasons
     assert rep.excluded_sales_count == 1 and not rep.totals_complete
 
-
 def test_sale_before_fy_2017_18_is_not_verified_and_not_exempt(tmp_path: Path) -> None:
     conn, acc = _plain_db(tmp_path, "pre2017.db")
     with write_tx(conn):
@@ -1150,7 +935,6 @@ def test_sale_before_fy_2017_18_is_not_verified_and_not_exempt(tmp_path: Path) -
     # Main's estimate: 10% above the old ₹1,00,000 exemption.
     assert rep.estimated_ltcg_112a_tax == Decimal("5000.00")
 
-
 def test_leaves_out_has_no_cess_rate_and_only_shows_2018_bar_when_it_applies(tmp_path: Path) -> None:
     texts = estimate_leaves_out(["cess", "s10_38_loss_bar"])
     assert "%" not in texts[0]
@@ -1164,7 +948,6 @@ def test_leaves_out_has_no_cess_rate_and_only_shows_2018_bar_when_it_applies(tmp
     rep = realized_gains(load_ledger(conn, as_of=date(2026, 12, 1)), "2026-27", _SGB_PAN)
     conn.close()
     assert not any("2018" in t for t in rep.estimate_leaves_out)
-
 
 def test_cost_source_bonus_stripping_unknown_date_only_and_amount_edit(tmp_path: Path) -> None:
     # Bonus lot carrying a stripped loss: own source, not nil.
@@ -1214,7 +997,6 @@ def test_cost_source_bonus_stripping_unknown_date_only_and_amount_edit(tmp_path:
     conn2.close()
     assert rep3.rows[0].cost_source == "user-entered"
 
-
 def test_grandfathering_says_when_sale_value_is_lower_than_31_jan_value(tmp_path: Path) -> None:
     conn, acc = _plain_db(tmp_path, "cap.db")
     with write_tx(conn):
@@ -1231,7 +1013,6 @@ def test_grandfathering_says_when_sale_value_is_lower_than_31_jan_value(tmp_path
     assert row.cost_of_acquisition == Decimal("20000.00")
     assert row.cost_source == "31-Jan-2018 value"
     assert any("sale value" in a.lower() and "lower" in a.lower() for a in row.assumptions)
-
 
 def test_custom_interest_has_a_rule_level_and_ppf_levels_agree(tmp_path: Path) -> None:
     conn, acc = _plain_db(tmp_path, "income-rule.db")
@@ -1258,7 +1039,6 @@ def test_custom_interest_has_a_rule_level_and_ppf_levels_agree(tmp_path: Path) -
     assert p.rule_ids and p.rule_evidence == "supported"
     assert p.rule_status == "supported"
 
-
 def test_epf_interest_before_april_2021_lists_only_rules_in_force(tmp_path: Path) -> None:
     conn, acc = _plain_db(tmp_path, "epf-old.db")
     with write_tx(conn):
@@ -1273,7 +1053,6 @@ def test_epf_interest_before_april_2021_lists_only_rules_in_force(tmp_path: Path
     (event,) = rep.events
     assert event.rule_ids == ("epf_interest_pre_2021_exempt",)
     assert event.rule_evidence == "verified"
-
 
 def test_guessed_loss_and_incomplete_indexation_are_marked_unsupported(tmp_path: Path) -> None:
     # Guessed fund loss sold Dec 2023: section 112 pre-2024 indexation is unsupported.
@@ -1332,7 +1111,6 @@ def test_guessed_loss_and_incomplete_indexation_are_marked_unsupported(tmp_path:
 
     assert TAX_RULE_UNSUPPORTED in incomplete_row_quality(ir).codes
 
-
 def test_both_cost_and_sgb_maturity_unknown_ask_for_both(tmp_path: Path) -> None:
     conn, acc = _sgb_db(tmp_path)
     with write_tx(conn):
@@ -1359,7 +1137,6 @@ def test_both_cost_and_sgb_maturity_unknown_ask_for_both(tmp_path: Path) -> None
     assert ir.status == "needs_sgb_details_and_cost"
     assert "maturity date" in (ir.note or "").lower() or "issue" in (ir.note or "").lower()
 
-
 def test_no_nested_brackets_in_section_labels_and_notes() -> None:
     import re
 
@@ -1374,7 +1151,6 @@ def test_no_nested_brackets_in_section_labels_and_notes() -> None:
     from chavanni.core.tax.gains import loss_set_off_note
 
     assert not re.search(r"\([^()]*\([^()]*\)", loss_set_off_note("2026-27"))
-
 
 def test_cost_source_survives_split_and_partial_sales(tmp_path: Path) -> None:
     # User-entered opening lot, split, then sold in two partial sales.
@@ -1430,7 +1206,6 @@ def test_cost_source_survives_split_and_partial_sales(tmp_path: Path) -> None:
     assert row.cost_of_acquisition == Decimal("5000.00")
     assert row.cost_source == "Loss moved to the bonus units under the bonus-stripping rule"
 
-
 def test_opening_balance_sgb_at_maturity_says_first_subscriber_is_not_known(tmp_path: Path) -> None:
     conn, acc = _sgb_db(tmp_path)
     details = effective_sgb_details("IN0020230093")  # 2023-24 Series II, maturity 2031-09-20
@@ -1452,7 +1227,6 @@ def test_opening_balance_sgb_at_maturity_says_first_subscriber_is_not_known(tmp_
     )
     assert "first subscriber is not known" in text.lower() or "who first subscribed" in text.lower()
 
-
 def test_ppf_csv_rule_status_and_evidence_agree(tmp_path: Path) -> None:
     conn, acc = _plain_db(tmp_path, "ppf-levels.db")
     with write_tx(conn):
@@ -1467,7 +1241,6 @@ def test_ppf_csv_rule_status_and_evidence_agree(tmp_path: Path) -> None:
     (row,) = list(csv.DictReader(io.StringIO(export_income_csv(rep))))
     assert row["Rule Status"] == "supported"
     assert row["Rule Evidence"] == "supported"
-
 
 def test_explain_table_all_asset_classes_dates_exchange_and_rule_dates_in_force() -> None:
     """Issue #23 fix round: every rule cited is in force, its level matches, and months match."""
@@ -1561,7 +1334,6 @@ def test_explain_table_all_asset_classes_dates_exchange_and_rule_dates_in_force(
                         assert "holding_listed_unit_same_result" in d.rule_ids
                         assert d.rule_evidence == "verified"
 
-
 @pytest.mark.parametrize("sell", [date(2017, 4, 3), date(2017, 11, 1), date(2018, 1, 31), date(2018, 3, 28)])
 def test_long_term_equity_loss_in_fy_2017_18_is_never_set_off(tmp_path: Path, sell: date) -> None:
     """The gains were exempt under s.10(38), so a loss in any month of the year sets off nothing."""
@@ -1591,7 +1363,6 @@ def test_long_term_equity_loss_in_fy_2017_18_is_never_set_off(tmp_path: Path, se
     assert rep.estimated_ltcg_112_tax == Decimal("20000.00")
     assert any("31 March 2018" in text for text in rep.estimate_leaves_out)
 
-
 def test_gold_bond_issue_entry_long_after_the_issue_date_is_not_an_original_subscription() -> None:
     details = effective_sgb_details(SGB_LATER)
     maturity = details.maturity_date
@@ -1609,7 +1380,6 @@ def test_gold_bond_issue_entry_long_after_the_issue_date_is_not_an_original_subs
         )
         assert late.term != "EXEMPT", late_by
         assert "sgb_taxable_post_2026" in late.rule_ids
-
 
 @pytest.mark.parametrize(
     ("isin", "currency", "rule"),
@@ -1638,7 +1408,6 @@ def test_dividend_after_april_2020_cites_the_rule_for_its_payer(
     assert ev.taxable_amount == Decimal("1000.00")
     assert rep.not_verified is False
 
-
 def test_dual_listed_2018_value_makes_the_row_unverified_and_names_the_rule(tmp_path: Path) -> None:
     conn, acc = _plain_db(tmp_path, "dual.db")
     with write_tx(conn):
@@ -1652,12 +1421,10 @@ def test_dual_listed_2018_value_makes_the_row_unverified_and_names_the_rule(tmp_
     assert "grandfathering_112a_dual_listing" in row.rule_ids
     assert row.rule_evidence == "unverified"
 
-
 def test_loss_order_note_names_each_bucket_once() -> None:
     note = loss_set_off_note("2025-26")
     assert note.count("equity LTCG") == 1
     assert "equity LTCG s.112A, then lower rates" in note
-
 
 def test_listed_unit_same_result_rule_does_not_talk_about_unlisted_units() -> None:
     rule = TAX_RULES["holding_listed_unit_same_result"]

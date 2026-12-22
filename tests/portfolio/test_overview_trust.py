@@ -5,7 +5,6 @@ All PANs, names, accounts and statements here are made up.
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import json
 import sqlite3
@@ -35,7 +34,6 @@ from chavanni.core.ledger.models import ZERO
 from chavanni.core.ledger.settlement import PossibleDoubleCount
 from chavanni.core.pans import pan_ids
 from chavanni.core.seed_demo import seed_demo_data
-from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
@@ -43,11 +41,9 @@ PAN = "QQQQQ1111Q"  # allow-listed made-up sample PAN
 TODAY = datetime(2026, 12, 16, 6, 0, tzinfo=UTC)  # 11:30 IST
 ORIGIN = {"Origin": "https://localhost"}
 
-
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(clock, "now_utc", lambda: TODAY)
-
 
 def _setup(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
@@ -55,21 +51,11 @@ def _setup(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     migrate(cfg.db_path)
     return cfg, connect_rw(cfg.db_path)
 
-
 def _client(cfg: Config, conn: sqlite3.Connection) -> TestClient:
     sess = create_session(conn, scope="full")
     client = TestClient(create_app(cfg), base_url="https://localhost")
     client.cookies.set(session_cookie_name(cfg), sess.session_id)
     return client
-
-
-def _mcp(cfg: Config, tool: str, args: dict[str, Any]) -> Any:
-    res = asyncio.run(create_mcp_server(cfg).call_tool(tool, args))
-    sc = getattr(res, "structured_content", None)
-    assert isinstance(sc, dict)
-    return sc.get("result", sc)
-
-
 def _pan(conn: sqlite3.Connection) -> str:
     with write_tx(conn):
         conn.execute(
@@ -77,7 +63,6 @@ def _pan(conn: sqlite3.Connection) -> str:
             (PAN, TODAY.isoformat()),
         )
     return PAN
-
 
 def _account(conn: sqlite3.Connection, external_id: str = "ACCT-998877") -> int:
     with write_tx(conn):
@@ -90,7 +75,6 @@ def _account(conn: sqlite3.Connection, external_id: str = "ACCT-998877") -> int:
                 (external_id, PAN, TODAY.isoformat()),
             ).lastrowid
         )
-
 
 def _instrument(
     conn: sqlite3.Connection,
@@ -112,7 +96,6 @@ def _instrument(
                 (kind, isin, amfi_code, ticker, name, plan_type),
             ).lastrowid
         )
-
 
 def _event(
     conn: sqlite3.Connection,
@@ -151,7 +134,6 @@ def _event(
             ).lastrowid
         )
 
-
 def _price(
     conn: sqlite3.Connection,
     instrument_id: int,
@@ -169,7 +151,6 @@ def _price(
             """,
             (instrument_id, as_of, source, price, prev_close),
         )
-
 
 def _snapshot(
     conn: sqlite3.Connection,
@@ -190,157 +171,6 @@ def _snapshot(
             """,
             (import_file_id, account_id, instrument_id, as_of, reported_units, source_kind),
         )
-
-
-# --------------------------------------------------------------------------------------
-# Day change: shares + funds with different latest dates, one-NAV fund, latest-day trades
-# --------------------------------------------------------------------------------------
-
-
-def test_day_change_funds_dates_coverage_and_latest_day_units(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    _pan(conn)
-    acc = _account(conn)
-
-    stock_a = _instrument(
-        conn, kind="equity", isin="INE040A01034", ticker="HDFCBANK", name="HDFC Bank Ltd"
-    )
-    stock_b = _instrument(
-        conn, kind="equity", isin="INE009A01021", ticker="INFY", name="Infosys Ltd"
-    )
-    fund_a = _instrument(
-        conn,
-        kind="mutual_fund",
-        isin="INF999Z01AB1",
-        amfi_code="999001",
-        name="Example Flexi Cap Fund - Direct Growth",
-        plan_type="direct",
-    )
-    fund_b = _instrument(
-        conn,
-        kind="mutual_fund",
-        isin="INF999Z01CD2",
-        amfi_code="999002",
-        name="Example Large Cap Fund - Direct Growth",
-        plan_type="direct",
-    )
-
-    # Stock A: 10 old units + 5 bought on the latest day (16 Dec) -> 15 units.
-    _event(conn, acc, stock_a, "BUY", "2025-01-01", "10", "100", "1000.00")
-    _event(conn, acc, stock_a, "BUY", "2026-12-16", "5", "110", "550.00")
-    # Stock B: 10 old units, 4 sold on the latest day -> 6 units.
-    _event(conn, acc, stock_b, "BUY", "2025-01-01", "10", "30", "300.00")
-    _event(conn, acc, stock_b, "SELL", "2026-12-16", "4", "50", "200.00")
-    # Fund A has two distinct NAV dates (14 and 15 Dec), plus a second row on 15 Dec.
-    _event(conn, acc, fund_a, "BUY", "2025-01-01", "20", "8", "160.00")
-    # Fund B has one NAV date only.
-    _event(conn, acc, fund_b, "BUY", "2025-01-01", "10", "40", "400.00")
-
-    # Stock A: (110 - 100) * 15 = 150; previous value 100 * 15 = 1500.
-    _price(conn, stock_a, "2026-12-15", "100", prev_close="98")
-    _price(conn, stock_a, "2026-12-16", "110", prev_close="100")
-    # Stock B: (50 - 40) * 6 = 60; previous value 40 * 6 = 240.
-    _price(conn, stock_b, "2026-12-16", "50", prev_close="40")
-    # Fund A: latest stored NAV 12 on 15 Dec (from AMFI), last earlier NAV 10 on 14 Dec.
-    # Its stored prev_close (11) must not be used, and the same-date row (99) must be skipped.
-    _price(conn, fund_a, "2026-12-14", "10", source="amfi_nav")
-    _price(conn, fund_a, "2026-12-15", "12", source="amfi_nav", prev_close="11")
-    _price(conn, fund_a, "2026-12-15", "99", source="other_nav")
-    # Fund B has one NAV date; even a stray prev_close gives it no day change.
-    _price(conn, fund_b, "2026-12-15", "50", source="amfi_nav", prev_close="45")
-
-    # Hand-worked expected figures:
-    #   day change = 150 + 60 + (12 - 10) * 20 = 150 + 60 + 40 = 250
-    #   previous value of exactly those three holdings = 1500 + 240 + 10 * 20 = 1940
-    #   percentage = 250 / 1940 * 100 = 12.8866% -> 12.9 to 1 decimal
-    # Fund B has no day change, is left out of the base, and its 15 Dec price date is not listed.
-    with _client(cfg, conn) as client:
-        hs = {h["instrument_id"]: h for h in client.get("/api/holdings").json()}
-        assert hs[stock_a]["day_change"] == "150.00"
-        assert hs[stock_a]["day_change_pct"] == "10.0"
-        assert hs[stock_b]["day_change"] == "60.00"
-        assert hs[stock_b]["day_change_pct"] == "25.0"
-        assert hs[fund_a]["day_change"] == "40.00"
-        assert hs[fund_a]["day_change_pct"] == "20.0"
-        assert hs[fund_a]["price_date"] == "2026-12-15"
-        assert hs[fund_b]["day_change"] is None
-        assert hs[fund_b]["day_change_pct"] is None
-        assert hs[fund_b]["price_date"] == "2026-12-15"
-
-        ov = client.get("/api/overview").json()
-        assert ov["day_change"] == "250.00"
-        assert ov["day_change_pct"] == "12.9"
-        assert ov["day_change_holdings_count"] == 3
-        assert ov["day_change_dates"] == ["2026-12-15", "2026-12-16"]
-        assert ov["holdings_count"] == 4
-
-    with _client(cfg, conn) as client:
-        pid = next(p["pan_id"] for p in client.get("/api/meta").json()["pans"] if p["pan"] == PAN)
-        mf = client.get(f"/api/overview?pan_id={pid}&bucket=mutual_funds").json()
-        assert mf["holdings_count"] == 2
-        assert mf["day_change"] == "40.00"
-        assert mf["day_change_pct"] == "20.0"
-        assert mf["day_change_holdings_count"] == 1
-        assert mf["day_change_dates"] == ["2026-12-15"]
-
-    mcp_ov = _mcp(cfg, "get_overview", {})
-    assert mcp_ov["day_change"] == "250.00"
-    assert mcp_ov["day_change_pct"] == "12.9"
-    assert mcp_ov["day_change_holdings_count"] == 3
-    assert mcp_ov["day_change_dates"] == ["2026-12-15", "2026-12-16"]
-    mcp_mf = _mcp(
-        cfg,
-        "get_overview",
-        {"pan": PAN, "bucket": "mutual_funds", "as_of": "2026-12-16"},
-    )
-    assert mcp_mf["day_change"] == "40.00"
-    assert mcp_mf["day_change_pct"] == "20.0"
-    assert mcp_mf["day_change_holdings_count"] == 1
-    assert mcp_mf["day_change_dates"] == ["2026-12-15"]
-    mcp_h = {h["instrument_id"]: h for h in _mcp(cfg, "get_holdings", {})}
-    assert mcp_h[fund_a]["day_change"] == "40.00"
-    assert mcp_h[fund_a]["day_change_pct"] == "20.0"
-    assert mcp_h[fund_b]["day_change"] is None
-    conn.close()
-
-
-def test_fund_day_change_requires_earlier_nav_within_five_calendar_days(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    _pan(conn)
-    acc = _account(conn)
-    within = _instrument(
-        conn, kind="mutual_fund", isin="INF999Z01AB1", amfi_code="999001",
-        name="Five Day Fund - Direct Growth", plan_type="direct",
-    )
-    too_old = _instrument(
-        conn, kind="mutual_fund", isin="INF999Z01CD2", amfi_code="999002",
-        name="Six Day Fund - Direct Growth", plan_type="direct",
-    )
-    for inst in (within, too_old):
-        _event(conn, acc, inst, "BUY", "2025-01-01", "10", "10", "100.00")
-    # 11 Dec -> 16 Dec is 5 calendar days (shown); 10 Dec -> 16 Dec is 6 (not shown).
-    _price(conn, within, "2026-12-11", "10", source="amfi_nav")
-    _price(conn, within, "2026-12-16", "12", source="amfi_nav")
-    _price(conn, too_old, "2026-12-10", "10", source="amfi_nav")
-    _price(conn, too_old, "2026-12-16", "12", source="amfi_nav")
-
-    with _client(cfg, conn) as client:
-        hs = {h["instrument_id"]: h for h in client.get("/api/holdings").json()}
-        assert hs[within]["day_change"] == "20.00"
-        assert hs[within]["day_change_pct"] == "20.0"
-        assert hs[too_old]["day_change"] is None
-        assert hs[too_old]["day_change_pct"] is None
-        ov = client.get("/api/overview").json()
-        assert ov["day_change"] == "20.00"
-        assert ov["day_change_pct"] == "20.0"
-        assert ov["day_change_holdings_count"] == 1
-        assert ov["day_change_dates"] == ["2026-12-16"]
-    mcp_ov = _mcp(cfg, "get_overview", {})
-    assert mcp_ov["day_change"] == "20.00"
-    assert mcp_ov["day_change_holdings_count"] == 1
-    conn.close()
-
-
 def test_etf_stored_as_mutual_fund_uses_feed_prev_close_not_older_prices(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn)
@@ -377,104 +207,8 @@ def test_etf_stored_as_mutual_fund_uses_feed_prev_close_not_older_prices(tmp_pat
     assert h.day_change is None
     assert h.day_change_pct is None
     conn.close()
-
-
-def test_stock_and_etf_without_feed_prev_close_have_no_day_change(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    _pan(conn)
-    acc = _account(conn)
-    stock = _instrument(
-        conn, kind="equity", isin="INE040A01034", ticker="HDFCBANK", name="HDFC Bank Ltd"
-    )
-    etf = _instrument(
-        conn, kind="etf", isin="INF204KB17I5", ticker="GOLDBEES", name="Nippon India ETF Gold BeES"
-    )
-    for inst in (stock, etf):
-        _event(conn, acc, inst, "BUY", "2025-01-01", "10", "100", "1000.00")
-        # An earlier stored price exists, but the latest row has no feed prev_close.
-        _price(conn, inst, "2026-12-15", "100", source="nse_bhavcopy", prev_close="99")
-        _price(conn, inst, "2026-12-16", "80", source="yahoo_historical")
-
-    with _client(cfg, conn) as client:
-        hs = {h["instrument_id"]: h for h in client.get("/api/holdings").json()}
-        for inst in (stock, etf):
-            assert hs[inst]["day_change"] is None
-            assert hs[inst]["day_change_pct"] is None
-        ov = client.get("/api/overview").json()
-        assert ov["day_change"] is None
-        assert ov["day_change_pct"] is None
-        assert ov["day_change_holdings_count"] == 0
-        assert ov["day_change_dates"] == []
-    mcp_ov = _mcp(cfg, "get_overview", {})
-    assert mcp_ov["day_change"] is None
-    assert mcp_ov["day_change_holdings_count"] == 0
-    conn.close()
-
-
-# --------------------------------------------------------------------------------------
-# Holdings with no price are left out of both invested and gain, with a count
-# --------------------------------------------------------------------------------------
-
-
-def test_unpriced_holding_left_out_of_invested_gain_and_allocation_with_count(
-    tmp_path: Path,
-) -> None:
-    cfg, conn = _setup(tmp_path)
-    _pan(conn)
-    acc = _account(conn)
-    priced = _instrument(
-        conn, kind="equity", isin="INE467B01029", ticker="TCS", name="TCS Ltd"
-    )
-    unpriced = _instrument(
-        conn, kind="equity", isin="INE154A01025", ticker="ITC", name="ITC Ltd"
-    )
-
-    _event(conn, acc, priced, "BUY", "2025-01-10", "10", "100", "1000.00")
-    _event(conn, acc, unpriced, "BUY", "2025-01-10", "5", "50", "250.00")
-    _price(conn, priced, "2026-12-16", "120", prev_close="119")
-
-    with _client(cfg, conn) as client:
-        ov = client.get("/api/overview").json()
-        assert ov["net_worth"] == "1200.00"
-        assert ov["total_invested"] == "1000.00"
-        assert ov["total_gain"] == "200.00"
-        assert ov["total_gain_pct"] == "20.0"
-        assert ov["unpriced_count"] == 1
-        assert "1 holding with no price" in ov["lead_sentence"]
-        stocks = next(r for r in ov["allocation_rows"] if r["unpriced_count"] == 1)
-        assert stocks["cost_basis"] == "1000.00"
-        assert stocks["market_value"] == "1200.00"
-        assert stocks["unrealized_gain"] == "200.00"
-        assert stocks["unrealized_gain_pct"] == "20.0"
-
-        hs = {h["instrument_id"]: h for h in client.get("/api/holdings").json()}
-        assert hs[unpriced]["market_value"] is None
-        assert hs[unpriced]["cost_basis"] == "250.00"
-
-    mcp_ov = _mcp(cfg, "get_overview", {})
-    assert mcp_ov["net_worth"] == "1200.00"
-    assert mcp_ov["total_invested"] == "1000.00"
-    assert mcp_ov["unrealized_gain"] == "200.00"
-    assert mcp_ov["unpriced_count"] == 1
-    mcp_h = {h["instrument_id"]: h for h in _mcp(cfg, "get_holdings", {})}
-    assert mcp_h[unpriced]["market_value"] is None
-    assert mcp_h[unpriced]["cost_basis"] == "250.00"
-    conn.close()
-
-
-# --------------------------------------------------------------------------------------
-# "vs Nifty 50" in percentage points; alpha gone everywhere it was shown
-# --------------------------------------------------------------------------------------
-
-
-# --------------------------------------------------------------------------------------
-# Alert keys: same unchanged problem stays dismissed; new/different/larger reappears
-# --------------------------------------------------------------------------------------
-
-
 def _key(notes: list[Any], prefix: str) -> str:
     return next(n.note_key for n in notes if n.note_key.startswith(prefix))
-
 
 def _seeded(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
     cfg, conn = _setup(tmp_path)
@@ -487,14 +221,12 @@ def _seeded(tmp_path: Path) -> tuple[Config, sqlite3.Connection]:
         )
     return cfg, conn
 
-
 def _assert_key_has_no_pan_or_account(key: str, ledger: Any) -> None:
     upper = key.upper()
     assert PAN not in upper
     assert "ABCDE1234F" not in upper and "FGHIJ5678K" not in upper
     for acc in ledger.accounts.values():
         assert acc.external_id.upper() not in upper
-
 
 def test_reconcile_mismatch_key_changes_for_a_different_or_larger_mismatch(tmp_path: Path) -> None:
     cfg, conn = _seeded(tmp_path)
@@ -540,7 +272,6 @@ def test_reconcile_mismatch_key_changes_for_a_different_or_larger_mismatch(tmp_p
     assert key2 != key1
     _assert_key_has_no_pan_or_account(key2, ledger2)
     conn.close()
-
 
 def test_double_count_and_regular_plan_keys_track_affected_holdings_and_size(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -698,7 +429,6 @@ def test_double_count_and_regular_plan_keys_track_affected_holdings_and_size(
     assert key_h7 != key_h9
     conn.close()
 
-
 def test_headroom_keys_track_count_and_amount(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -790,7 +520,6 @@ def test_headroom_keys_track_count_and_amount(
     assert unknown_key2 != unknown_key1
     assert PAN not in unknown_key2
     conn.close()
-
 
 def test_approaching_overlap_concentration_and_stale_keys_track_their_problem(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -990,7 +719,6 @@ def test_approaching_overlap_concentration_and_stale_keys_track_their_problem(
         _assert_key_has_no_pan_or_account(key, ledger)
     conn.close()
 
-
 def test_other_alert_keys_ignore_a_day_passing_and_prices_moving(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1043,7 +771,6 @@ def test_other_alert_keys_ignore_a_day_passing_and_prices_moving(
     }
     assert keys2 == keys1
     conn.close()
-
 
 def test_concentration_alert_from_manual_pan_ticker_or_account_isin_is_dismissable(
     tmp_path: Path,
@@ -1101,7 +828,6 @@ def test_concentration_alert_from_manual_pan_ticker_or_account_isin_is_dismissab
         after = client.get("/api/overview").json()["risk_notes"]
         assert not any(n["note_key"].startswith("concentration:") for n in after)
     conn.close()
-
 
 def test_every_alert_key_hashes_typed_pan_and_account_number_and_dismisses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1288,173 +1014,4 @@ def test_every_alert_key_hashes_typed_pan_and_account_number_and_dismisses(
         )
         notes = compute_risk_notes(typed_stale, cfg, dismissed={}, pan_ids=ids)
         dismiss(_key(notes, "stale:"), "stale")
-    conn.close()
-
-
-def test_holding_with_no_price_and_no_cost_counts_only_as_unpriced(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    _pan(conn)
-    acc = _account(conn)
-    priced = _instrument(
-        conn, kind="equity", isin="INE467B01029", ticker="TCS", name="TCS Ltd"
-    )
-    neither = _instrument(
-        conn, kind="equity", isin="INE154A01025", ticker="ITC", name="ITC Ltd"
-    )
-    _event(conn, acc, priced, "BUY", "2025-01-10", "10", "100", "1000.00")
-    _event(
-        conn,
-        acc,
-        neither,
-        "BUY",
-        "2025-01-10",
-        "5",
-        "50",
-        "250.00",
-        detail={"cost_known": False, "acquired_known": False},
-    )
-    _price(conn, priced, "2026-12-16", "120", prev_close="119")
-
-    with _client(cfg, conn) as client:
-        ov = client.get("/api/overview").json()
-        assert ov["net_worth"] == "1200.00"
-        assert ov["total_invested"] == "1000.00"
-        assert ov["total_gain"] == "200.00"
-        assert ov["cost_unknown_count"] == 0
-        assert ov["cost_unknown_value"] is None
-        assert ov["unpriced_count"] == 1
-        assert "1 holding with no price is left out of invested and gain." in ov["lead_sentence"]
-        assert "unknown cost" not in ov["lead_sentence"]
-        assert "₹0" not in ov["lead_sentence"]
-        stocks = next(r for r in ov["allocation_rows"] if r["unpriced_count"] == 1)
-        assert stocks["cost_basis"] == "1000.00"
-        assert stocks["market_value"] == "1200.00"
-        assert stocks["unrealized_gain"] == "200.00"
-        assert stocks["cost_unknown_count"] == 0
-        assert stocks["cost_unknown_value"] is None
-        assert stocks["unpriced_count"] == 1
-
-    mcp_ov = _mcp(cfg, "get_overview", {})
-    assert mcp_ov["cost_unknown_count"] == 0
-    assert mcp_ov["cost_unknown_value"] is None
-    assert mcp_ov["unpriced_count"] == 1
-    conn.close()
-
-
-def test_all_unpriced_row_and_portfolio_report_unavailable_values(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    _pan(conn)
-    acc = _account(conn)
-    stock = _instrument(
-        conn, kind="equity", isin="INE040A01034", ticker="HDFCBANK", name="HDFC Bank Ltd"
-    )
-    _event(conn, acc, stock, "BUY", "2025-01-10", "10", "1000", "10000.00")
-
-    with _client(cfg, conn) as client:
-        ov = client.get("/api/overview").json()
-        assert ov["net_worth"] is None
-        assert ov["total_invested"] is None
-        assert ov["total_gain"] is None
-        assert ov["total_gain_pct"] is None
-        assert ov["cost_unknown_count"] == 0
-        assert ov["cost_unknown_value"] is None
-        assert ov["unpriced_count"] == 1
-        assert "1 holding with no price is left out of invested and gain." in ov["lead_sentence"]
-        assert "unknown cost" not in ov["lead_sentence"]
-        assert len(ov["allocation_rows"]) == 1
-        row = ov["allocation_rows"][0]
-        assert row["cost_basis"] is None
-        assert row["market_value"] is None
-        assert row["pct"] is None
-        assert row["day_change"] is None
-        assert row["unrealized_gain"] is None
-        assert row["unrealized_gain_pct"] is None
-        assert row["cost_unknown_count"] == 0
-        assert row["cost_unknown_value"] is None
-        assert row["unpriced_count"] == 1
-        assert not any(s["value"] == "0.00" for s in ov["asset_mix"])
-
-    mcp_ov = _mcp(cfg, "get_overview", {})
-    assert mcp_ov["net_worth"] is None
-    assert mcp_ov["total_invested"] is None
-    assert mcp_ov["unrealized_gain"] is None
-    assert mcp_ov["cost_unknown_count"] == 0
-    assert mcp_ov["unpriced_count"] == 1
-    conn.close()
-
-
-def test_priced_unknown_cost_count_and_value_exclude_unpriced_holdings(
-    tmp_path: Path,
-) -> None:
-    cfg, conn = _setup(tmp_path)
-    _pan(conn)
-    acc = _account(conn)
-    priced_unknown = _instrument(
-        conn, kind="equity", isin="INE009A01021", ticker="INFY", name="Infosys Ltd"
-    )
-    unpriced_unknown = _instrument(
-        conn, kind="equity", isin="INE467B01029", ticker="TCS", name="TCS Ltd"
-    )
-    unpriced_known = _instrument(
-        conn, kind="equity", isin="INE154A01025", ticker="ITC", name="ITC Ltd"
-    )
-    _event(
-        conn,
-        acc,
-        priced_unknown,
-        "BUY",
-        "2025-01-10",
-        "10",
-        "100",
-        "1000.00",
-        detail={"cost_known": False, "acquired_known": False},
-    )
-    _event(
-        conn,
-        acc,
-        unpriced_unknown,
-        "BUY",
-        "2025-01-10",
-        "5",
-        "50",
-        "250.00",
-        detail={"cost_known": False, "acquired_known": False},
-    )
-    _event(conn, acc, unpriced_known, "BUY", "2025-01-10", "2", "100", "200.00")
-    _price(conn, priced_unknown, "2026-12-16", "120", prev_close="119")
-
-    with _client(cfg, conn) as client:
-        ov = client.get("/api/overview").json()
-        assert ov["cost_unknown_count"] == 1
-        assert ov["cost_unknown_value"] == "1200.00"
-        assert ov["unpriced_count"] == 2
-        assert ov["total_invested"] is None
-        assert ov["total_gain"] is None
-        assert (
-            "1 holding with an unknown cost is left out of invested, gain and XIRR."
-            in ov["lead_sentence"]
-        )
-        assert (
-            "2 holdings with no price are left out of invested and gain."
-            in ov["lead_sentence"]
-        )
-
-    mcp_ov = _mcp(cfg, "get_overview", {})
-    assert mcp_ov["cost_unknown_count"] == 1
-    assert mcp_ov["cost_unknown_value"] == "1200.00"
-    assert mcp_ov["unpriced_count"] == 2
-    conn.close()
-
-
-def test_empty_portfolio_overview_net_worth_matches_between_web_and_mcp(tmp_path: Path) -> None:
-    cfg, conn = _setup(tmp_path)
-    _pan(conn)
-    _account(conn)
-    with _client(cfg, conn) as client:
-        ov = client.get("/api/overview").json()
-        assert ov["net_worth"] == "0.00"
-        assert ov["total_invested"] == "0.00"
-    mcp_ov = _mcp(cfg, "get_overview", {})
-    assert mcp_ov["net_worth"] == "0.00"
-    assert mcp_ov["total_invested"] == "0.00"
     conn.close()

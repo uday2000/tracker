@@ -26,7 +26,7 @@ Coverage includes:
 - A keyboard-only statement import (choose file, answer PAN and conflicts, commit), phone holding cards, dialog and panel focus, command palette and pop-up notes.
 - Child Python processes get a test-only `sitecustomize` hook that blocks and records outside network calls; a local proxy watcher checks the server made none. Tests never touch your real data folder or call AMFI, NSE or Yahoo.
 
-If Playwright Chromium is missing, stop and run the install command above. No system packages are needed. The size check counts both first-page route chunks (`AuthScreen` and `OverviewPage`) and their static imports/preloads, not dynamically loaded pages or ECharts.
+Playwright Chromium is a development/CI browser-test dependency only; it is not required by the application or included in the Windows portable bundle. If it is missing from a development machine, run the install command above. No system packages are needed. The size check counts both first-page route chunks (`AuthScreen` and `OverviewPage`) and their static imports/preloads, not dynamically loaded pages or ECharts.
 
 ## Test policy
 
@@ -60,8 +60,6 @@ git push origin v0.3.2
 Pushing a `vMAJOR.MINOR.PATCH` tag runs `.github/workflows/release.yml`, which:
 
 1. Refuses the release unless the tag matches all three version declarations and `CHANGELOG.md` has a bulleted section for that version.
-2. Builds and pushes a multi-arch (`linux/amd64`, `linux/arm64`) image to `ghcr.io/shantanugoel/chavanni`, tagged with the version, `MAJOR.MINOR` and `latest` (prerelease tags skip `latest`).
-3. Ensures the GHCR package is publicly pullable: verifies an anonymous image pull and updates package visibility if it is still private.
-4. Creates the GitHub Release with that version's `CHANGELOG.md` highlights and the image pull command.
+2. Creates a GitHub Release with that version's `CHANGELOG.md` highlights.
 
-A failed verification or image job stops the release before the GitHub Release is created.
+A failed verification stops the release before the GitHub Release is created.

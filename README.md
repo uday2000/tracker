@@ -17,46 +17,40 @@
 ## Features
 
 - **Multi-PAN family ledger** — family or per-PAN scope, immutable append-only SQLite WAL history, manual entries and undoable imports.
-- **Statement imports** — password-protected CAMS/KFintech and NSDL/CDSL CAS PDFs, Zerodha tradebooks, CDSL Easi DPC9/UDiFF and Chavanni CSV, with preview, duplicate/conflict handling and reconciliation.
+- **Statement imports** — password-protected CAMS/KFintech and NSDL/CDSL CAS PDFs, HDFC Securities Equity Trade Report / AGTS CSV, Zerodha tradebooks, CDSL Easi DPC9/UDiFF and Chavanni CSV, with preview, duplicate/conflict handling and reconciliation.
 - **Portfolio analytics** — TWR vs Nifty 50 (percentage points), XIRR, look-through company exposure, fund overlap, fee drag, Data Health and margin notes.
 - **Tax & income** — Schedule 112A, realized gains, harvesting, dividends/interest and a downloadable tax pack; estimates are clearly marked and are not tax advice.
-- **Private by default** — passkey sign-in, masked PANs and amounts, encrypted secrets, encrypted full backups, and read-only CLI/MCP access.
+- **Private by default** — passkey sign-in, masked PANs and amounts, encrypted secrets, encrypted full backups, and a CLI for setup and maintenance.
 
-## Quickstart
+## Quickstart (Windows)
 
-Passkeys need `localhost` or a domain name (never an IP address).
+**No developer tools needed:** download the latest successful [Windows portable bundle](https://github.com/uday2000/tracker/actions/workflows/windows-bundle.yml) from its workflow run artifacts, extract the ZIP to a writable folder, and follow [the Windows bundle instructions](packaging/windows/README.md). It includes the runtime, Python dependencies and compiled frontend; Python, Node.js, uv, pnpm, Chromium or Playwright are not needed on the target PC. This is a portable command-line application folder, not yet a signed graphical installer.
 
-**Option 1 — Direct (`uv` + `pnpm`, Linux):**
+For a source checkout or development setup, Chavanni also runs locally on Windows. Install Python 3.12, [uv](https://docs.astral.sh/uv/), and Node.js 24 with pnpm, then open PowerShell:
 
-```bash
-git clone https://github.com/shantanugoel/chavanni.git
-cd chavanni
+```powershell
+git clone https://github.com/uday2000/tracker.git
+cd tracker
 uv sync --python 3.12
-pnpm --dir frontend install --frozen-lockfile && pnpm --dir frontend build
+corepack enable
+corepack prepare pnpm@12.29.0 --activate
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend build
 uv run chavanni migrate
 uv run chavanni auth bootstrap
-CHAVANNI_COOKIE_SECURE=0 uv run chavanni web --host 127.0.0.1 --port 8765
+$env:CHAVANNI_COOKIE_SECURE = "0"
+uv run chavanni web --host 127.0.0.1 --port 8765
 ```
 
-Open `http://localhost:8765` and paste the bootstrap token to create your first passkey.
+Open [http://localhost:8765](http://localhost:8765) and paste the one-time bootstrap token to register your passkey. Your database and configuration are stored under your Windows user profile (`%LOCALAPPDATA%\\Chavanni` and `%APPDATA%\\Chavanni` by default). You can override these locations with `CHAVANNI_DATA_DIR` and `CHAVANNI_CONFIG_DIR`.
 
-**Option 2 — Docker Compose (web + scheduler):**
-
-```bash
-git clone https://github.com/shantanugoel/chavanni.git
-cd chavanni
-mkdir -p ~/.local/share/chavanni ~/.config/chavanni
-cp .env.example .env
-# Edit .env: set CHAVANNI_HOSTNAME, CHAVANNI_RP_ID and CHAVANNI_ORIGIN to your HTTPS domain.
-docker compose up -d --build
-docker compose exec web chavanni auth bootstrap
-```
-
-Open your configured domain and paste the bootstrap token. Prebuilt multi-arch images are published to the public GitHub Container Registry package `ghcr.io/shantanugoel/chavanni` on each release (for example `:0.3.2`, `:0.3` and `:latest`); set `CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.3.2` and run `docker compose up -d --no-build` to use one. For a local plain-HTTP trial without Caddy, see [Getting Started](docs/getting-started.md).
+Import HDFC Securities Equity Trade Report / AGTS CSV files, CAMS/KFintech CAS PDFs, and NSDL/CDSL statements from the Inbox. Imports are previewed before they are committed; repeated rows are deduplicated. No broker login or live trading connection is required.
 
 ## Documentation
 
-- [Documentation index](docs/README.md) — getting started, user guide, backups, security, CLI/MCP and FAQ.
+- [Beginner’s guide](docs/beginners-guide.md) — a step-by-step first-day walkthrough.
+- [Documentation index](docs/README.md) — getting started, user guide, backups, security, CLI and FAQ.
+- [PDF anonymizer](tools/pdf_anonymizer/README.md) — separate local desktop utility for preparing synthetic/redacted PDF fixtures.
 - [Changelog](CHANGELOG.md)
 - [Architecture](docs/architecture.md) · [Tax rules](docs/tax-rules.md) · [Tax examples](docs/tax-examples.md) · [Design language](docs/design-language.md) · [NPS](docs/nps.md) · [AMFI fund class decisions](docs/amfi-fund-class-decisions.md)
 - [GitHub Issues](https://github.com/shantanugoel/chavanni/issues)
