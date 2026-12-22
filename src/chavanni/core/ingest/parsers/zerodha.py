@@ -904,8 +904,8 @@ def parse_zerodha_tradebook(
             ticker_list = ", ".join(symbols)
             exchange_tickers = ", ".join(f"{exchange}:{symbol}" for symbol in symbols)
             warnings.append(
-                f"No ISIN was supplied for {ticker_list} on {exchange}. Tracker matched "
-                f"using the {exchange} exchange ticker(s) instead ({exchange_tickers}). "
+                f"No ISIN was supplied for {ticker_list} on {exchange}. Tracker will identify "
+                f"the instrument using the {exchange} exchange ticker(s) instead ({exchange_tickers}). "
                 "Check the instrument details before committing; ticker matches are less unique "
                 "than ISINs."
             )
