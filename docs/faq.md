@@ -4,17 +4,9 @@
 
 Your ledger, statements and PANs stay local, and there are no paid APIs. Chavanni downloads public market data from AMFI, NSE, mfapi.in, Yahoo Finance and GitHub; two history backfills can ask for your individual fund codes or stock tickers unless per-holding lookups are turned off. NPS bulk NAV download is off by default. Sample mode makes no network requests. See [What leaves your machine](operations.md#what-leaves-your-machine).
 
-### Why can't I create a passkey on `127.0.0.1` or `http://192.168.x.x`?
+### How do I sign in?
 
-WebAuthn only allows `localhost` or a domain name as the relying party, never an IP address. Open `http://localhost:<port>` locally, or configure a hostname and HTTPS as described in [Getting Started](getting-started.md#https-hostname-and-passkeys).
-
-### The bootstrap token expired or I'm locked out of recovery login.
-
-Run `uv run chavanni auth bootstrap` (or `Chavanni.exe auth bootstrap` with the portable bundle) for a new 15-minute token. If the app is rate-limiting sign-in attempts, the owner can still get in from a host shell with `uv run chavanni auth create-session` (or restart the web server).
-
-### Passkeys stopped working after a hostname change or restore.
-
-Passkeys are tied to the WebAuthn relying party (`localhost` or your configured hostname). Sign in with the recovery key under Settings → Security & Secrets to register a new passkey, or create a full session from a host shell with `uv run chavanni auth create-session` and register one there. Restoring at the same address keeps passkeys working.
+On first launch, create the single owner username and password in the browser. On later launches, enter those credentials on the sign-in screen.
 
 ### Which statement files can I import? My summary CAS has no dates or prices.
 

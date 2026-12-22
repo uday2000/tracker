@@ -1,67 +1,87 @@
 #!/usr/bin/env python3
-"""Smoke-check a fresh install: health, sign-in, sample data and leaving sample data.
+"""Smoke-check a fresh install through the real owner setup and sign-in flow.
 
-Uses only the standard library so it also runs on the CI host against the Docker container.
-Usage: check_fresh_install.py <base-url> <session-cookie-value>
+Uses only the standard library.
+Usage: check_fresh_install.py <base-url>
 """
-
 from __future__ import annotations
 
+import http.cookiejar
 import json
+import secrets
 import sys
 import urllib.error
 import urllib.request
 
 
-def request(base: str, path: str, session: str, method: str = "GET") -> tuple[int, object]:
-    req = urllib.request.Request(
-        f"{base}{path}",
-        method=method,
-        data=b"" if method == "POST" else None,
-        headers={
-            "Cookie": f"chavanni_session={session}",
-            "Origin": base,
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=15) as res:
-            body = res.read().decode("utf-8")
-            return res.status, json.loads(body) if body else None
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", "replace")
-        raise SystemExit(f"{method} {path} failed with HTTP {exc.code}: {body}") from exc
-
-
 def main() -> int:
-    if len(sys.argv) != 3:
-        raise SystemExit("Usage: check_fresh_install.py <base-url> <session-cookie-value>")
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: check_fresh_install.py <base-url>")
     base = sys.argv[1].rstrip("/")
-    session = sys.argv[2].strip()
+    cookies = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookies))
+    username = "ci-owner"
+    password = "ci-" + secrets.token_urlsafe(24) + "-OwnerPassword"
 
-    status, health = request(base, "/api/health", session)
-    assert status == 200 and health == {"status": "ok"}, health
+    def request(path: str, *, method: str = "GET", payload: object | None = None) -> object:
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {"Origin": base}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(f"{base}{path}", data=data, method=method, headers=headers)
+        try:
+            with opener.open(req, timeout=15) as response:
+                body = response.read().decode("utf-8")
+                return json.loads(body) if body else None
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", "replace")
+            raise SystemExit(f"{method} {path} failed with HTTP {exc.code}: {body}") from exc
 
-    status, auth = request(base, "/api/auth/status", session)
-    assert status == 200 and auth["authenticated"] is True, auth
-    assert auth["data_mode"] == "real", auth
+    health = request("/api/health")
+    assert health == {"status": "ok"}, health
 
-    status, holdings = request(base, "/api/holdings", session)
-    assert status == 200 and holdings == [], f"fresh real install should be empty: {holdings}"
+    status = request("/api/auth/status")
+    assert status["authenticated"] is False and status["owner_setup_required"] is True, status
 
-    status, entered = request(base, "/api/sample-data/enter", session, "POST")
-    assert status == 200 and entered["data_mode"] == "sample", entered
+    setup = request(
+        "/api/auth/setup",
+        method="POST",
+        payload={"username": username, "password": password},
+    )
+    assert setup == {"authenticated": True, "username": username}, setup
+    status = request("/api/auth/status")
+    assert status["authenticated"] is True and status["owner_setup_required"] is False, status
 
-    status, auth = request(base, "/api/auth/status", session)
-    assert auth["authenticated"] is True and auth["data_mode"] == "sample", auth
-    status, holdings = request(base, "/api/holdings", session)
-    assert status == 200 and len(holdings) > 0, "sample data should have holdings"
+    holdings = request("/api/holdings")
+    assert holdings == [], f"fresh real install should be empty: {holdings}"
 
-    status, left = request(base, "/api/sample-data/leave", session, "POST")
-    assert status == 200 and left["data_mode"] == "real", left
-    status, holdings = request(base, "/api/holdings", session)
-    assert status == 200 and holdings == [], "leaving sample data should return the empty real data"
+    logout = request("/api/auth/logout", method="POST")
+    assert logout == {"authenticated": False}, logout
+    status = request("/api/auth/status")
+    assert status["authenticated"] is False, status
 
-    print("Fresh install smoke test passed: signed in, loaded sample data and left sample mode.")
+    login = request(
+        "/api/auth/login",
+        method="POST",
+        payload={"username": username, "password": password},
+    )
+    assert login == {"authenticated": True}, login
+    status = request("/api/auth/status")
+    assert status["authenticated"] is True, status
+
+    entered = request("/api/sample-data/enter", method="POST")
+    assert entered["data_mode"] == "sample", entered
+    status = request("/api/auth/status")
+    assert status["authenticated"] is True and status["data_mode"] == "sample", status
+    holdings = request("/api/holdings")
+    assert len(holdings) > 0, "sample data should have holdings"
+
+    left = request("/api/sample-data/leave", method="POST")
+    assert left["data_mode"] == "real", left
+    holdings = request("/api/holdings")
+    assert holdings == [], "leaving sample data should return the empty real data"
+
+    print("Fresh install smoke test passed: owner setup, password sign-in, sample data and sign-out.")
     return 0
 
 

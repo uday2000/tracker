@@ -9,7 +9,7 @@ Chavanni is a local-first portfolio and Indian tax workbench for a multi-PAN hou
 ```mermaid
 flowchart LR
   owner["Owner"] --> browser["Browser on this PC"]
-  browser -->|"localhost + passkey"| web["FastAPI web app"]
+  browser -->|"owner username + password"| web["FastAPI web app"]
   caddy["Optional Caddy TLS proxy"] --> web
   web & cli --> core["Python domain library"]
   core --> db[("Local SQLite WAL database")]
@@ -21,7 +21,7 @@ flowchart LR
 | Process | Entry point | Purpose |
 | --- | --- | --- |
 | Web workbench | `chavanni web` | Serves the compiled React application and authenticated `/api/*` endpoints. Binds to loopback by default. |
-| CLI | `chavanni <command>` | Setup, migrations, imports, backups, restore, authentication bootstrap, diagnostics and one-shot jobs. |
+| CLI | `chavanni <command>` | Migrations, imports, backups, restore, diagnostics and one-shot jobs. |
 
 - `src/chavanni/core/` contains SQLite access, the ledger, imports, feeds, analytics, tax calculations, jobs, settings and secrets.
 - `src/chavanni/web/` contains the FastAPI application, authentication, request limits, security headers, schemas and API routes.
@@ -40,7 +40,7 @@ Run `chavanni migrate` to initialize a new database or explicitly upgrade an exi
 
 ### Real and sample data
 
-The real installation stores the database, raw imports, backups and lock files in the configured data directory. Sample mode uses a separate disposable database and its own folders. Authentication, passkeys, sessions and recovery always use the real installation; sample mode never redirects sign-in state into the disposable database.
+The real installation stores the database, raw imports, backups and lock files in the configured data directory. Sample mode uses a separate disposable database and its own folders. Authentication and sessions always use the real installation; sample mode never redirects sign-in state into the disposable database.
 
 ### Ledger and calculations
 
@@ -55,7 +55,7 @@ The ledger is the source for holdings, FIFO lots, realized gains, income, tax sc
 ## Security boundaries
 
 - The web server binds to `127.0.0.1` by default. Do not expose plain HTTP on a network; use a stable hostname and HTTPS reverse proxy for remote access.
-- Passkey authentication protects API routes. Session cookies are hashed in the database, and recovery access is restricted to registering a replacement passkey.
+- The single owner username/password protects API routes. Passwords are stored as salted scrypt hashes, and session cookies are hashed in the database.
 - Data and configuration folders are private to the current OS user. The master key protects saved secrets with authenticated encryption.
 - PANs are masked in UI and logs. URLs use opaque `pan_id` values, not raw PANs. Request middleware rejects PAN-shaped query keys and values before routing.
 - Request-body limits are enforced before the application reads uploads. Statement parsing runs in a constrained child process with memory and time limits.

@@ -510,17 +510,6 @@ def test_csv_scheme_change_both_replace_works_and_partial_replace_explains(tmp_p
     assert both.status_code == 200, both.text
 
 
-def test_passkey_domain_follows_the_host_name_from_the_environment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from chavanni.core.config import Config
-
-    cfg = ig.setup(tmp_path)[0]
-    monkeypatch.delenv("CHAVANNI_RP_ID", raising=False)
-    monkeypatch.setenv("CHAVANNI_HOSTNAME", "money.example.org")
-    loaded = Config.load(data_dir=cfg.data_dir, config_dir=cfg.config_dir)
-    assert (loaded.hostname, loaded.rp_id) == ("money.example.org", "money.example.org")
-
 
 # 12. Config.toml saved as UTF-16 or with a wrong type gives a plain message after restore.
 @pytest.mark.parametrize(

@@ -20,7 +20,7 @@
 - **Statement imports** — password-protected CAMS/KFintech and NSDL/CDSL CAS PDFs, HDFC Securities Equity Trade Report / AGTS CSV, Zerodha tradebooks, CDSL Easi DPC9/UDiFF and Chavanni CSV, with preview, duplicate/conflict handling and reconciliation.
 - **Portfolio analytics** — TWR vs Nifty 50 (percentage points), XIRR, look-through company exposure, fund overlap, fee drag, Data Health and margin notes.
 - **Tax & income** — Schedule 112A, realized gains, harvesting, dividends/interest and a downloadable tax pack; estimates are clearly marked and are not tax advice.
-- **Private by default** — passkey sign-in, masked PANs and amounts, encrypted secrets, encrypted full backups, and a CLI for setup and maintenance.
+- **Private by default** — single-owner username/password sign-in, masked PANs and amounts, encrypted secrets, encrypted full backups, and a CLI for setup and maintenance.
 
 ## Quickstart (Windows)
 
@@ -37,12 +37,11 @@ corepack prepare pnpm@12.29.0 --activate
 pnpm --dir frontend install --frozen-lockfile
 pnpm --dir frontend build
 uv run chavanni migrate
-uv run chavanni auth bootstrap
 $env:CHAVANNI_COOKIE_SECURE = "0"
 uv run chavanni web --host 127.0.0.1 --port 8765
 ```
 
-Open [http://localhost:8765](http://localhost:8765) and paste the one-time bootstrap token to register your passkey. Your database and configuration are stored under your Windows user profile (`%LOCALAPPDATA%\\Chavanni` and `%APPDATA%\\Chavanni` by default). You can override these locations with `CHAVANNI_DATA_DIR` and `CHAVANNI_CONFIG_DIR`.
+Open [http://localhost:8765](http://localhost:8765). On first launch, create your owner username and password in the browser; later launches use the same credentials to sign in. Your database and configuration are stored under your Windows user profile (`%LOCALAPPDATA%\\Chavanni` and `%APPDATA%\\Chavanni` by default). You can override these locations with `CHAVANNI_DATA_DIR` and `CHAVANNI_CONFIG_DIR`.
 
 Import HDFC Securities Equity Trade Report / AGTS CSV files, CAMS/KFintech CAS PDFs, and NSDL/CDSL statements from the Inbox. Imports are previewed before they are committed; repeated rows are deduplicated. No broker login or live trading connection is required.
 

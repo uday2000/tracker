@@ -103,7 +103,6 @@ jobs:
             --add-data "src/chavanni/data;chavanni/data" `
             --collect-all casparser `
             --collect-all casparser_isin `
-            --collect-all webauthn `
             --collect-all uvicorn `
             packaging/windows/entrypoint.py
 

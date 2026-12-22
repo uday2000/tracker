@@ -12,7 +12,7 @@ frontend, so Python, Node.js, uv and pnpm are not needed on the target PC.
 
 This first version is a portable application folder with a command-line executable,
 not yet a graphical installer. Follow [the bundle instructions](../packaging/windows/README.md)
-for first-time database migration, passkey bootstrap and startup. Your data and encryption
+for first-time database migration, owner account setup and startup. Your data and encryption
 key remain in the normal Windows user-profile folders, separate from the extracted app.
 
 New to the app? Follow the [Beginner’s Guide](beginners-guide.md) for a complete first session, including statement import, portfolio checks and backups.
@@ -48,16 +48,15 @@ corepack prepare pnpm@12.29.0 --activate
 pnpm --dir frontend install --frozen-lockfile
 pnpm --dir frontend build
 
-# Initialise the local database and create the first passkey bootstrap token
+# Initialise the local database
 uv run chavanni migrate
-uv run chavanni auth bootstrap
 
 # Local plain HTTP only; use http://localhost in your browser
 $env:CHAVANNI_COOKIE_SECURE = "0"
 uv run chavanni web --host 127.0.0.1 --port 8765
 ```
 
-Keep that PowerShell window open while using Chavanni. Visit [http://localhost:8765](http://localhost:8765), paste the one-time bootstrap token and register a passkey. Save the recovery key shown during setup. Stop the server with **Ctrl+C**.
+Keep that PowerShell window open while using Chavanni. Visit [http://localhost:8765](http://localhost:8765) and create your owner username and password on the first launch. On later launches, sign in with those credentials. Stop the server with **Ctrl+C**.
 
 To start it again later, open PowerShell in the repository folder and run:
 
@@ -66,9 +65,9 @@ $env:CHAVANNI_COOKIE_SECURE = "0"
 uv run chavanni web --host 127.0.0.1 --port 8765
 ```
 
-If port 8765 is busy, choose another port and use the same port in the browser URL. The bootstrap command is normally needed only for first setup; rerun it if the token expires before registration.
+If port 8765 is busy, choose another port and use the same port in the browser URL.
 
-`CHAVANNI_COOKIE_SECURE=0` is for this localhost-only HTTP setup. Do not use it for a server exposed to another device. For LAN access, configure a hostname and HTTPS reverse proxy as described in [HTTPS, hostname and passkeys](#https-hostname-and-passkeys).
+`CHAVANNI_COOKIE_SECURE=0` is for this localhost-only HTTP setup. Do not use it for a server exposed to another device. For LAN access, configure a hostname and HTTPS reverse proxy as described in [HTTPS and remote access](#https-and-remote-access).
 
 ## Where your files live
 
@@ -106,9 +105,9 @@ No broker login, trading API, paid API or cloud account is needed. The app can d
 
 The basic web server binds to `127.0.0.1`, so other computers on your network cannot connect. It does not install itself as a Windows service or start at login. It runs only while the terminal process is running. Scheduled sync and backup jobs are checked for catch-up when the web server starts. Linux deployments can additionally run the native polling scheduler under systemd; see [Operations](operations.md#scheduled-jobs-and-price-data).
 
-## HTTPS, hostname and passkeys
+## HTTPS and remote access
 
-Passkeys are tied to the site address. WebAuthn supports `localhost` for a local HTTP trial; for access from another device use a stable DNS hostname and HTTPS. Do not expose plain HTTP or change the bind address to `0.0.0.0` on an untrusted network. See the [operations guide](operations.md) and [Caddy example](../deploy/Caddyfile).
+Local browser access can use `http://localhost`. For access from another device, configure a stable DNS hostname and HTTPS reverse proxy. Do not expose plain HTTP on an untrusted network. See the [operations guide](operations.md) and [Caddy example](../deploy/Caddyfile).
 
 ## Updating
 

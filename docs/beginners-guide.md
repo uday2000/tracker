@@ -10,8 +10,8 @@ For the simplest setup, use the **Windows x64 portable bundle**:
 2. Open the latest successful run and download its `Chavanni-Windows-x64` artifact.
 3. Extract the ZIP into a folder you can write to. Keep the extracted folder together; do not run the executable from inside the ZIP.
 4. Open PowerShell in that folder and follow [the first-run commands](../packaging/windows/README.md).
-5. Open `http://localhost:8765` in your browser and complete passkey registration with the one-time token printed by the bootstrap command.
-6. Save the recovery key somewhere safe. It is shown once and is needed if you lose access to your passkey.
+5. Open `http://localhost:8765` in your browser and create your owner username and password.
+6. Keep the password in your password manager. Use it to sign in on subsequent launches.
 
 The bundle includes the runtime, dependencies and compiled frontend. You do not need Python, Node.js, uv, pnpm or Chromium on the target PC. You do need a modern browser. The bundle is a portable command-line application folder, not a signed graphical installer or an auto-starting desktop app.
 
@@ -98,7 +98,7 @@ Your local database is only one part of a recoverable installation. The configur
 - Use **Download encrypted full backup** (or `Chavanni.exe backup-encrypted <file>`) for a move to another PC. It includes the database, key, configuration and raw statements.
 - Keep the backup passphrase separate from the backup file. It cannot be recovered if lost.
 - Test your recovery plan before relying on it. Restore replaces current data; read the restore instructions and keep a current backup first.
-- Keep your recovery key and passkey available. After changing the app's hostname, passkeys may need to be registered again.
+- Keep your owner password in your password manager. Use HTTPS when accessing Chavanni from another device.
 
 The local app does download public market/NAV data. Optional per-holding lookups can disclose the fund scheme code or stock ticker to the relevant public data provider. See [What leaves your machine](operations.md#what-leaves-your-machine) and the setting to turn off per-holding price lookups.
 

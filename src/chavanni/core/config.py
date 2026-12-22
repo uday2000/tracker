@@ -50,8 +50,6 @@ class Config:
     backups_dir: Path
     locks_dir: Path
     hostname: str = "localhost"
-    rp_id: str = "localhost"
-    rp_name: str = "Chavanni"
     allowed_origins: tuple[str, ...] = ("http://localhost:8765", "https://localhost")
     cookie_secure: bool = True
     staleness_days: dict[str, int] = field(default_factory=lambda: dict(DEFAULT_STALENESS_DAYS))
@@ -144,13 +142,8 @@ class Config:
                 raise _wrong("[web] must be a table")
             raw_hostname = web_cfg.get("hostname", "localhost")
             hostname = os.environ.get("CHAVANNI_HOSTNAME") or raw_hostname
-            # The passkey domain follows the final host name, wherever that was set.
-            raw_rp_id = web_cfg.get("rp_id", hostname)
-            raw_rp_name = web_cfg.get("rp_name", "Chavanni")
-            if not all(isinstance(v, str) for v in (raw_hostname, raw_rp_id, raw_rp_name)):
-                raise _wrong("hostname, rp_id and rp_name must be text")
-            rp_id = os.environ.get("CHAVANNI_RP_ID") or raw_rp_id
-            rp_name = raw_rp_name
+            if not isinstance(raw_hostname, str):
+                raise _wrong("hostname must be text")
 
             raw_origins = web_cfg.get(
                 "allowed_origins",
@@ -202,8 +195,6 @@ class Config:
         return replace(
             base,
             hostname=hostname,
-            rp_id=rp_id,
-            rp_name=rp_name,
             allowed_origins=tuple(origins_list),
             cookie_secure=cookie_secure,
             staleness_days=staleness,
