@@ -38,7 +38,7 @@ URLs, API filters, note keys and links identify a PAN only by the opaque `pan_id
 
 ## Scheduled jobs and price data
 
-Job enablement and IST cron expressions are stored in **Settings → Sync & Backups**. On Windows, `chavanni web` performs a catch-up check at startup; it does not poll continuously while the desktop app is open. If the computer is asleep or the app is closed at a scheduled time, the next web-server start is the next opportunity for catch-up. On Linux, `chavanni scheduler` runs the native polling scheduler continuously. Install `deploy/systemd/chavanni-scheduler.service` as a user unit alongside `chavanni-web.service`; both use the same user config and database. The scheduler checks database-backed IST schedules and runs enabled jobs without Docker or a separate cron implementation.
+Job enablement and IST cron expressions are stored in **Settings → Sync & Backups**. On Windows, `chavanni web` performs a catch-up check at startup; it does not poll continuously while the desktop app is open. If the computer is asleep or the app is closed at a scheduled time, the next web-server start is the next opportunity for catch-up. On Linux, `chavanni scheduler` runs the native polling scheduler continuously. Install `deploy/systemd/chavanni-scheduler.service` as a user unit alongside `chavanni-web.service`; both use the same user config and database. The scheduler checks database-backed IST schedules and runs enabled jobs without a container runtime or separate cron implementation.
 
 Run a job manually with `chavanni run <job>`; use `chavanni run --help` for exact job names. In the portable bundle, prefix the command with `Chavanni.exe`; in a source checkout, use `uv run chavanni`.
 
