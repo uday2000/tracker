@@ -63,7 +63,6 @@ type PreferencesUpdateResponse = components["schemas"]["PreferencesUpdateRespons
 
 type ReverseImportDto = components["schemas"]["ReverseImportDto"];
 type ImportPreviewResponse = components["schemas"]["ImportPreviewResponse"];
-type RecoveryKeyCreatedResponse = components["schemas"]["RecoveryKeyCreatedResponse"];
 
 const TAB_LOADING_LABELS: Record<NavTab, string> = {
   overview: "Loading portfolio & computing returns…",
@@ -305,9 +304,7 @@ export const App: React.FC = () => {
     imports,
     jobs,
     settingsSummary,
-    passkeys,
     sessions,
-    recoveryKeyStatus,
     secretNames,
     syncing,
     tabLoading,
@@ -1330,9 +1327,7 @@ export const App: React.FC = () => {
           {tab === "settings" && (
             <SettingsPage
               summary={settingsSummary}
-              passkeys={passkeys}
               sessions={sessions}
-              recoveryKeyStatus={recoveryKeyStatus}
               secretNames={secretNames}
               pans={pans}
               accounts={meta?.accounts || []}
@@ -1389,22 +1384,6 @@ export const App: React.FC = () => {
                 const res = await apiJson<{ signed_out: number }>(
                   "/api/settings/sessions/sign-out-others",
                   { method: "POST" }
-                );
-                await refreshData();
-                return res.signed_out;
-              }}
-              onCreateRecoveryKey={async () => {
-                const res = await apiJson<RecoveryKeyCreatedResponse>(
-                  "/api/settings/recovery-key",
-                  { method: "POST" }
-                );
-                await refreshData();
-                return res;
-              }}
-              onDeletePasskey={async (id) => {
-                const res = await apiJson<{ signed_out: number }>(
-                  `/api/settings/passkeys/${id}`,
-                  { method: "DELETE" }
                 );
                 await refreshData();
                 return res.signed_out;
