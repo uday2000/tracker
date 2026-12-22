@@ -60,6 +60,28 @@ jobs:
       - name: Install application dependencies
         run: uv sync --locked --no-dev
 
+      - name: Verify wheel includes all reference datasets
+        shell: pwsh
+        run: |
+          uv build --wheel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          @'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          wheels = list(Path("dist").glob("chavanni-*.whl"))
+          assert len(wheels) == 1, f"Expected one Chavanni wheel, found {wheels}"
+          required = {
+              "chavanni/data/fmv_2018_01_31.csv",
+              "chavanni/data/sgb_tranches.csv",
+          }
+          with ZipFile(wheels[0]) as wheel:
+              packaged = set(wheel.namelist())
+          missing = sorted(required - packaged)
+          assert not missing, f"Wheel is missing reference datasets: {missing}"
+          print(f"Wheel reference-data check passed: {sorted(required)}")
+          '@ | uv run python -
+
       - name: Build frontend
         shell: pwsh
         run: |
