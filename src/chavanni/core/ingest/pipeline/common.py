@@ -224,7 +224,12 @@ def _find_existing_instrument(conn: sqlite3.Connection, inst: ParsedInstrument) 
                     id
                 LIMIT 1
                 """,
-                (inst.ticker, inst.kind, inst.exchange.strip().upper(), inst.exchange.strip().upper()),
+                (
+                    inst.ticker,
+                    inst.kind,
+                    inst.exchange.strip().upper(),
+                    inst.exchange.strip().upper(),
+                ),
             ).fetchone()
         else:
             row = conn.execute(
