@@ -189,11 +189,11 @@ def test_hdfc_import_without_isin_receives_nse_bhavcopy_price_by_unique_ticker(t
         [],
         [],
         ["Entity Id : 123456"],
-        ["Trd", "Trd No.", "Order No.", "Exch", "Sett", "Sett", "Trade", "Order", "Scrip", "Buy", "Qty", "Mkt", "Mkt"],
+        [\n            "Trd", "Trd No.", "Order No.", "Exch", "Sett", "Sett", "Trade", "Order",\n            "Scrip", "Buy", "Qty", "Mkt", "Mkt",\n        ],
         ["Dt", "", "", "", "No", "Type", "Time", "Time", "Name", "/Sell", "", "Price", "Value"],
         [],
         [],
-        ["01-Jan-26", "", "", "NSE", "", "M", "10:00:00", "10:00:00", "HDFCBANK", "B", "10", "1700.00", "17000", "D", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "17000", "Cash", "N", "0"],
+        [\n            "01-Jan-26", "", "", "NSE", "", "M", "10:00:00", "10:00:00", "HDFCBANK",\n            "B", "10", "1700.00", "17000", "D", "0", "0", "0", "0", "0", "0",\n            "0", "0", "0", "0", "17000", "Cash", "N", "0",\n        ],
     ]
     raw = io.StringIO()
     zip_buf = io.BytesIO()
@@ -206,7 +206,7 @@ def test_hdfc_import_without_isin_receives_nse_bhavcopy_price_by_unique_ticker(t
         cfg,
         preview,
         statement,
-        pan_confirmations={item.account_key: "ABCDE1234F" for item in preview.unconfirmed_accounts},
+        pan_confirmations={\n            item.account_key: "ABCDE1234F" for item in preview.unconfirmed_accounts\n        },
     )
     assert result.inserted_events == 1
 
@@ -218,8 +218,8 @@ def test_hdfc_import_without_isin_receives_nse_bhavcopy_price_by_unique_ticker(t
     assert holding["exchange"] == "NSE"
 
     bhav_csv = (
-        "TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,ClsPric,PrvsClsgPric\\n"
-        "2026-12-15,2026-12-15,CM,NSE,STK,1333,INE040A01034,HDFCBANK,EQ,1792.40,1780.10\\n"
+        "TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,ClsPric,PrvsClsgPric\n"
+        "2026-12-15,2026-12-15,CM,NSE,STK,1333,INE040A01034,HDFCBANK,EQ,1792.40,1780.10\n"
     )
     with zipfile.ZipFile(zip_buf, "w") as zf:
         zf.writestr("BhavCopy_NSE_CM_0_0_0_20261215_F_0000.csv", bhav_csv)
@@ -277,8 +277,8 @@ def test_nse_bhavcopy_does_not_guess_when_no_isin_ticker_is_ambiguous(tmp_path: 
             )
 
     bhav_csv = (
-        "TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,ClsPric,PrvsClsgPric\\n"
-        "2026-12-15,2026-12-15,CM,NSE,STK,9999,INE123A01016,AMBIG,EQ,250.00,245.00\\n"
+        "TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,ClsPric,PrvsClsgPric\n"
+        "2026-12-15,2026-12-15,CM,NSE,STK,9999,INE123A01016,AMBIG,EQ,250.00,245.00\n"
     )
     zip_buf = io.BytesIO()
     with zipfile.ZipFile(zip_buf, "w") as zf:
