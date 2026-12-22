@@ -39,7 +39,6 @@ export interface SettingsPageProps {
     targetKind?: "demat" | "folio" | "separate",
     instrumentId?: number | null
   ) => Promise<void>;
-  /** Resolves to how many other sessions were signed out with the passkey. */
   onSignOutSession: (id: number) => Promise<void>;
   /** Resolves to how many sessions were signed out. */
   onSignOutOtherSessions: () => Promise<number>;
@@ -50,7 +49,6 @@ export interface SettingsPageProps {
   onRestoreIgnoredInstrument: (instrumentId: number) => Promise<void>;
   onRunBackup: () => Promise<void>;
   onResetNotes: () => Promise<void>;
-  onRefresh: () => Promise<void>;
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
