@@ -1,4 +1,4 @@
-"""Tests for Web API security/auth, recovery scope, and portfolio endpoints."""
+"""Tests for username/password Web API security and portfolio endpoints."""
 
 from __future__ import annotations
 
@@ -11,12 +11,6 @@ from chavanni.core.db.connect import connect_rw
 from chavanni.core.db.migrate import migrate
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.web.app import create_app
-from chavanni.web.auth import (
-    _generate_recovery_key,
-    create_session,
-    issue_bootstrap_token,
-    session_cookie_name,
-)
 
 
 def test_web_auth_boundaries_and_portfolio_endpoints(tmp_path: Path) -> None:
@@ -25,13 +19,6 @@ def test_web_auth_boundaries_and_portfolio_endpoints(tmp_path: Path) -> None:
     migrate(cfg.db_path)
     conn = connect_rw(cfg.db_path)
     seed_demo_data(conn)
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-        rec_key = _generate_recovery_key(conn)
-        conn.execute("COMMIT")
-    tok = issue_bootstrap_token(conn)
-    assert len(tok) > 10
-    sess = create_session(conn, scope="full")
     conn.close()
 
     app = create_app(cfg)
@@ -47,22 +34,22 @@ def test_web_auth_boundaries_and_portfolio_endpoints(tmp_path: Path) -> None:
     assert client.get("/api/holdings").status_code == 401
     assert client.get("/api/gains?fy=2026-27&pan_id=p123456789012").status_code == 401
 
-    # Recovery key creates passkey_recovery_only session that cannot read portfolio data
-    r_rec = client.post("/api/auth/recovery/login", json={"recovery_key": rec_key})
-    assert r_rec.status_code == 200
-    assert r_rec.json()["scope"] == "passkey_recovery_only"
-    assert client.get("/api/overview").status_code == 403
+    # First-run owner setup creates a full authenticated browser session.
+    setup = client.post(
+        "/api/auth/setup",
+        json={"username": "owner", "password": "a-long-owner-password-123"},
+        headers={"Origin": "https://localhost"},
+    )
+    assert setup.status_code == 200, setup.text
+    assert client.get("/api/auth/status").json()["authenticated"] is True
 
-    # Origin header CSRF check blocks foreign origins
+    # Origin header CSRF check blocks foreign origins.
     r_bad_origin = client.post(
         "/api/auth/logout",
         headers={"Origin": "https://evil.example.com"},
     )
     assert r_bad_origin.status_code == 403
 
-    # Full session cookie unlocks all endpoints
-    client.cookies.clear()
-    client.cookies.set(session_cookie_name(cfg), sess.session_id)
     ov = client.get("/api/overview")
     assert ov.status_code == 200
     ov_json = ov.json()
