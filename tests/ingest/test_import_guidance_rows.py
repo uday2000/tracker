@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from chavanni.core.ingest.file_guidance import inspect_file
+from chavanni.core.ingest.models import ParsedInstrument
 from chavanni.core.ingest.pipeline import (
     commit_import,
     commit_reread_import,
@@ -19,7 +20,6 @@ from chavanni.core.ingest.pipeline import (
     reread_import_preview,
     reverse_import,
 )
-from chavanni.core.ingest.models import ParsedInstrument
 from chavanni.core.ingest.pipeline.common import _find_existing_instrument
 from chavanni.core.ingest.pipeline.preview import _holding_change_notices
 from chavanni.core.ledger.mutations import delete_events, edit_event, remove_instrument_events
