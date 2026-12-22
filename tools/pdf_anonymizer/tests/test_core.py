@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import fitz
+import pymupdf as fitz
 import pytest
 
 from core import Redaction, inspect_pdf, redact_pdf
