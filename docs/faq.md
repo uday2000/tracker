@@ -10,7 +10,7 @@ WebAuthn only allows `localhost` or a domain name as the relying party, never an
 
 ### The bootstrap token expired or I'm locked out of recovery login.
 
-Run `uv run chavanni auth bootstrap` (or `Chavanni.exe auth bootstrap` with the portable bundle; inside Docker: `docker compose exec web chavanni auth bootstrap`) for a new 15-minute token. If the app is rate-limiting sign-in attempts, the owner can still get in from a host shell with `uv run chavanni auth create-session` (or restart the web server).
+Run `uv run chavanni auth bootstrap` (or `Chavanni.exe auth bootstrap` with the portable bundle) for a new 15-minute token. If the app is rate-limiting sign-in attempts, the owner can still get in from a host shell with `uv run chavanni auth create-session` (or restart the web server).
 
 ### Passkeys stopped working after a hostname change or restore.
 
