@@ -63,6 +63,6 @@ The ledger is the source for holdings, FIFO lots, realized gains, income, tax sc
 
 ## Windows packaging
 
-The Windows portable bundle freezes the Python application and its dependencies and includes the compiled frontend. It does not bundle Python, Node.js, uv, pnpm, Docker, Chromium or Playwright on the target machine. The user opens the app in an already-installed browser. The CLI remains available inside the same executable for setup and maintenance.
+The Windows portable bundle freezes the Python application and its dependencies and includes the compiled frontend. It does not bundle Python, Node.js, uv, pnpm, Chromium or Playwright on the target machine. The user opens the app in an already-installed browser. The CLI remains available inside the same executable for setup and maintenance.
 
 See [Getting started](getting-started.md), [CLI](cli.md) and [Operations](operations.md) for the practical workflows.
