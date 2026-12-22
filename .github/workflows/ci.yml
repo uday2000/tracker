@@ -122,6 +122,16 @@ jobs:
         run: pnpm --dir frontend build
       - name: Check first-page JavaScript size
         run: node scripts/check_frontend_size.mjs
+      # Playwright fixtures launch the Python app and run CLI migrations/seeding.
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.15"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install Python dependencies for browser tests
+        run: uv sync --locked
       - name: Run browser tests
         run: pnpm --dir frontend exec playwright test
 
