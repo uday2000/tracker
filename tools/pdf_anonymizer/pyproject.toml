@@ -1,0 +1,27 @@
+[project]
+name = "chavanni-pdf-anonymizer"
+version = "0.1.0"
+description = "Local desktop utility for permanently redacting CAS PDF test fixtures"
+requires-python = ">=3.12"
+dependencies = ["PyMuPDF>=1.24.0", "PySide6>=6.8.0", "chavanni"]
+
+[tool.uv.sources]
+chavanni = { path = "../..", editable = true }
+
+[dependency-groups]
+dev = ["pytest>=8.3.0", "ruff>=0.9.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.uv]
+package = false
