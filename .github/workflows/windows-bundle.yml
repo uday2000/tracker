@@ -78,6 +78,7 @@ jobs:
             --paths src `
             --add-data "src/chavanni/web/static;chavanni/web/static" `
             --add-data "src/chavanni/core/db/migrations;chavanni/core/db/migrations" `
+            --add-data "src/chavanni/core/sgb_tranches.csv;chavanni/core" `
             --collect-all casparser `
             --collect-all casparser_isin `
             --collect-all webauthn `
@@ -87,6 +88,9 @@ jobs:
       - name: Smoke-test the packaged executable from a fresh data directory
         shell: pwsh
         run: |
+          $sgbTable = Get-ChildItem dist/Chavanni -Recurse -Filter sgb_tranches.csv | Select-Object -First 1
+          if (-not $sgbTable) { throw "The frozen bundle is missing chavanni/core/sgb_tranches.csv." }
+
           $smokeRoot = Join-Path $env:RUNNER_TEMP "chavanni-bundle-smoke"
           $env:CHAVANNI_DATA_DIR = Join-Path $smokeRoot "data"
           $env:CHAVANNI_CONFIG_DIR = Join-Path $smokeRoot "config"
