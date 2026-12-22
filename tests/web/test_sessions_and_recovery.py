@@ -1,4 +1,4 @@
-"""Hashed sessions, session management and recovery-key regeneration (issue #31)."""
+"""Hashed sessions and session management (issue #31)."""
 
 from __future__ import annotations
 
@@ -17,12 +17,9 @@ from chavanni.core.db.migrate import migrate
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.web.app import create_app
 from chavanni.web.auth import (
-    _generate_recovery_key,
     create_session,
     list_sessions,
-    recovery_key_status,
     session_cookie_name,
-    verify_recovery_key,
 )
 
 HDRS = {"Origin": "https://localhost"}
@@ -167,83 +164,16 @@ def test_sign_out_all_other_sessions(env) -> None:
     assert len(c.get("/api/settings/sessions").json()) == 1
 
 
-def test_session_management_needs_a_full_session_and_a_same_origin_request(env) -> None:
+def test_session_management_requires_authentication_and_same_origin(env) -> None:
     cfg, conn, app = env
     assert _client(app, cfg, None).get("/api/settings/sessions").status_code == 401
-    rec = create_session(conn, scope="passkey_recovery_only")
-    rc = _client(app, cfg, rec.session_id)
-    assert rc.get("/api/settings/sessions").status_code == 403
-    assert rc.post("/api/settings/sessions/sign-out-others", headers=HDRS).status_code == 403
-    assert rc.post("/api/settings/recovery-key", headers=HDRS).status_code == 403
 
     full = create_session(conn, scope="full")
-    fc = _client(app, cfg, full.session_id)
-    assert fc.post("/api/settings/sessions/sign-out-others").status_code == 403  # no Origin/Referer
-    assert fc.post("/api/settings/recovery-key").status_code == 403
-
-
-def test_new_recovery_key_replaces_the_old_one(env) -> None:
-    cfg, conn, app = env
-    with write_tx(conn):
-        old_key = _generate_recovery_key(conn)
-    sess = create_session(conn, scope="full")
-    c = _client(app, cfg, sess.session_id)
-
-    status = c.get("/api/settings/recovery-key").json()
-    assert status["active"] is True
-
-    r = c.post("/api/settings/recovery-key", headers=HDRS)
-    assert r.status_code == 200
-    new_key = r.json()["recovery_key"]
-    assert new_key and new_key != old_key
-    assert "no-store" in r.headers["cache-control"]
-
-    assert verify_recovery_key(conn, old_key) is False
-    assert verify_recovery_key(conn, new_key) is True
-    unused = conn.execute("SELECT count(*) FROM recovery_keys WHERE used_at IS NULL").fetchone()[0]
-    assert unused == 0  # the new key was just used
-
-
-def test_recovery_key_can_be_regenerated_after_it_was_used(env) -> None:
-    cfg, conn, app = env
-    with write_tx(conn):
-        key = _generate_recovery_key(conn)
-    assert verify_recovery_key(conn, key) is True  # signing in with it uses it up
-    sess = create_session(conn, scope="full")
-    c = _client(app, cfg, sess.session_id)
-
-    assert c.get("/api/settings/recovery-key").json()["active"] is False
-    new_key = c.post("/api/settings/recovery-key", headers=HDRS).json()["recovery_key"]
-    assert c.get("/api/settings/recovery-key").json()["active"] is True
-    # Exactly one unused key, and it is the new one.
-    assert conn.execute("SELECT count(*) FROM recovery_keys WHERE used_at IS NULL").fetchone()[0] == 1
-    assert verify_recovery_key(conn, key) is False
-    assert verify_recovery_key(conn, new_key) is True
-
-
-def test_recovery_key_is_stored_hashed(env) -> None:
-    cfg, conn, app = env
-    sess = create_session(conn, scope="full")
-    c = _client(app, cfg, sess.session_id)
-    key = c.post("/api/settings/recovery-key", headers=HDRS).json()["recovery_key"]
-    compact = key.replace("-", "")
-    assert all(compact not in cell and key not in cell for cell in _all_cells(conn, "recovery_keys"))
-
-
-def test_recovery_key_status_never_contradicts_itself(env) -> None:
-    cfg, conn, _app = env
-    with write_tx(conn):
-        older_key = _generate_recovery_key(conn)
-        newer_key = _generate_recovery_key(conn)
-    assert verify_recovery_key(conn, newer_key) is True
-    status = recovery_key_status(conn)
-    assert status["active"] is True
-    assert status["used_at"] is None
-    assert status["created_at"] is not None
-    assert verify_recovery_key(conn, older_key) is True
-    status = recovery_key_status(conn)
-    assert status["active"] is False
-    assert status["used_at"] is not None
+    client = _client(app, cfg, full.session_id)
+    assert client.post("/api/settings/sessions/sign-out-others").status_code == 403
+    assert client.post(
+        "/api/settings/sessions/sign-out-others", headers=HDRS
+    ).status_code == 200
 
 
 def test_session_expiry_boundary_is_consistent(env, monkeypatch: pytest.MonkeyPatch) -> None:

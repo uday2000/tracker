@@ -24,9 +24,7 @@ type JobRunDto = components["schemas"]["JobRunDto"];
 type IncomeResponse = components["schemas"]["IncomeResponse"];
 type TaxLabelsResponse = components["schemas"]["TaxLabelsResponse"];
 type SettingsSummaryResponse = components["schemas"]["SettingsSummaryResponse"];
-type PasskeyDto = components["schemas"]["PasskeyDto"];
 type SessionDto = components["schemas"]["SessionDto"];
-type RecoveryKeyStatusDto = components["schemas"]["RecoveryKeyStatusDto"];
 type DataHealthResponse = components["schemas"]["DataHealthResponse"];
 
 type TabPayload =
@@ -62,11 +60,9 @@ type TabPayload =
   | {
       tab: "settings";
       settingsSummary: SettingsSummaryResponse;
-      passkeys: PasskeyDto[];
       secretNames: string[];
       jobs: JobRunDto[];
       sessions: SessionDto[];
-      recoveryKeyStatus: RecoveryKeyStatusDto;
     };
 
 interface CacheEntry {
@@ -226,22 +222,18 @@ async function fetchTabPayload(
     );
     return { tab: "overlap", data: ltRes };
   }
-  const [setSum, pkList, secList, jobList, sessList, recStatus] = await Promise.all([
+  const [setSum, secList, jobList, sessList] = await Promise.all([
     apiJson<SettingsSummaryResponse>("/api/settings/summary", reqInit),
-    apiJson<PasskeyDto[]>("/api/settings/passkeys", reqInit),
     apiJson<string[]>("/api/settings/secrets", reqInit),
     apiJson<JobRunDto[]>("/api/jobs", reqInit),
     apiJson<SessionDto[]>("/api/settings/sessions", reqInit),
-    apiJson<RecoveryKeyStatusDto>("/api/settings/recovery-key", reqInit),
   ]);
   return {
     tab: "settings",
     settingsSummary: setSum,
-    passkeys: pkList,
     secretNames: secList,
     jobs: jobList,
     sessions: sessList,
-    recoveryKeyStatus: recStatus,
   };
 }
 
@@ -290,9 +282,7 @@ export function useLedgerData({
   const [imports, setImports] = useState<ImportFileDto[]>([]);
   const [jobs, setJobs] = useState<JobRunDto[]>([]);
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummaryResponse | null>(null);
-  const [passkeys, setPasskeys] = useState<PasskeyDto[]>([]);
   const [sessions, setSessions] = useState<SessionDto[]>([]);
-  const [recoveryKeyStatus, setRecoveryKeyStatus] = useState<RecoveryKeyStatusDto | null>(null);
   const [secretNames, setSecretNames] = useState<string[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [prefetchAllowedByViewport, setPrefetchAllowedByViewport] = useState(() =>
@@ -421,11 +411,9 @@ export function useLedgerData({
           break;
         case "settings":
           setSettingsSummary(payload.settingsSummary);
-          setPasskeys(payload.passkeys);
           setSecretNames(payload.secretNames);
           setJobs(payload.jobs);
           setSessions(payload.sessions);
-          setRecoveryKeyStatus(payload.recoveryKeyStatus);
           break;
       }
       setLoadedScopes((prev) => (prev[targetTab] === scope ? prev : { ...prev, [targetTab]: scope }));
@@ -1147,9 +1135,7 @@ export function useLedgerData({
     setImports([]);
     setJobs([]);
     setSettingsSummary(null);
-    setPasskeys([]);
     setSessions([]);
-    setRecoveryKeyStatus(null);
     setSecretNames([]);
   }, []);
   resetDataRef.current = resetData;
@@ -1398,9 +1384,7 @@ export function useLedgerData({
   let shownImports = imports;
   let shownJobs = jobs;
   let shownSettingsSummary = settingsSummary;
-  let shownPasskeys = passkeys;
   let shownSessions = sessions;
-  let shownRecoveryKeyStatus = recoveryKeyStatus;
   let shownSecretNames = secretNames;
   if (activePayload) {
     switch (activePayload.tab) {
@@ -1436,11 +1420,9 @@ export function useLedgerData({
         break;
       case "settings":
         shownSettingsSummary = activePayload.settingsSummary;
-        shownPasskeys = activePayload.passkeys;
         shownSecretNames = activePayload.secretNames;
         shownJobs = activePayload.jobs;
         shownSessions = activePayload.sessions;
-        shownRecoveryKeyStatus = activePayload.recoveryKeyStatus;
         break;
     }
   }
@@ -1462,9 +1444,7 @@ export function useLedgerData({
     shownImports = [];
     shownJobs = [];
     shownSettingsSummary = null;
-    shownPasskeys = [];
     shownSessions = [];
-    shownRecoveryKeyStatus = null;
     shownSecretNames = [];
   }
 
@@ -1487,9 +1467,7 @@ export function useLedgerData({
     imports: shownImports,
     jobs: shownJobs,
     settingsSummary: shownSettingsSummary,
-    passkeys: shownPasskeys,
     sessions: shownSessions,
-    recoveryKeyStatus: shownRecoveryKeyStatus,
     secretNames: shownSecretNames,
     syncing,
     tabLoading: modeChanged ? false : tabLoading,

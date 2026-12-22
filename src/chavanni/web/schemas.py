@@ -97,37 +97,14 @@ class AuthStatusResponse(BaseModel):
         default="real",
         description="Which data set the web app is showing: real or sample.",
     )
-    has_passkeys: bool
-    rp_id: str | None = Field(
-        default=None,
-        description="WebAuthn RP ID for this host; null when passkeys cannot be used here.",
-    )
-    passkey_count: int = 0
-    webauthn_error: str | None = Field(
-        default=None,
-        description="Why passkey registration and sign-in are unavailable on this host, if they are.",
+    owner_setup_required: bool = Field(
+        default=False, description="True until the single owner username and password are created."
     )
 
 
-class RecoveryLoginRequest(BaseModel):
-    recovery_key: str
-
-
-class RegisterOptionsRequest(BaseModel):
-    bootstrap_token: str | None = None
-    label: str = "Primary Passkey"
-
-
-class RegisterVerifyRequest(BaseModel):
-    challenge_id: str
-    credential: dict[str, Any]
-    bootstrap_token: str | None = None
-    label: str = "Primary Passkey"
-
-
-class LoginVerifyRequest(BaseModel):
-    challenge_id: str
-    credential: dict[str, Any]
+class OwnerCredentialsRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=1, max_length=1024)
 
 
 class PanDto(BaseModel):
@@ -2732,24 +2709,6 @@ class SessionDto(BaseModel):
 
 class SignOutOthersResponse(BaseModel):
     signed_out: int
-
-
-class RecoveryKeyStatusDto(BaseModel):
-    active: bool
-    created_at: str | None
-    used_at: str | None
-
-
-class RecoveryKeyCreatedResponse(BaseModel):
-    recovery_key: str
-    created_at: str
-
-
-class PasskeyDto(BaseModel):
-    id: int
-    label: str
-    created_at: str
-    last_used_at: str | None
 
 
 class SecretSetRequest(BaseModel):

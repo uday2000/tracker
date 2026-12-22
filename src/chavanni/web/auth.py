@@ -801,3 +801,60 @@ def complete_authentication(
     sess = create_session(conn, scope="full", user_agent=request.headers.get("user-agent"))
     set_session_cookie(response, config, sess)
     return {"authenticated": True}
+
+
+# Single-owner username/password authentication. Passwords are never stored in plaintext.
+OWNER_PASSWORD_MIN_LENGTH = 12
+_OWNER_DUMMY_SALT = b"chavanni-owner-login-dummy"
+
+
+def owner_setup_required(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT 1 FROM owner_credentials LIMIT 1").fetchone() is None
+
+
+def _owner_password_digest(password: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
+
+
+def create_owner_credentials(conn: sqlite3.Connection, username: str, password: str) -> str:
+    """Create the one permitted owner account; returns its normalized username."""
+    normalized = username.strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,63}", normalized):
+        raise HTTPException(
+            status_code=422,
+            detail="Username must be 3–64 characters: letters, numbers, dots, underscores or hyphens.",
+        )
+    if len(password) < OWNER_PASSWORD_MIN_LENGTH or len(password) > 1024:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Password must be between {OWNER_PASSWORD_MIN_LENGTH} and 1024 characters.",
+        )
+    salt = os.urandom(16)
+    digest = _owner_password_digest(password, salt)
+    now = datetime.now(UTC).isoformat()
+    with write_tx(conn):
+        if not owner_setup_required(conn):
+            raise HTTPException(status_code=409, detail="Owner account is already configured.")
+        conn.execute(
+            "INSERT INTO owner_credentials (username, password_hash, salt, created_at) VALUES (?, ?, ?, ?)",
+            (normalized, digest, salt, now),
+        )
+    return normalized
+
+
+def verify_owner_credentials(conn: sqlite3.Connection, username: str, password: str) -> bool:
+    """Verify the sole owner account with a constant-time digest comparison."""
+    normalized = username.strip().lower()[:64]
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,63}", normalized):
+        _owner_password_digest(password[:1024], _OWNER_DUMMY_SALT)
+        return False
+    row = conn.execute(
+        "SELECT username, password_hash, salt FROM owner_credentials LIMIT 1"
+    ).fetchone()
+    salt = bytes(row["salt"]) if row is not None else _OWNER_DUMMY_SALT
+    digest = _owner_password_digest(password[:1024], salt)
+    if row is None:
+        return False
+    return hmac.compare_digest(normalized, str(row["username"])) and hmac.compare_digest(
+        digest, bytes(row["password_hash"])
+    )

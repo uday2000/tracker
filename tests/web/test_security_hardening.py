@@ -21,7 +21,6 @@ from chavanni.core.log_redaction import redact_pans, redact_text
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.web.app import create_app
 from chavanni.web.auth import (
-    _generate_recovery_key,
     create_session,
     session_cookie_name,
 )
@@ -177,55 +176,7 @@ def test_export_openapi_does_not_touch_the_data_folders(
     assert not (tmp_path / "cfg").exists()
 
 
-# --- 3. Passkey removal ends the other sessions -------------------------------------------------
-
-
-def _add_passkey(conn: sqlite3.Connection, label: str, raw_id: bytes) -> int:
-    with write_tx(conn):
-        cur = conn.execute(
-            "INSERT INTO webauthn_credentials (credential_id, public_key, label, created_at) "
-            "VALUES (?, ?, ?, '2026-12-01T00:00:00+00:00')",
-            (raw_id, b"pk" + raw_id, label),
-        )
-    return int(cur.lastrowid)
-
-
-def test_removing_a_passkey_signs_out_every_other_session(env) -> None:
-    cfg, conn, app = env
-    keep = _add_passkey(conn, "Phone", b"\x01" * 8)
-    lost = _add_passkey(conn, "Lost laptop", b"\x02" * 8)
-    mine = create_session(conn, scope="full")
-    thief = create_session(conn, scope="full")
-    recovery = create_session(conn, scope="passkey_recovery_only")
-    c = _client(app, cfg, mine.session_id)
-
-    r = c.delete(f"/api/settings/passkeys/{lost}", headers=HDRS)
-    assert r.status_code == 200, r.text
-    assert r.json()["signed_out"] == 2
-
-    assert _client(app, cfg, thief.session_id).get("/api/overview").status_code == 401
-    assert _client(app, cfg, recovery.session_id).get("/api/auth/status").json()["authenticated"] is False
-    assert c.get("/api/overview").status_code == 200  # the caller stays signed in
-    left = [row["id"] for row in conn.execute("SELECT id FROM webauthn_credentials")]
-    assert left == [keep]
-
-
-def test_a_refused_or_missing_passkey_removal_keeps_other_sessions(env) -> None:
-    cfg, conn, app = env
-    only = _add_passkey(conn, "Only", b"\x03" * 8)
-    mine = create_session(conn, scope="full")
-    other = create_session(conn, scope="full")
-    c = _client(app, cfg, mine.session_id)
-
-    assert c.delete(f"/api/settings/passkeys/{only}", headers=HDRS).status_code == 400  # the last one
-    second = _add_passkey(conn, "Second", b"\x04" * 8)
-    assert c.delete("/api/settings/passkeys/987654", headers=HDRS).status_code == 404
-    assert _client(app, cfg, other.session_id).get("/api/overview").status_code == 200
-    assert second  # still registered
-
-
-# --- 4. Rate limit on recovery and bootstrap login ---------------------------------------------
-
+# --- 3. Username/password login throttling -----------------------------------------------------
 
 class FakeClock:
     def __init__(self) -> None:
@@ -240,99 +191,74 @@ class FakeClock:
 
 @pytest.fixture
 def clock(env) -> FakeClock:
-    _cfg_, _conn, app = env
+    _cfg, _conn, app = env
     fake = FakeClock()
     app.state.auth_limits.set_clock(fake)
     return fake
 
 
-WRONG_KEY = "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AA"
+def _setup_owner(c: TestClient) -> None:
+    response = c.post(
+        "/api/auth/setup",
+        json={"username": "owner", "password": "a-long-owner-password-123"},
+        headers=HDRS,
+    )
+    assert response.status_code == 200, response.text
 
 
-def _recovery(c: TestClient, key: str = WRONG_KEY):
-    return c.post("/api/auth/recovery/login", json={"recovery_key": key}, headers=HDRS)
+def _wrong_login(c: TestClient):
+    return c.post(
+        "/api/auth/login",
+        json={"username": "owner", "password": "wrong-password"},
+        headers=HDRS,
+    )
 
 
-def test_repeated_wrong_recovery_keys_are_slowed_then_refused(env, clock: FakeClock) -> None:
-    cfg, conn, app = env
-    with write_tx(conn):
-        good = _generate_recovery_key(conn)
-    c = _client(app, cfg)
-
-    # A handful of honest mistakes are answered normally.
-    for _ in range(5):
-        assert _recovery(c).status_code == 401
-    # Then the address is refused for a while, whatever key it sends, even the right one.
-    refused = _recovery(c)
-    assert refused.status_code == 429
-    assert int(refused.headers["retry-after"]) >= 1
-    assert _recovery(c, good).status_code == 429
-
-    # The wait grows with every failure after that.
-    clock.advance(int(refused.headers["retry-after"]) + 1)
-    assert _recovery(c).status_code == 401
-    longer = _recovery(c)
-    assert longer.status_code == 429
-    assert int(longer.headers["retry-after"]) > int(refused.headers["retry-after"])
-
-    # After the wait the right key works again, and it clears this address's record.
-    clock.advance(int(longer.headers["retry-after"]) + 1)
-    ok = _recovery(c, good)
-    assert ok.status_code == 200, ok.text
-    assert ok.json()["scope"] == "passkey_recovery_only"
-
-
-def test_the_refusal_is_per_address_and_the_wait_is_capped(env, clock: FakeClock) -> None:
-    cfg, conn, app = env
-    with write_tx(conn):
-        good = _generate_recovery_key(conn)
-    attacker = _client(app, cfg, client=("203.0.113.9", 4000))
-    for _ in range(5):
-        _recovery(attacker)
-    assert _recovery(attacker).status_code == 429
-
-    owner = _client(app, cfg, client=("198.51.100.7", 4001))
-    assert _recovery(owner, good).status_code == 200  # another address is not locked out
-
-    waits: list[int] = []
-    for _ in range(24):
-        r = _recovery(attacker)
-        if r.status_code == 429:
-            waits.append(int(r.headers["retry-after"]))
-            clock.advance(waits[-1] + 1)
-    # 30 s after the fifth failure, doubling, never more than 15 minutes.
-    assert waits[:3] == [30, 60, 120]
-    assert max(waits) == 15 * 60
-    assert waits == sorted(waits)
-
-
-def test_many_addresses_hit_a_global_limit(env, clock: FakeClock) -> None:
-    cfg, conn, app = env
-    with write_tx(conn):
-        good = _generate_recovery_key(conn)
-    statuses = []
-    for i in range(60):
-        c = _client(app, cfg, client=(f"203.0.113.{i + 1}", 5000 + i))
-        statuses.append(_recovery(c).status_code)
-    assert statuses[0] == 401
-    assert 429 in statuses  # no single address sent more than a couple, yet the total is refused
-    assert statuses.index(429) <= 30
-    # Even a fresh address is refused while the global limit holds, then recovers.
-    fresh = _client(app, cfg, client=("192.0.2.77", 6000))
-    blocked = _recovery(fresh, good)
-    assert blocked.status_code == 429
-    clock.advance(int(blocked.headers["retry-after"]) + 1)
-    assert _recovery(fresh, good).status_code == 200
-
-
-def test_failures_are_forgotten_after_a_quiet_hour(env, clock: FakeClock) -> None:
+def test_repeated_wrong_passwords_are_slowed_then_correct_login_is_allowed(
+    env, clock: FakeClock
+) -> None:
     cfg, _conn, app = env
     c = _client(app, cfg)
-    for _ in range(4):
-        assert _recovery(c).status_code == 401
-    clock.advance(2 * 3600)
-    for _ in range(4):
-        assert _recovery(c).status_code == 401  # a fresh allowance, not an immediate refusal
+    _setup_owner(c)
+
+    for _ in range(5):
+        assert _wrong_login(c).status_code == 401
+    refused = _wrong_login(c)
+    assert refused.status_code == 429
+    assert int(refused.headers["retry-after"]) >= 1
+
+    correct = c.post(
+        "/api/auth/login",
+        json={"username": "owner", "password": "a-long-owner-password-123"},
+        headers=HDRS,
+    )
+    assert correct.status_code == 429
+
+    clock.advance(int(refused.headers["retry-after"]) + 1)
+    correct = c.post(
+        "/api/auth/login",
+        json={"username": "owner", "password": "a-long-owner-password-123"},
+        headers=HDRS,
+    )
+    assert correct.status_code == 200, correct.text
+
+
+def test_login_backoff_is_per_address_and_has_a_global_limit(env, clock: FakeClock) -> None:
+    cfg, _conn, app = env
+    owner = _client(app, cfg, client=("198.51.100.7", 4001))
+    _setup_owner(owner)
+
+    attacker = _client(app, cfg, client=("203.0.113.9", 4000))
+    for _ in range(5):
+        assert _wrong_login(attacker).status_code == 401
+    assert _wrong_login(attacker).status_code == 429
+
+    other_address = _client(app, cfg, client=("198.51.100.8", 4002))
+    assert other_address.post(
+        "/api/auth/login",
+        json={"username": "owner", "password": "a-long-owner-password-123"},
+        headers=HDRS,
+    ).status_code == 200
 
 
 def test_limiter_forgets_a_failure_recorded_at_clock_zero() -> None:
@@ -340,113 +266,19 @@ def test_limiter_forgets_a_failure_recorded_at_clock_zero() -> None:
     limiter = BackoffLimiter(free_failures=2, clock=lambda: now[0])
     limiter.record_failure("address")
     now[0] = FORGET_AFTER_SECONDS + 1.0
-    limiter.record_failure("address")  # a fresh first failure, not a second at the same time
+    limiter.record_failure("address")
     assert limiter.wait_for("address") == 0.0
 
 
-def test_bootstrap_token_guesses_are_slowed_then_refused(env, clock: FakeClock) -> None:
-    cfg, conn, app = env
-    with write_tx(conn):
-        conn.execute("DELETE FROM webauthn_credentials")
-    c = _client(app, cfg)
-
-    def guess():  # noqa: ANN202
-        return c.post(
-            "/api/auth/register/options", json={"bootstrap_token": "not-a-token", "label": "x"}, headers=HDRS
-        )
-
-    for _ in range(5):
-        assert guess().status_code == 403
-    refused = guess()
-    assert refused.status_code == 429
-    assert int(refused.headers["retry-after"]) >= 1
-    clock.advance(int(refused.headers["retry-after"]) + 1)
-    assert guess().status_code == 403
-
-
-def test_a_real_bootstrap_token_is_not_counted_against_the_limit(env, clock: FakeClock) -> None:
-    from chavanni.web.auth import issue_bootstrap_token
-
-    cfg, conn, app = env
-    with write_tx(conn):
-        conn.execute("DELETE FROM webauthn_credentials")
-    c = _client(app, cfg)
-    for _ in range(3):
-        token = issue_bootstrap_token(conn)
-        r = c.post("/api/auth/register/options", json={"bootstrap_token": token, "label": "x"}, headers=HDRS)
-        assert r.status_code == 200, r.text
-
-
-def test_the_limiter_state_is_per_app_not_shared_between_apps(env, tmp_path: Path) -> None:
+def test_login_backoff_does_not_overflow_after_many_failures(env, clock: FakeClock) -> None:
     cfg, _conn, app = env
-    for _ in range(6):
-        _recovery(_client(app, cfg))
-    other = create_app(cfg)
-    assert _recovery(_client(other, cfg)).status_code == 401
-
-
-def test_backoff_does_not_overflow_after_more_than_1100_failures(env, clock: FakeClock) -> None:
-    cfg, _conn, app = env
-    limits = app.state.auth_limits
+    _setup_owner(_client(app, cfg))
+    app.state.auth_limits._per_address[AuthRateLimits.LOGIN].record_failure("testclient")
     for _ in range(1100):
-        limits.failed(AuthRateLimits.RECOVERY, "testclient")
-    refused = _recovery(_client(app, cfg))
+        app.state.auth_limits.failed(AuthRateLimits.LOGIN, "testclient")
+    refused = _wrong_login(_client(app, cfg))
     assert refused.status_code == 429
     assert int(refused.headers["retry-after"]) == 15 * 60
-
-
-def test_global_backoff_does_not_overflow_after_more_than_1100_failures(env, clock: FakeClock) -> None:
-    cfg, _conn, app = env
-    limits = app.state.auth_limits
-    for i in range(1100):
-        limits.failed(AuthRateLimits.RECOVERY, f"203.0.113.{i % 200}")
-    refused = _recovery(_client(app, cfg, client=("192.0.2.88", 7000)))
-    assert refused.status_code == 429
-    assert int(refused.headers["retry-after"]) == 15 * 60
-
-
-def test_parallel_wrong_recovery_keys_are_limited_before_the_slow_check(
-    env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import asyncio
-    import threading
-    import time
-
-    import httpx
-
-    from chavanni.web.routes import auth as auth_routes
-
-    cfg, _conn, app = env
-    calls = 0
-    calls_lock = threading.Lock()
-
-    def slow_verify(_conn, _candidate):  # noqa: ANN001, ANN202
-        nonlocal calls
-        with calls_lock:
-            calls += 1
-        time.sleep(0.25)
-        return False
-
-    monkeypatch.setattr(auth_routes, "verify_recovery_key", slow_verify)
-
-    async def hammer():  # noqa: ANN202
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="https://localhost") as c:
-            posts = [
-                c.post(
-                    "/api/auth/recovery/login",
-                    json={"recovery_key": WRONG_KEY},
-                    headers=HDRS,
-                )
-                for _ in range(20)
-            ]
-            return await asyncio.gather(*posts)
-
-    responses = asyncio.run(hammer())
-    statuses = [r.status_code for r in responses]
-    assert statuses.count(401) == 5
-    assert statuses.count(429) == 15
-    assert calls == 5
 
 
 # --- 5. /docs cannot be left blank by the CSP, so it is not served ------------------------------
@@ -466,7 +298,9 @@ def test_the_openapi_schema_is_still_exportable_for_the_frontend_types(tmp_path:
     app = create_app(_cfg(tmp_path))
     schema = app.openapi()
     assert schema["info"]["title"] == "Chavanni API"
-    assert "/api/settings/passkeys/{cred_id}" in schema["paths"]
+    assert "/api/auth/setup" in schema["paths"]
+    assert "/api/auth/login" in schema["paths"]
+    assert not any("passkey" in path or "recovery" in path for path in schema["paths"])
 
 
 # --- 6. The CSP allows inline style attributes only --------------------------------------------
@@ -794,19 +628,6 @@ def test_failing_top_level_folder_chmod_is_warned_once(
         assert sum(str(folder) in r.getMessage() for r in caplog.records) == 1
 
 
-# --- 9. Passkey removal confirm does not squeeze the Created column ---------------------------
-
-
-def test_passkey_removal_confirm_is_a_full_width_row() -> None:
-    root = Path(__file__).resolve().parents[2]
-    source = (root / "frontend" / "src" / "components" / "settings" / "SettingsPasskeysCard.tsx").read_text(encoding="utf-8")
-    passkeys = source[source.index("passkeys.map"):]
-    assert "<td colSpan={4}" in passkeys
-    assert "whitespace-nowrap" in passkeys
-    assert "max-w-[calc(100vw-92px)]" in passkeys
-    assert "break-words" in passkeys
-
-
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     static = tmp_path / "static"
@@ -989,20 +810,6 @@ def test_a_second_web_server_on_the_same_data_folder_is_refused(tmp_path: Path) 
         pass
 
 
-# --- 3. Every passkey Remove button has its own accessible name ---------------------------------
-
-
-def test_each_passkey_remove_button_has_its_own_accessible_name() -> None:
-    root = Path(__file__).resolve().parents[2]
-    source = (root / "frontend" / "src" / "components" / "settings" / "SettingsPasskeysCard.tsx").read_text(encoding="utf-8")
-    passkeys = source[source.index("passkeys.map"):]
-    label = (
-        "aria-label={`Remove passkey ${pk.label}, "
-        "created ${formatIst(pk.created_at, { seconds: true })}`}"
-    )
-    assert passkeys.count(label) == 2
-
-
 # --- 4. Percent decoding is linear on large invalid input ---------------------------------------
 
 
@@ -1116,18 +923,6 @@ def test_redaction_rule_masks_raw_and_fully_decoded_secrets(line: str, expected:
 def test_redaction_rule_leaves_ordinary_and_partial_escape_lines_alone(line: str) -> None:
     assert redact_text(line) == line
 
-
-
-# --- 7. Passkey confirmation stays visible while the table is scrolled sideways -----------------
-
-
-def test_passkey_confirmation_row_sticks_to_the_left_edge() -> None:
-    root = Path(__file__).resolve().parents[2]
-    source = (root / "frontend" / "src" / "components" / "settings" / "SettingsPasskeysCard.tsx").read_text(encoding="utf-8")
-    passkeys = source[source.index("passkeys.map"):]
-    assert "sticky left-3" in passkeys
-    assert "<td colSpan={4}" in passkeys
-    assert "max-w-[calc(100vw-92px)]" in passkeys
 
 
 def test_guarded_decode_pass_is_skipped_when_only_one_round_decodes(

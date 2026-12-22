@@ -112,7 +112,7 @@ jobs:
               tables = conn.execute(
                   "SELECT count(*) FROM sqlite_master WHERE type = 'table'"
               ).fetchone()[0]
-          assert version == 1, f"Expected schema version 1, got {version}"
+          assert version == 2, f"Expected schema version 2, got {version}"
           assert tables > 0, "Migration created no application tables"
           print(f"Packaged database smoke test passed: schema={version}, tables={tables}")
           '@ | uv run python -
