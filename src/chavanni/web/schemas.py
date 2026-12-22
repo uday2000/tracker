@@ -2711,6 +2711,24 @@ class SignOutOthersResponse(BaseModel):
     signed_out: int
 
 
+class RecoveryKeyStatusDto(BaseModel):
+    active: bool
+    created_at: str | None
+    used_at: str | None
+
+
+class RecoveryKeyCreatedResponse(BaseModel):
+    recovery_key: str
+    created_at: str
+
+
+class PasskeyDto(BaseModel):
+    id: int
+    label: str
+    created_at: str
+    last_used_at: str | None
+
+
 class SecretSetRequest(BaseModel):
     name: str
     value: str
