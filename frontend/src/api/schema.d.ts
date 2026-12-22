@@ -1661,8 +1661,6 @@ export interface components {
              * @description Why passkey registration and sign-in are unavailable on this host, if they are.
              */
             webauthn_error?: string | null;
-            /** Owner Setup Required */
-            owner_setup_required: boolean;
         };
         /** BackupFileDto */
         BackupFileDto: {
