@@ -40,17 +40,13 @@ def inspect_pdf(path: str | Path) -> tuple[int, list[SuggestedRedaction]]:
             for label, pattern in PATTERNS:
                 for match in pattern.finditer(text):
                     value = match.group(0).strip()
-                    rects = page.search_for(value)
-                    if not rects:
-                        continue
-                    rect = fitz.Rect(rects[0])
-                    for extra in rects[1:]:
-                        rect |= extra
-                    if not any(
-                        old.page_index == page_index and old.rect.intersects(rect)
-                        for old in suggestions
-                    ):
-                        suggestions.append(SuggestedRedaction(page_index, label, value, rect))
+                    for found in page.search_for(value):
+                        rect = fitz.Rect(found)
+                        if not any(
+                            old.page_index == page_index and old.rect.intersects(rect)
+                            for old in suggestions
+                        ):
+                            suggestions.append(SuggestedRedaction(page_index, label, value, rect))
         return len(doc), suggestions
 
 
@@ -70,7 +66,7 @@ def redact_pdf(source: str | Path, destination: str | Path, redactions: list[Red
     if not redactions:
         raise ValueError("Select at least one region to redact.")
 
-    removed: list[str] = []
+    removed_regions: list[tuple[int, fitz.Rect, str]] = []
     with fitz.open(src) as doc:
         for item in redactions:
             if not 0 <= item.page_index < len(doc):
@@ -81,7 +77,7 @@ def redact_pdf(source: str | Path, destination: str | Path, redactions: list[Red
                 continue
             text = _text_in_rect(page, rect)
             if text:
-                removed.append(text)
+                removed_regions.append((item.page_index, rect, text))
             page.add_redact_annot(rect, fill=(0, 0, 0), cross_out=False)
 
         for page in doc:
@@ -92,11 +88,16 @@ def redact_pdf(source: str | Path, destination: str | Path, redactions: list[Red
             if item.replacement:
                 rect = fitz.Rect(item.rect) & doc[item.page_index].rect
                 if not rect.is_empty:
-                    doc[item.page_index].insert_textbox(
+                    inserted = doc[item.page_index].insert_textbox(
                         rect, item.replacement,
                         fontsize=max(5, min(10, rect.height * 0.65)),
                         fontname="helv", color=(1, 1, 1), align=fitz.TEXT_ALIGN_CENTER,
                     )
+                    if inserted < 0:
+                        raise ValueError(
+                            "Replacement text does not fit the selected region. "
+                            "Make the selection larger or use shorter replacement text."
+                        )
 
         for page in doc:
             page.delete_links()
