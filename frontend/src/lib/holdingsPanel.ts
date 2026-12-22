@@ -12,12 +12,12 @@ export function needsCostOrDate(ev: Pick<RecentEventDto, "quality_reasons">): bo
 
 /** Whether the Amount column should show a rupee figure rather than an em dash.
  *
- * A matched transfer or an NPS scheme change carries cost from other rows and has no amount of
+ * A matched transfer carries cost from other rows and has no amount of
  * its own; showing ₹0.00 would pretend the cost was zero. A zero-cost purchase that is not a
  * priced entry is already marked cost unknown.
  */
 export function showsEventAmount(
-  ev: Pick<RecentEventDto, "amount" | "event_type" | "nps_scheme_change" | "cost_known">
+  ev: Pick<RecentEventDto, "amount" | "event_type" | "cost_known">
 ): boolean {
   if (!ev.cost_known) return false;
   if (Number(ev.amount) !== 0) return true;
