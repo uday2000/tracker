@@ -50,7 +50,7 @@ The ledger is the source for holdings, FIFO lots, realized gains, income, tax sc
 
 ### Cache and background work
 
-`LedgerCache` shares parsed ledger snapshots across concurrent web requests. It checks SQLite's data version and the tables that affect ledger results, so writes from another process invalidate stale calculations. The web process performs a due-job catch-up when it starts; foreground `chavanni run <job>` commands use the same core job implementations. Outcomes are recorded in `job_runs`. The Windows-first workflow does not run a separate continuously polling scheduler process.
+`LedgerCache` shares parsed ledger snapshots across concurrent web requests. It checks SQLite's data version and the tables that affect ledger results, so writes from another process invalidate stale calculations. The web process performs a due-job catch-up when it starts; foreground `chavanni run <job>` commands and the native `chavanni scheduler` service use the same core job implementations. Outcomes are recorded in `job_runs`. The Windows-first desktop workflow relies on startup catch-up; Linux deployments can run the polling scheduler under systemd.
 
 ## Security boundaries
 
