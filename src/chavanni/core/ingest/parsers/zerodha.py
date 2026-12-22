@@ -648,7 +648,7 @@ def parse_zerodha_tradebook(
     intra_dups = 0
     malformed_rows = 0
     zero_price_rows = 0
-    missing_isin_symbols: set[str] = set()
+    missing_isin_symbols: set[tuple[str, str]] = set()
     status_skips: dict[str, tuple[str, list[int]]] = {}
 
     for idx, (zrow, status_columns) in enumerate(parse_rows, start=1):
@@ -757,11 +757,10 @@ def parse_zerodha_tradebook(
             )
             continue
 
+        exchange = str(row.get("exchange") or "NSE").strip().upper() or "NSE"
         isin = str(row.get("isin") or "").strip().upper() or None
         if isin is None:
-            missing_isin_symbols.add(symbol)
-
-        exchange = str(row.get("exchange") or "NSE").strip().upper() or "NSE"
+            missing_isin_symbols.add((exchange, symbol))
         series = str(row.get("series") or "").strip().upper()
         trade_id = _clean_ref_id(row.get("trade_id"))
         order_id = _clean_ref_id(row.get("order_id"))
@@ -898,9 +897,18 @@ def parse_zerodha_tradebook(
     if zero_price_rows:
         warnings.append(f"{zero_price_rows} row(s) had zero execution price; verify cost basis.")
     if missing_isin_symbols:
-        warnings.append(
-            f"Missing ISIN for symbol(s): {', '.join(sorted(missing_isin_symbols))}; matched by exchange ticker."
-        )
+        by_exchange: dict[str, list[str]] = defaultdict(list)
+        for exchange, symbol in sorted(missing_isin_symbols):
+            by_exchange[exchange].append(symbol)
+        for exchange, symbols in sorted(by_exchange.items()):
+            ticker_list = ", ".join(symbols)
+            exchange_tickers = ", ".join(f"{exchange}:{symbol}" for symbol in symbols)
+            warnings.append(
+                f"No ISIN was supplied for {ticker_list} on {exchange}. Tracker will identify "
+                f"the instrument using the {exchange} exchange ticker(s) instead ({exchange_tickers}). "
+                "Check the instrument details before committing; ticker matches are less unique "
+                "than ISINs."
+            )
 
     accounts = [
         ParsedAccount(

@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from chavanni.core.ingest.file_guidance import inspect_file
+from chavanni.core.ingest.models import ParsedInstrument
 from chavanni.core.ingest.pipeline import (
     commit_import,
     commit_reread_import,
@@ -19,6 +20,8 @@ from chavanni.core.ingest.pipeline import (
     reread_import_preview,
     reverse_import,
 )
+from chavanni.core.ingest.pipeline.common import _find_existing_instrument
+from chavanni.core.ingest.pipeline.preview import _holding_change_notices
 from chavanni.core.ledger.mutations import delete_events, edit_event, remove_instrument_events
 from tests.ingest.test_import_guidance import (
     HDFC,
@@ -41,6 +44,70 @@ from tests.ingest.test_reread_import_guidance import (
     old_statement,
     reread_api,
 )
+
+
+def test_ticker_fallback_does_not_match_a_different_exchange(tmp_path: Path) -> None:
+    _cfg, conn = setup(tmp_path)
+    try:
+        conn.execute(
+            "INSERT INTO instruments (kind, ticker, exchange, name) VALUES (?, ?, ?, ?)",
+            ("equity", "XYZ", "BSE", "XYZ Limited"),
+        )
+        nse = ParsedInstrument(
+            instrument_key="NSE:XYZ",
+            kind="equity",
+            isin=None,
+            amfi_code=None,
+            ticker="XYZ",
+            exchange="NSE",
+            name="XYZ",
+        )
+        bse = dataclasses.replace(nse, instrument_key="BSE:XYZ", exchange="BSE")
+        assert _find_existing_instrument(conn, nse) is None
+        assert _find_existing_instrument(conn, bse)["exchange"] == "BSE"
+    finally:
+        conn.close()
+
+
+def test_many_holding_changes_report_position_counts_and_before_after_units() -> None:
+    affected = [
+        (
+            f"Security {index}",
+            Decimal("26"),
+            Decimal("26"),
+            "equity",
+            Decimal("100"),
+            Decimal("126"),
+            Decimal("126"),
+        )
+        for index in range(5)
+    ]
+    notices = _holding_change_notices(affected)
+    assert notices[0] == "Holdings change: 5 holdings increase."
+    assert "Security 0: 100 → 126 units (adds 26 units)." in notices
+    assert len(notices) == 6
+    assert _holding_change_notices(affected + affected)[0] == "Holdings change: 10 holdings increase."
+    assert len(_holding_change_notices(affected + affected)) == 1
+
+    conditional = _holding_change_notices(
+        [
+            (
+                "XYZ",
+                Decimal("26"),
+                Decimal("0"),
+                "equity",
+                Decimal("100"),
+                Decimal("126"),
+                Decimal("100"),
+            )
+        ]
+    )
+    assert conditional[0] == (
+        "Holdings change if added: 1 holding increases; if skipped: 1 unchanged."
+    )
+    assert conditional[1] == (
+        "XYZ: if added, 100 → 126 units; if skipped, 100 → 100 units."
+    )
 
 
 def _import(conn, cfg, raw: bytes, name: str, *, pan: str = PAN, **extra):
