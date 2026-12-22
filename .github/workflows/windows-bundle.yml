@@ -77,11 +77,45 @@ jobs:
             --name Chavanni `
             --paths src `
             --add-data "src/chavanni/web/static;chavanni/web/static" `
+            --add-data "src/chavanni/core/db/migrations;chavanni/core/db/migrations" `
             --collect-all casparser `
             --collect-all casparser_isin `
             --collect-all webauthn `
             --collect-all uvicorn `
             packaging/windows/entrypoint.py
+
+      - name: Smoke-test the packaged executable from a fresh data directory
+        shell: pwsh
+        run: |
+          $smokeRoot = Join-Path $env:RUNNER_TEMP "chavanni-bundle-smoke"
+          $env:CHAVANNI_DATA_DIR = Join-Path $smokeRoot "data"
+          $env:CHAVANNI_CONFIG_DIR = Join-Path $smokeRoot "config"
+          New-Item -ItemType Directory -Force -Path $env:CHAVANNI_DATA_DIR, $env:CHAVANNI_CONFIG_DIR | Out-Null
+
+          $migration = Get-ChildItem dist/Chavanni -Recurse -Filter 001_initial.sql | Select-Object -First 1
+          if (-not $migration) { throw "The frozen bundle is missing 001_initial.sql." }
+
+          & dist/Chavanni/Chavanni.exe migrate --yes
+          if ($LASTEXITCODE -ne 0) { throw "Fresh-database migration failed in the packaged executable." }
+
+          & dist/Chavanni/Chavanni.exe migrate --yes
+          if ($LASTEXITCODE -ne 0) { throw "A second migration run was not idempotent." }
+
+          @'
+          import os
+          import sqlite3
+          from pathlib import Path
+
+          db = Path(os.environ["CHAVANNI_DATA_DIR"]) / "chavanni.db"
+          with sqlite3.connect(db) as conn:
+              version = conn.execute("PRAGMA user_version").fetchone()[0]
+              tables = conn.execute(
+                  "SELECT count(*) FROM sqlite_master WHERE type = 'table'"
+              ).fetchone()[0]
+          assert version == 1, f"Expected schema version 1, got {version}"
+          assert tables > 0, "Migration created no application tables"
+          print(f"Packaged database smoke test passed: schema={version}, tables={tables}")
+          '@ | uv run python -
 
       - name: Add usage notes and create ZIP
         shell: pwsh
