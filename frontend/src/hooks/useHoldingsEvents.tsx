@@ -87,10 +87,6 @@ export function useHoldingsEvents({
     setConfirmBulkDelete(false);
   }, [scopeKey]);
 
-  const selectedHasSchemeChange = useMemo(
-    () => events.some((e) => selectedEventIds.has(e.id) && e.nps_scheme_change),
-    [events, selectedEventIds]
-  );
 
   const filteredEvents = useMemo(() => {
     if (evFilter === "all") return events;
@@ -164,14 +160,6 @@ export function useHoldingsEvents({
               >
                 {ev.event_type}
               </span>
-              {ev.nps_scheme_change && (
-                <span
-                  title={`Part of NPS scheme change${ev.nps_change_id ? ` ${ev.nps_change_id}` : ""}`}
-                  className="px-1.5 py-0.5 text-[10px] font-semibold rounded-[2px] border whitespace-nowrap border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)]"
-                >
-                  NPS scheme change
-                </span>
-              )}
             </span>
           );
         },
@@ -255,14 +243,8 @@ export function useHoldingsEvents({
               <button
                 type="button"
                 aria-label={`Edit event ${ev.id}`}
-                title={
-                  ev.nps_scheme_change
-                    ? "Scheme change rows can't be edited; delete the change and enter it again"
-                    : "Edit transaction"
-                }
-                disabled={ev.nps_scheme_change}
+                title="Edit transaction"
                 onClick={() => {
-                  if (ev.nps_scheme_change) return;
                   setConfirmDeleteEvId(null);
                   setActionErr(null);
                   setActionMsg(null);
@@ -327,7 +309,6 @@ export function useHoldingsEvents({
     filteredEvents,
     eventColumns,
     editHint,
-    selectedHasSchemeChange,
     onDeleteEvent,
   };
 }
