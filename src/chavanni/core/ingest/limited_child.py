@@ -27,8 +27,8 @@ from chavanni.core.ingest.models import (
 )
 
 PDF_REFUSAL = (
-    "This PDF is too large or too complex to open safely and was refused. If it is a valid "
-    "statement, split it or export a shorter period."
+    "The PDF reader could not complete this file safely. It may be damaged, use an unsupported "
+    "feature, or exceed available memory. This is not a simple file-size cutoff."
 )
 XLSX_REFUSAL = (
     "This Excel file is too large or too complex to open safely and was refused. Delete unused "
@@ -350,7 +350,7 @@ def run_limited_job(
             )
         if proc.returncode != 0:
             raise IngestionError(
-                "The file reader stopped unexpectedly. The PDF may be damaged, use an unsupported "
+                "The file reader stopped unexpectedly. The file may be damaged, use an unsupported "
                 "feature, or have exhausted available memory."
             )
         try:
@@ -368,7 +368,7 @@ def run_limited_job(
         message = str(result.get("message") or "")
         if kind == "memory":
             raise IngestionError(
-                "The PDF reader ran out of memory while processing this statement. Close other "
+                "The file reader ran out of memory while processing this statement. Close other "
                 "memory-intensive applications and retry, or export a shorter period."
             )
         if kind == "password":
