@@ -346,7 +346,7 @@ def run_limited_job(
             raise IngestionError(refusal_message)
         if killed.is_set():
             raise IngestionError(
-                "The file reader reached its memory safety limit. Close other memory-intensive "
+                "The file reader refused to continue at its memory safety limit. Close other memory-intensive "
                 "applications and retry, or use a shorter statement period."
             )
         if proc.returncode != 0:
@@ -369,8 +369,8 @@ def run_limited_job(
         message = str(result.get("message") or "")
         if kind == "memory":
             raise IngestionError(
-                "The file reader ran out of memory while processing this statement. Close other "
-                "memory-intensive applications and retry, or export a shorter period."
+                "The file reader refused to continue because it ran out of memory while processing this statement. "
+                "Close other memory-intensive applications and retry, or export a shorter period."
             )
         if kind == "password":
             raise PasswordRequiredError(
