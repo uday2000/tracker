@@ -1,6 +1,6 @@
 # Getting Started
 
-Chavanni is designed to run locally on your Windows desktop. The basic setup uses a Python web server, a local SQLite database and a browser. **Docker, a separate database server, broker credentials and administrator access are not required.**
+Chavanni is designed to run locally on your Windows desktop. The basic setup uses a Python web server, a local SQLite database and a browser. A separate database server, broker credentials and administrator access are not required.
 
 ## Windows portable executable (preview)
 
@@ -8,7 +8,7 @@ A Windows x64 portable bundle is built by the **Windows portable bundle** GitHub
 workflow. When that workflow completes successfully, download the
 `Chavanni-Windows-x64` artifact from its run page. Extract the ZIP to a folder you can
 write to; the bundle includes the Python runtime, application dependencies and compiled
-frontend, so Python, Node.js, uv, pnpm and Docker are not needed on the target PC.
+frontend, so Python, Node.js, uv and pnpm are not needed on the target PC.
 
 This first version is a portable application folder with a command-line executable,
 not yet a graphical installer. Follow [the bundle instructions](../packaging/windows/README.md)
@@ -124,6 +124,4 @@ uv run chavanni migrate
 
 Start the server again using the command above. Keep a recent backup; the app creates a checked pre-migration backup before upgrading an existing database. See [Backups and restore](operations.md#backups-and-restore).
 
-## Linux and advanced deployments
-
-Linux direct installs, Docker Compose, Caddy and systemd notes remain for existing deployments. The Windows-first local workflow above does not require Docker or a scheduler process.
+## Linux direct installs, Caddy and systemd notes remain available for advanced deployments; this guide focuses on the Windows desktop workflow.
