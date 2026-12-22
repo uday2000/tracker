@@ -24,9 +24,9 @@
 
 ## Quickstart (Windows)
 
-**No developer tools needed:** download the latest successful [Windows portable bundle](https://github.com/uday2000/tracker/actions/workflows/windows-bundle.yml) from its workflow run artifacts, extract the ZIP to a writable folder, and follow [the Windows bundle instructions](packaging/windows/README.md). It includes the runtime, Python dependencies and compiled frontend; Python, Node.js, uv, pnpm, Chromium and Docker are not needed on the target PC. This is a portable command-line application folder, not yet a signed graphical installer.
+**No developer tools needed:** download the latest successful [Windows portable bundle](https://github.com/uday2000/tracker/actions/workflows/windows-bundle.yml) from its workflow run artifacts, extract the ZIP to a writable folder, and follow [the Windows bundle instructions](packaging/windows/README.md). It includes the runtime, Python dependencies and compiled frontend; Python, Node.js, uv, pnpm, Chromium or Playwright are not needed on the target PC. This is a portable command-line application folder, not yet a signed graphical installer.
 
-For a source checkout or development setup, Chavanni also runs locally on Windows; Docker is not required. Install Python 3.12, [uv](https://docs.astral.sh/uv/), and Node.js 24 with pnpm, then open PowerShell:
+For a source checkout or development setup, Chavanni also runs locally on Windows. Install Python 3.12, [uv](https://docs.astral.sh/uv/), and Node.js 24 with pnpm, then open PowerShell:
 
 ```powershell
 git clone https://github.com/uday2000/tracker.git
