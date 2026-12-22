@@ -34,7 +34,6 @@ export interface HoldingsPageProps {
   onRemoveInstrument: (instrumentId: number, ignoreFutureImports: boolean) => Promise<void>;
   summary?: HoldingsSummaryResponse | null;
   accounts?: AccountDto[];
-  onDataChanged?: () => Promise<void>;
   notice?: string | null;
 }
 
@@ -56,7 +55,6 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
   onBulkDeleteEvents,
   summary = null,
   accounts = [],
-  onDataChanged,
   notice = null,
 }) => {
   const ownerByAccount = useMemo(
