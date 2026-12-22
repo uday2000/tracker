@@ -5277,17 +5277,6 @@ export interface components {
              */
             is_primary: boolean;
         };
-        /** PasskeyDto */
-        PasskeyDto: {
-            /** Id */
-            id: number;
-            /** Label */
-            label: string;
-            /** Created At */
-            created_at: string;
-            /** Last Used At */
-            last_used_at: string | null;
-        };
         /**
          * PendingBonusDto
          * @description Bonus shares an account is entitled to but that are not credited on the date shown.
@@ -5809,22 +5798,6 @@ export interface components {
              */
             note: string;
             quality: components["schemas"]["QualityDto"];
-        };
-        /** RecoveryKeyCreatedResponse */
-        RecoveryKeyCreatedResponse: {
-            /** Recovery Key */
-            recovery_key: string;
-            /** Created At */
-            created_at: string;
-        };
-        /** RecoveryKeyStatusDto */
-        RecoveryKeyStatusDto: {
-            /** Active */
-            active: boolean;
-            /** Created At */
-            created_at: string | null;
-            /** Used At */
-            used_at: string | null;
         };
         /** RecoveryLoginRequest */
         RecoveryLoginRequest: {
