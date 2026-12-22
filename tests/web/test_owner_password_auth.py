@@ -1,5 +1,7 @@
 """Tests for the single-owner username/password sign-in flow."""
 
+# ruff: noqa: I001
+
 from __future__ import annotations
 
 from pathlib import Path
