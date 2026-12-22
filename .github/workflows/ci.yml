@@ -14,12 +14,18 @@ concurrency:
 
 jobs:
   python-utc:
-    name: Python checks (UTC)
+    name: Python checks (UTC, shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     env:
       UV_LOCKED: "1"
       TZ: UTC
+      CHAVANNI_TEST_SHARD_COUNT: "2"
+      CHAVANNI_TEST_SHARD_INDEX: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v7
       - name: Set up uv and Python 3.12
@@ -137,12 +143,18 @@ jobs:
 
   # Business dates are IST whatever the server zone; keep the full suite in IST too.
   tests-ist:
-    name: Python checks (Asia/Kolkata)
+    name: Python checks (Asia/Kolkata, shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     env:
       UV_LOCKED: "1"
       TZ: Asia/Kolkata
+      CHAVANNI_TEST_SHARD_COUNT: "2"
+      CHAVANNI_TEST_SHARD_INDEX: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v7
       - name: Set up uv and Python 3.12
