@@ -1,6 +1,6 @@
 """Offline Sovereign Gold Bond tranche table and clean-price helpers (issue #22).
 
-The tranche details live in `sgb_tranches.csv`, shipped inside the package, keyed by ISIN. They are
+The tranche details live in `chavanni/data/sgb_tranches.csv`, alongside the other built-in reference datasets, keyed by ISIN. They are
 worked out from the ISIN whenever needed and are not copied into the database. An instrument's own
 `metadata` is read only where the table has nothing (an unknown ISIN whose details the user
 entered), so the built-in table wins wherever it has a value.
@@ -114,7 +114,7 @@ def _parse_decimal(value: object) -> Decimal | None:
 def load_sgb_table() -> dict[str, SgbTranche]:
     """Load the shipped tranche table keyed by ISIN."""
 
-    text = files("chavanni.core").joinpath("sgb_tranches.csv").read_text(encoding="utf-8-sig")
+    text = files("chavanni").joinpath("data", "sgb_tranches.csv").read_text(encoding="utf-8-sig")
     out: dict[str, SgbTranche] = {}
     for row in csv.DictReader(io.StringIO(text)):
         isin = (row.get("isin") or "").strip().upper()
