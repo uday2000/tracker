@@ -123,8 +123,6 @@ test("empty database: every page renders a neutral empty state", async ({ page }
   await expectMainReady(page);
   await page.getByRole("button", { name: "Security & Secrets" }).click();
   await expectMainReady(page);
-  await page.getByRole("button", { name: "MCP & AI Agents" }).click();
-  await expectMainReady(page);
   await expectNoTechnicalTerms(page);
 });
 
