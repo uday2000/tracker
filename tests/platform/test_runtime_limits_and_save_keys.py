@@ -271,9 +271,9 @@ def _rss_mb() -> float:
 
 def test_pdf_bomb_refused_in_child_with_low_server_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     # Keep this a deterministic low-memory safety test after the normal PDF budget was raised.
-    from chavanni.core import ingest
-    monkeypatch.setattr(ingest.limited_child, "PDF_CHILD_MEMORY_LIMIT", 128 * 1024 * 1024)
-    monkeypatch.setattr(ingest.limited_child, "PDF_CHILD_MIN_MEMORY_LIMIT", 128 * 1024 * 1024)
+    from chavanni.core.ingest import limited_child
+    monkeypatch.setattr(limited_child, "PDF_CHILD_MEMORY_LIMIT", 128 * 1024 * 1024)
+    monkeypatch.setattr(limited_child, "PDF_CHILD_MIN_MEMORY_LIMIT", 128 * 1024 * 1024)
     # The 280 KB Flate PDF bomb from #168 (unpacks to ~100 MB of page text).
     c = zlib.compressobj(9)
     pieces = []
