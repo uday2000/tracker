@@ -16,12 +16,13 @@ This tool has its own dependency environment. It installs PyMuPDF and Qt for the
 
 ## Workflow
 
-1. Open a PDF; pages are rendered locally.
-2. Review suggested PAN, email, phone, folio/account, and demat matches.
-3. Select suggestions and/or drag rectangles over any other sensitive content.
-4. Optionally supply replacement text; blank means permanently remove.
-5. Export to a new PDF. The source is never overwritten.
-6. Run the Chavanni parser compatibility check on the export.
+1. Choose **Open PDF…**. Pages are rendered locally; use **Page** to move through the document.
+2. Review suggested matches. Dashed amber rectangles show detected text regions; detection is heuristic.
+3. Tick suggestions and choose **Add checked suggestions**. To cover content not detected, drag a rectangle over it directly on the page. Queued regions have solid red outlines.
+4. To undo a selection, choose it in **Queued regions** and click **Remove selected queued region**.
+5. Leave **Replacement text** blank to remove content. For synthetic fixtures, enter made-up replacement text; the original is removed first and the replacement is inserted in the selected region.
+6. Choose **Permanently redact and export…** and save to a new file. The source is never overwritten. The utility verifies selected text is no longer extractable inside selected regions; a failed output is deleted.
+7. Reopen the export independently and inspect every page at normal and high zoom, including images and page edges. Optionally choose **Check parser compatibility…** to see whether Chavanni can still parse it.
 
 Redaction annotations are applied to the PDF content; they are not visual overlays. The export is rewritten with garbage collection and compression, and document metadata, links, annotations, and embedded files are removed.
 
@@ -34,7 +35,11 @@ Redaction annotations are applied to the PDF content; they are not visual overla
 - Parser compatibility is not a privacy certification. Keep the original private and export to a new file.
 - Prefer fabricated test data. Never attach real investor statements to issue trackers.
 
-## Packaging boundary\n\nThis utility is intentionally separate from the main Chavanni app: install its own dependencies in `tools/pdf_anonymizer`. It is not included in the Windows Chavanni portable bundle and does not add PyMuPDF or PySide6 to the main application's runtime.\n\n## Tests
+## Packaging boundary
+
+This utility is intentionally separate from the main Chavanni app: install its own dependencies in `tools/pdf_anonymizer`. It is not included in the Windows Chavanni portable bundle and does not add PyMuPDF or PySide6 to the main application's runtime.
+
+## Tests
 
 ```bash
 uv run pytest
