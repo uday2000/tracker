@@ -38,7 +38,7 @@ URLs, API filters, note keys and links identify a PAN only by the opaque `pan_id
 
 ## Scheduled jobs and price data
 
-Job enablement and IST cron expressions are stored in **Settings → Sync & Backups**. The Windows-first workflow has no standalone `chavanni scheduler` CLI command or separate scheduler service. When `chavanni web` starts, it performs one catch-up check and starts enabled jobs whose latest scheduled time has not been covered by a successful run. It does not poll continuously while the app is open. If the computer is asleep or the app is closed at a scheduled time, the next web-server start is the next opportunity for catch-up.
+Job enablement and IST cron expressions are stored in **Settings → Sync & Backups**. On Windows, `chavanni web` performs a catch-up check at startup; it does not poll continuously while the desktop app is open. If the computer is asleep or the app is closed at a scheduled time, the next web-server start is the next opportunity for catch-up. On Linux, `chavanni scheduler` runs the native polling scheduler continuously. Install `deploy/systemd/chavanni-scheduler.service` as a user unit alongside `chavanni-web.service`; both use the same user config and database. The scheduler checks database-backed IST schedules and runs enabled jobs without Docker or a separate cron implementation.
 
 Run a job manually with `chavanni run <job>`; use `chavanni run --help` for exact job names. In the portable bundle, prefix the command with `Chavanni.exe`; in a source checkout, use `uv run chavanni`.
 
@@ -67,22 +67,14 @@ If the database being replaced by a restore is itself damaged, its files are cop
 
 Settings → Sync & Backups → **Database & Backups** lists copies from all four folders with a copyable restore command. To restore:
 
-1. Stop the web server and any running CLI jobs. For Docker Compose, stop the `web` service before restoring. Restore refuses while another `chavanni` process holds the database, and other commands refuse to start during a restore.
+1. Stop the web server, native scheduler service (if running), and any running CLI jobs. Restore refuses while another `chavanni` process holds the database, and other commands refuse to start during a restore.
 2. Run the restore:
 
    ```bash
    uv run chavanni restore ~/.local/share/chavanni/backups/daily/chavanni-2026-12-01.db
    ```
 
-   Docker Compose:
-
-   ```bash
-   docker compose stop web
-   docker compose run --rm web chavanni restore /data/backups/daily/chavanni-2026-12-01.db
-   docker compose up -d
-   ```
-
-   The same command works for a `pre-migration` file (run `chavanni migrate` afterwards if older than the current schema) or a `pre-restore` bundle folder (to undo a restore). Use `uv run chavanni` outside Docker and `docker compose run --rm web chavanni` inside Docker.
+   The same command works for a `pre-migration` file (run `chavanni migrate` afterwards if older than the current schema) or a `pre-restore` bundle folder (to undo a restore).
 3. Start the app again.
 
 Before changing anything, `restore` checks that the file is readable SQLite, passes `PRAGMA integrity_check`, is a Chavanni database, and is not from a newer version of Chavanni. An older backup is upgraded on staging. Restoring replaces the database, master key, config, installation id and statements as one all-or-nothing operation: the current state is saved to `pre-restore/`, then files are swapped by rename. A failure or Ctrl-C rolls the swap back; if the process is killed, the next startup finishes or undoes the journal before opening the database. A refused file leaves everything unchanged, and the original backup file is never modified.
@@ -119,15 +111,6 @@ To restore on a new machine, install Chavanni, point it at the desired data/conf
 uv run chavanni restore ~/chavanni-full-2026-12-19.chavanni-backup
 ```
 
-Docker Compose:
-
-```bash
-docker compose stop web
-docker compose run --rm -it web chavanni restore /data/chavanni-full-2026-12-19.chavanni-backup
-# add --yes after the file path if the new machine already has data to replace
-docker compose up -d
-```
-
 Everything is decrypted and checked (database integrity/schema, manifest, master key, statement names, size) before touching the live data or config folders. Existing data is refused unless `--yes` is given; with `--yes` the current state is first saved to `backups/pre-restore/`, so the restore can be undone. Raw statements are restored with private modes (`0700` folders, `0600` files). Restoring the master key makes saved CAS passwords work again.
 
 Passkeys depend on the WebAuthn relying party (`localhost` or your configured hostname in `config.toml`). Restored at the same address they work as before; after a hostname change they do not, so use the recovery key under Settings → Security & Secrets, or from a host shell run `uv run chavanni auth create-session` to register a new passkey.
@@ -137,7 +120,7 @@ Passkeys depend on the WebAuthn relying party (`localhost` or your configured ho
 - **Passkeys and recovery:** WebAuthn passkeys with a 128-bit base32 recovery key shown once. Recovery-key login grants a restricted session that can register a replacement passkey; the first passkey can also be registered from a full session created by `chavanni auth create-session`. Without a full session, registration needs a 15-minute single-use `chavanni auth bootstrap` token.
 - **Sessions:** only SHA-256 session hashes are stored in the database. Settings lists active sessions (sign-in time, last seen, browser summary) and can sign out one or all others. Removing a passkey signs out every other session. The session cookie is `__Host-chavanni_session` (`Secure; HttpOnly; SameSite=Strict`) when `CHAVANNI_COOKIE_SECURE=1`.
 - **Brute-force slowing:** wrong recovery keys and bootstrap tokens are counted per address and globally. After 5 failures from one address (25 overall), each further failure adds a wait doubling from 30 seconds to 15 minutes, answering `429` with `Retry-After` even for a correct secret during the wait. Failures are forgotten after an hour without any. Counters live in memory in one web process; a second web server on the same data folder refuses to start. The global wait means an attacker who can reach the app from any address can keep recovery login refused for everyone while guessing; the owner can still sign in from a host shell with `uv run chavanni auth create-session` or restart the server.
-- **Proxy rate-limit caveat:** the Docker image and Compose file set `CHAVANNI_FORWARDED_ALLOW_IPS="*"`, so uvicorn trusts `X-Forwarded-For` from any peer and the per-address key uses the **leftmost** entry. A proxy that appends to the header (such as nginx's `$proxy_add_x_forwarded_for`) lets a client choose that key. Use a proxy that overwrites the header (Caddy does by default) or narrow `CHAVANNI_FORWARDED_ALLOW_IPS` to the proxy addresses. The global limit still applies either way.
+- **Proxy rate-limit caveat:** configure `CHAVANNI_FORWARDED_ALLOW_IPS` to trust only the actual reverse-proxy addresses. Do not trust forwarded headers from arbitrary peers. Use a proxy that overwrites the client address header (Caddy does by default), rather than blindly trusting a client-supplied value. The global limit still applies either way.
 - **Recovery key regeneration:** Settings → Security & Secrets can create a new recovery key at any time, including after the old one was used. The new key replaces the old one; it is shown once.
 - **Browser protections:** every response carries a Content-Security-Policy (same-origin scripts, styles, fonts and connections; no framing; inline `style` attributes allowed for charts, no `<style>` elements or outside stylesheets), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, and cross-origin isolation headers. API responses are `Cache-Control: no-store`; hashed assets are immutable and the SPA shell is `no-cache`. The server exposes no `/docs`, `/redoc` or `/openapi.json`; use `chavanni export-openapi` to export the schema.
 - **Request limits:** sign-in routes are capped at 16 KB, JSON at 4 MB, statement imports at 54 MB, and GET/HEAD/DELETE/OPTIONS bodies at 16 KB. Requests over the limit get `413` and the connection closes; unauthenticated requests get `401` without reading the body. `deploy/Caddyfile` sets the matching body limit and a 60-second read timeout; plain uvicorn has no upload read timeout.
