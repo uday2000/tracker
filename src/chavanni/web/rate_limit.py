@@ -1,4 +1,4 @@
-"""Slow down and then refuse repeated wrong guesses at the recovery key and the bootstrap token (#73).
+"""Slow down repeated incorrect owner username/password login attempts.
 
 Both secrets are long and random, so guessing them is hopeless, but nothing used to make a guesser
 wait. Each guess that fails is counted twice, once against the caller's address and once against
@@ -110,7 +110,7 @@ class AuthRateLimits:
         self._per_address: dict[str, BackoffLimiter] = {}
         self._everyone: dict[str, BackoffLimiter] = {}
         self._clock = clock
-        for action in (self.RECOVERY, self.BOOTSTRAP, self.LOGIN):
+        for action in (self.LOGIN,):
             self._per_address[action] = BackoffLimiter(free_failures=PER_ADDRESS_FREE_FAILURES, clock=self._now)
             self._everyone[action] = BackoffLimiter(free_failures=GLOBAL_FREE_FAILURES, clock=self._now)
 
