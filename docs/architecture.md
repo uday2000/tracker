@@ -11,7 +11,6 @@ flowchart LR
   owner["Owner"] --> browser["Browser on this PC"]
   browser -->|"localhost + passkey"| web["FastAPI web app"]
   caddy["Optional Caddy TLS proxy"] --> web
-  scheduler["Optional scheduler"] --> cli["Chavanni CLI"]
   web & cli --> core["Python domain library"]
   core --> db[("Local SQLite WAL database")]
   core -. optional public feeds .-> feeds["AMFI / NSE / public data"]
@@ -23,7 +22,6 @@ flowchart LR
 | --- | --- | --- |
 | Web workbench | `chavanni web` | Serves the compiled React application and authenticated `/api/*` endpoints. Binds to loopback by default. |
 | CLI | `chavanni <command>` | Setup, migrations, imports, backups, restore, authentication bootstrap, diagnostics and one-shot jobs. |
-| Scheduler | `chavanni scheduler` | Optional background runner for scheduled sync and backup jobs. |
 
 - `src/chavanni/core/` contains SQLite access, the ledger, imports, feeds, analytics, tax calculations, jobs, settings and secrets.
 - `src/chavanni/web/` contains the FastAPI application, authentication, request limits, security headers, schemas and API routes.
