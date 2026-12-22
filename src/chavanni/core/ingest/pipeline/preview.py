@@ -1298,6 +1298,56 @@ def _delta_words(change: Decimal, kind: str | None = None) -> str:
     return "leaves holdings unchanged"
 
 
+def _holding_change_notices(
+    affected: list[
+        tuple[str, Decimal, Decimal, str | None, Decimal, Decimal, Decimal]
+    ],
+) -> list[str]:
+    """Describe holding deltas as positions and before/after quantities, not unit counts."""
+    if not affected:
+        return []
+
+    def summary(changes: list[Decimal]) -> str:
+        increased = sum(1 for value in changes if value > 0)
+        decreased = sum(1 for value in changes if value < 0)
+        unchanged = sum(1 for value in changes if value == 0)
+        parts = []
+        if increased:
+            parts.append(f"{increased} holding{'s' if increased != 1 else ''} increase")
+        if decreased:
+            parts.append(f"{decreased} holding{'s' if decreased != 1 else ''} decrease")
+        if unchanged:
+            parts.append(f"{unchanged} unchanged")
+        return ", ".join(parts)
+
+    added = [item[1] for item in affected]
+    skipped = [item[2] for item in affected]
+    notices: list[str] = []
+    if all(a == s for a, s in zip(added, skipped, strict=True)):
+        notices.append(f"Holdings change: {summary(added)}.")
+    else:
+        notices.append(
+            f"Holdings change if added: {summary(added)}; if skipped: {summary(skipped)}."
+        )
+
+    for name, add_delta, skip_delta, kind, before, after_add, after_skip in affected:
+        measure = "balance" if kind in _CASH_KINDS else "units"
+        before_text = qty_text(before)
+        add_text = qty_text(after_add)
+        if add_delta == skip_delta:
+            notices.append(
+                f"{name}: {before_text} → {add_text} {measure} "
+                f"({_delta_words(add_delta, kind)})."
+            )
+        else:
+            skip_text = qty_text(after_skip)
+            notices.append(
+                f"{name}: if added, {before_text} → {add_text} {measure}; "
+                f"if skipped, {before_text} → {skip_text} {measure}."
+            )
+    return notices
+
+
 def _change_sentence(add: Decimal, skip: Decimal) -> str:
     if add == skip:
         if add == Decimal("0"):
@@ -1817,7 +1867,7 @@ def _preview_depository_groups(
                 warnings.extend(f"If skipped: {line}" for line in _opening_warning_lines(skip_lines))
             else:
                 warnings.extend(_opening_warning_lines(add_lines))
-            affected: list[tuple[str, Decimal, Decimal, str | None]] = []
+            affected: list[tuple[str, Decimal, Decimal, str | None, Decimal, Decimal, Decimal]] = []
             for k in sorted(keys, key=lambda x: (x[0] or "", x[1])):
                 d_add = add_units.get(k, ZERO_DEC) - before_units.get(k, ZERO_DEC)
                 d_skip = skip_units.get(k, ZERO_DEC) - before_units.get(k, ZERO_DEC)
@@ -1830,43 +1880,16 @@ def _preview_depository_groups(
                     inst_obj = any_ledger.instruments[k[1]]
                     name = inst_obj.name
                     kind = inst_obj.kind
-                affected.append((name, d_add, d_skip, kind))
-            if len(affected) <= 5:
-                for name, d_add, d_skip, kind in affected:
-                    if d_add == d_skip:
-                        if d_add == ZERO_DEC:
-                            warnings.append(f"Holdings unchanged for {name}.")
-                        else:
-                            warnings.append(f"Holdings for {name}: {_delta_words(d_add, kind)}.")
-                    else:
-                        warnings.append(
-                            f"Holdings for {name}: if added, {_delta_words(d_add, kind)}; "
-                            f"if skipped, {_delta_words(d_skip, kind)}."
-                        )
-            else:
-                def _counts(ds: list[Decimal]) -> str:
-                    pos = sum(1 for d in ds if d > 0)
-                    neg = sum(1 for d in ds if d < 0)
-                    zero = sum(1 for d in ds if d == 0)
-                    bits = []
-                    if pos:
-                        bits.append(f"{pos} add units")
-                    if neg:
-                        bits.append(f"{neg} remove units")
-                    if zero:
-                        bits.append(f"{zero} unchanged")
-                    return ", ".join(bits)
-
-                if all(a == s for _, a, s, _k in affected):
-                    warnings.append(
-                        f"Holdings change: {_counts([a for _, a, _s, _k in affected])}."
-                    )
-                else:
-                    warnings.append(
-                        "Holdings change: if added, "
-                        f"{_counts([a for _, a, _s, _k in affected])}; if skipped, "
-                        f"{_counts([s for _, _a, s, _k in affected])}."
-                    )
+                affected.append((
+                    name,
+                    d_add,
+                    d_skip,
+                    kind,
+                    before_units.get(k, ZERO_DEC),
+                    add_units.get(k, ZERO_DEC),
+                    skip_units.get(k, ZERO_DEC),
+                ))
+            warnings.extend(_holding_change_notices(affected))
             before_messages = (
                 set(statement_bonus_preview_messages(before_ledger))
                 if before_ledger is not None
