@@ -66,7 +66,7 @@ def redact_pdf(source: str | Path, destination: str | Path, redactions: list[Red
     if not redactions:
         raise ValueError("Select at least one region to redact.")
 
-    removed_regions: list[tuple[int, fitz.Rect, str]] = []
+    removed_regions: list[tuple[int, fitz.Rect, str, str]] = []
     with fitz.open(src) as doc:
         for item in redactions:
             if not 0 <= item.page_index < len(doc):
@@ -77,7 +77,7 @@ def redact_pdf(source: str | Path, destination: str | Path, redactions: list[Red
                 continue
             text = _text_in_rect(page, rect)
             if text:
-                removed_regions.append((item.page_index, rect, text))
+                removed_regions.append((item.page_index, rect, text, item.replacement))
             page.add_redact_annot(rect, fill=(0, 0, 0), cross_out=False)
 
         for page in doc:
