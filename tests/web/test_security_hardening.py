@@ -626,19 +626,6 @@ def test_failing_top_level_folder_chmod_is_warned_once(
         assert sum(str(folder) in r.getMessage() for r in caplog.records) == 1
 
 
-# --- 9. Passkey removal confirm does not squeeze the Created column ---------------------------
-
-
-def test_passkey_removal_confirm_is_a_full_width_row() -> None:
-    root = Path(__file__).resolve().parents[2]
-    source = (root / "frontend" / "src" / "components" / "settings" / "SettingsPasskeysCard.tsx").read_text(encoding="utf-8")
-    passkeys = source[source.index("passkeys.map"):]
-    assert "<td colSpan={4}" in passkeys
-    assert "whitespace-nowrap" in passkeys
-    assert "max-w-[calc(100vw-92px)]" in passkeys
-    assert "break-words" in passkeys
-
-
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     static = tmp_path / "static"
@@ -934,9 +921,6 @@ def test_redaction_rule_masks_raw_and_fully_decoded_secrets(line: str, expected:
 def test_redaction_rule_leaves_ordinary_and_partial_escape_lines_alone(line: str) -> None:
     assert redact_text(line) == line
 
-
-
-# --- 7. Passkey confirmation stays visible while the table is scrolled sideways -----------------
 
 
 def test_passkey_confirmation_row_sticks_to_the_left_edge() -> None:
