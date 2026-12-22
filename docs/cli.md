@@ -8,7 +8,6 @@ Data commands accept `--sample` to use the disposable sample data set. Without i
 | --- | --- |
 | `chavanni migrate [--yes]` | Apply SQLite migrations and enable WAL mode. Existing older databases print the from/to versions and `backups/pre-migration` folder and ask for confirmation; non-interactive runs need `--yes`. Fresh empty data folders need no prompt. |
 | `chavanni web [--host 127.0.0.1] [--port 8765] [--forwarded-allow-ips ...]` | Serve the browser application and `/api/*`; prints the local URL. Passkeys require `localhost` or a domain name. |
-| `chavanni scheduler [--poll-seconds 20]` | Run the database-backed IST scheduler for sync and backup jobs. |
 | `chavanni pans` | List each PAN's label, opaque `pan_id` and masked PAN (never the full PAN). Read-only. |
 | `chavanni import <file> [--source ...] [--password ...] [--pan ...] [--include-conflicts] [--unmatched-depository add\|skip] [--force-reparse] [--commit]` | Preview (default) or commit a statement file. `--commit` prints the committed line and runs a foreground price refresh. |
 | `chavanni run <job>` | Run one job: `sync-nav`, `sync-nps-nav`, `sync-bhavcopy`, `sync-historical-nav`, `sync-historical-equity`, `sync-equity-metadata`, `sync-mf-portfolios`, `sync-benchmark`, `sync-all`, or `backup`. |
@@ -21,4 +20,6 @@ Data commands accept `--sample` to use the disposable sample data set. Without i
 
 **Schema upgrades:** `migrate` and the long-running `web` service upgrade the schema on start. Every other command refuses an out-of-date existing database, exits non-zero, and points you to `chavanni migrate`. Read-only listings (`pans`, `secret list`) read only an existing current-schema database and create nothing when it is missing or older. `restore` is the explicit recovery path for older backups.
 
-Use `chavanni run --help` (or `Chavanni.exe run --help`) to list the exact one-shot job names. The normal Windows workflow does not expose a standalone scheduler command. The web app performs a due-job catch-up when it starts; it is not a continuously running scheduler. See [Operations](operations.md#scheduled-jobs-and-price-data) for the practical implications.\n\nFor more detail, see [Getting Started](getting-started.md), [Operations](operations.md), and [Development](development.md).
+Use `chavanni run --help` (or `Chavanni.exe run --help`) to list the exact one-shot job names. The normal Windows workflow does not expose a standalone scheduler command. The web app performs a due-job catch-up when it starts; it is not a continuously running scheduler. See [Operations](operations.md#scheduled-jobs-and-price-data) for the practical implications.
+
+For more detail, see [Getting Started](getting-started.md), [Operations](operations.md), and [Development](development.md).
