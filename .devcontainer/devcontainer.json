@@ -1,0 +1,33 @@
+{
+  "name": "Tracker cloud development",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "24"
+    }
+  },
+  "forwardPorts": [5173],
+  "portsAttributes": {
+    "5173": {
+      "label": "Tracker development preview",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "postCreateCommand": "uv sync --python 3.12 --dev && corepack enable && corepack prepare pnpm@12.29.0 --activate && pnpm --dir frontend install --frozen-lockfile",
+  "postStartCommand": "bash .devcontainer/start-tracker.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "dbaeumer.vscode-eslint"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": ".venv/bin/python",
+        "editor.formatOnSave": true
+      }
+    }
+  }
+}
