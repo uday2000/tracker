@@ -1313,9 +1313,11 @@ def _holding_change_notices(
         unchanged = sum(1 for value in changes if value == 0)
         parts = []
         if increased:
-            parts.append(f"{increased} holding{'s' if increased != 1 else ''} increase")
+            verb = "increases" if increased == 1 else "increase"
+            parts.append(f"{increased} holding{'s' if increased != 1 else ''} {verb}")
         if decreased:
-            parts.append(f"{decreased} holding{'s' if decreased != 1 else ''} decrease")
+            verb = "decreases" if decreased == 1 else "decrease"
+            parts.append(f"{decreased} holding{'s' if decreased != 1 else ''} {verb}")
         if unchanged:
             parts.append(f"{unchanged} unchanged")
         return ", ".join(parts)
