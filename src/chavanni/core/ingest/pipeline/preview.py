@@ -1332,6 +1332,11 @@ def _holding_change_notices(
             f"Holdings change if added: {summary(added)}; if skipped: {summary(skipped)}."
         )
 
+    # Keep large statement previews readable: summarize bulk changes instead of emitting
+    # hundreds of per-holding warnings. Small imports retain the requested before/after detail.
+    if len(affected) > 5:
+        return notices
+
     for name, add_delta, skip_delta, kind, before, after_add, after_skip in affected:
         measure = "balance" if kind in _CASH_KINDS else "units"
         before_text = qty_text(before)
