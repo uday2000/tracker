@@ -27,8 +27,9 @@ from chavanni.core.ingest.models import (
 )
 
 PDF_REFUSAL = (
-    "The PDF reader could not complete this file safely. It may be damaged, use an unsupported "
-    "feature, or exceed available memory. This is not a simple file-size cutoff."
+    "The PDF reader refused to process this file safely. It may be damaged, use unsupported features, "
+    "exceed available memory, or take too long. For a valid large statement, split it or export "
+    "a shorter period. This is not a simple file-size cutoff."
 )
 XLSX_REFUSAL = (
     "This Excel file is too large or too complex to open safely and was refused. Delete unused "
