@@ -15,7 +15,7 @@
       "onAutoForward": "openBrowser"
     }
   },
-  "postCreateCommand": "uv sync --python 3.12 --dev && corepack enable && corepack prepare pnpm@12.29.0 --activate && pnpm --dir frontend install --frozen-lockfile",
+  "postCreateCommand": "uv sync --python 3.12 --dev && npm install --global pnpm@12.29.0 && pnpm --dir frontend install --frozen-lockfile",
   "postStartCommand": "bash .devcontainer/start-tracker.sh",
   "customizations": {
     "vscode": {
