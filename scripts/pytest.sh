@@ -17,7 +17,7 @@ status=0
 uv run pytest -n auto --dist worksteal -m "not speed" || status=1
 
 if (( shard_index == 0 )); then
-  uv run pytest -m speed || status=1
+  CHAVANNI_TEST_SHARD_COUNT=1 CHAVANNI_TEST_SHARD_INDEX=0 uv run pytest -m speed || status=1
 else
   echo "Speed tests run on shard 0 only (once for this timezone)."
 fi
