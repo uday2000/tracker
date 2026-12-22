@@ -43,8 +43,6 @@ from chavanni.core.secrets import SecretKeyError, list_secret_names, set_secret
 from chavanni.core.settings import get_app_settings, set_app_settings
 from chavanni.web.auth import (
     list_sessions,
-    recovery_key_status,
-    regenerate_recovery_key,
     require_full_session,
     revoke_other_sessions,
     revoke_session,
@@ -64,12 +62,9 @@ from chavanni.web.schemas import (
     PanDto,
     PanRenameRequest,
     PanUpsertRequest,
-    PasskeyDto,
     PreferencesUpdateRequest,
     PreferencesUpdateResponse,
     ReassignPanRequest,
-    RecoveryKeyCreatedResponse,
-    RecoveryKeyStatusDto,
     ScheduledJobDto,
     ScheduleUpdateRequest,
     SecondBackupFolderDto,
@@ -399,64 +394,6 @@ def sign_out_session(
     if not revoke_session(conn, session_id):
         raise HTTPException(status_code=404, detail="Session not found.")
     return {"signed_out": True, "id": session_id}
-
-
-@router.get("/api/settings/recovery-key", response_model=RecoveryKeyStatusDto, tags=["settings"])
-def get_recovery_key_status(request: Request, conn: RealDbDep) -> RecoveryKeyStatusDto:
-    cfg = get_real_config(request)
-    require_full_session(request, conn, cfg)
-    return RecoveryKeyStatusDto(**recovery_key_status(conn))
-
-
-@router.post("/api/settings/recovery-key", response_model=RecoveryKeyCreatedResponse, tags=["settings"])
-def post_recovery_key(
-    request: Request, conn: RealDbDep, ctx: DataContextDep
-) -> RecoveryKeyCreatedResponse:
-    """Make a new recovery key; any unused earlier one stops working. Shown once."""
-    cfg = get_real_config(request)
-    require_full_session(request, conn, cfg)
-    key, created = regenerate_recovery_key(conn)
-    return RecoveryKeyCreatedResponse(recovery_key=key, created_at=created)
-
-
-@router.get("/api/settings/passkeys", response_model=list[PasskeyDto], tags=["settings"])
-def get_passkeys(request: Request, conn: RealDbDep) -> list[PasskeyDto]:
-    cfg = get_real_config(request)
-    require_full_session(request, conn, cfg)
-    rows = conn.execute(
-        "SELECT id, label, created_at, last_used_at FROM webauthn_credentials ORDER BY id DESC"
-    ).fetchall()
-    return [
-        PasskeyDto(
-            id=int(r["id"]),
-            label=r["label"],
-            created_at=r["created_at"],
-            last_used_at=r["last_used_at"],
-        )
-        for r in rows
-    ]
-
-
-@router.delete("/api/settings/passkeys/{cred_id}", tags=["settings"])
-def delete_passkey(
-    cred_id: int, request: Request, conn: RealDbDep, ctx: DataContextDep
-) -> dict:
-    cfg = get_real_config(request)
-    sess = require_full_session(request, conn, cfg)
-    cnt = int(conn.execute("SELECT count(*) FROM webauthn_credentials").fetchone()[0])
-    if cnt <= 1:
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot delete your only passkey. Register a replacement passkey first.",
-        )
-    with write_tx(conn):
-        cur = conn.execute("DELETE FROM webauthn_credentials WHERE id = ?", (cred_id,))
-        if cur.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Passkey not found.")
-        # Sessions do not record which passkey made them, and the passkey may have been removed
-        # because the device holding it was lost: end every other session, keep this one.
-        signed_out = conn.execute("DELETE FROM sessions WHERE id != ?", (sess.row_id,)).rowcount
-    return {"deleted": True, "id": cred_id, "signed_out": signed_out}
 
 
 @router.get("/api/settings/secrets", response_model=list[str], tags=["settings"])
