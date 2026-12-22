@@ -38,13 +38,14 @@ URLs, API filters, note keys and links identify a PAN only by the opaque `pan_id
 
 ## Scheduled jobs and price data
 
-Job times and enablement live in **Settings → Sync & Backups** and are stored in the database with IST cron expressions. `chavanni scheduler` is the only scheduler (Docker Compose `scheduler` service or `chavanni-scheduler.service`); there are no cron timers.
+Job enablement and IST cron expressions are stored in **Settings → Sync & Backups**. The Windows-first workflow has no standalone `chavanni scheduler` CLI command or separate scheduler service. When `chavanni web` starts, it performs one catch-up check and starts enabled jobs whose latest scheduled time has not been covered by a successful run. It does not poll continuously while the app is open. If the computer is asleep or the app is closed at a scheduled time, the next web-server start is the next opportunity for catch-up.
+
+Run a job manually with `chavanni run <job>`; use `chavanni run --help` for exact job names. In the portable bundle, prefix the command with `Chavanni.exe`; in a source checkout, use `uv run chavanni`.
 
 - **Impossible schedules are refused.** A schedule that can never run within the next eight years (for example `0 0 30 2 *`) is rejected and the previous schedule kept. `0 0 29 2 *` is accepted and shows its next leap-year run.
-- **Missed runs are made up once.** On startup, each enabled job whose scheduled time came after its last successful run runs once, one after another. A machine off for five days runs each job once. Changing a time to one already passed today does not start it immediately. A queued or running job is not started again.
-- **NSE price gaps are filled.** `sync-bhavcopy` fetches the latest bhavcopy, then missing weekdays in the last 14 days (never before your first trade) for stocks, ETFs and SGBs in the ledger. Market holidays are recorded as no-data and not fetched again; temporary errors retry on the next run.
-- **Data dates:** each feed run records the date of the data it fetched (`data_date`). Overview, Inbox and Settings show it as "Prices as of 16 Dec · Last checked 23:30" (IST), and staleness uses the data date, not the run time. A run that succeeds but returns only old prices is shown as old.
-- **Only holdings and benchmarks keep daily prices.** Daily prices are stored and loaded for instruments with ledger events (including sold-out and bought-again holdings), benchmarks, and instruments needed by a calculation. After a web import, manual add, edit or undo leaves a holding unpriced, one background refresh fetches its current price and available history; if the network is down, the action still succeeds and the nightly sync fills gaps later. `chavanni import --commit` runs the refresh in the foreground after committing and reports failures in one line without changing the exit code.
+- **NSE price gaps are filled.** `sync-bhavcopy` fetches the latest bhavcopy, then missing weekdays in the last 14 days (never before your first trade) for stocks, ETFs and SGBs in the ledger. Market holidays are recorded as no-data and not fetched again; temporary errors can be retried on a later run.
+- **Data dates:** each feed run records the date of the data it fetched (`data_date`). Overview, Inbox and Settings show the data date separately from the last-check time.
+- **Only holdings and benchmarks keep daily prices.** Daily prices are stored for instruments with ledger events, benchmarks and instruments needed by a calculation. After a web import or manual change leaves a holding unpriced, a background refresh fetches current price and available history; if the network is down, the action still succeeds and a later sync can fill gaps. `chavanni import --commit` runs the refresh in the foreground after committing.
 - **NPS NAV feed:** off by default. When enabled, `sync-nav` also fetches the Protean bulk file for held NPS schemes; `sync-nps-nav` is skipped while disabled. See [NPS](nps.md).
 
 ## Backups and restore
@@ -66,7 +67,7 @@ If the database being replaced by a restore is itself damaged, its files are cop
 
 Settings → Sync & Backups → **Database & Backups** lists copies from all four folders with a copyable restore command. To restore:
 
-1. Stop the web server and any running CLI jobs. If you are using the legacy Docker Compose deployment, stop both `web` and `scheduler` services before restoring. Restore refuses while another `chavanni` process holds the database, and other commands refuse to start during a restore.
+1. Stop the web server and any running CLI jobs. For Docker Compose, stop the `web` service before restoring. Restore refuses while another `chavanni` process holds the database, and other commands refuse to start during a restore.
 2. Run the restore:
 
    ```bash
@@ -121,7 +122,7 @@ uv run chavanni restore ~/chavanni-full-2026-12-19.chavanni-backup
 Docker Compose:
 
 ```bash
-docker compose stop web scheduler
+docker compose stop web
 docker compose run --rm -it web chavanni restore /data/chavanni-full-2026-12-19.chavanni-backup
 # add --yes after the file path if the new machine already has data to replace
 docker compose up -d
