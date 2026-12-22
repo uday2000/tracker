@@ -96,7 +96,7 @@ try:
 
     payload = pack_result_strings(run_child_job(header, data))
 except MemoryError:
-    payload = {"ok": False, "kind": "refused", "message": ""}
+    payload = {"ok": False, "kind": "memory", "message": ""}
 except BaseException:
     payload = {"ok": False, "kind": "refused", "message": ""}
 
