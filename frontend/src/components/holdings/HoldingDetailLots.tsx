@@ -11,9 +11,6 @@ export const HoldingDetailLots: React.FC<{
   privacy: boolean;
   onEnterCost: (eventId: number | null) => void;
 }> = ({ detail, privacy, onEnterCost }) => {
-  const schemeChangeEventIds = new Set(
-    detail.events.filter((e) => e.nps_scheme_change).map((e) => String(e.id))
-  );
   return (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
@@ -68,8 +65,6 @@ export const HoldingDetailLots: React.FC<{
                           </>
                         )}
                         {l.event_id !== null &&
-                          !schemeChangeEventIds.has(String(l.event_id)) &&
-                          !l.cost_unknown_from_charge &&
                           (!l.cost_known || !l.acquired_known) && (
                           <button
                             type="button"
