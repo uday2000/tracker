@@ -260,22 +260,24 @@ export class AppServer {
   }
 
   createSession(): string {
-    const output = this.runCli(["auth", "create-session"]);
-    const lines = output.split(/\r?\n/).filter(Boolean);
-    const sid = lines[lines.length - 1]?.trim();
+    // Migrate the disposable test database, then create a session through the same
+    // authentication service used by the web app. The old auth CLI commands were removed.
+    this.runCli(["migrate"]);
+    const script = [
+      "from chavanni.core.config import Config",
+      "from chavanni.core.db.connect import connect_rw",
+      "from chavanni.web.auth import create_session",
+      "cfg = Config.load()",
+      "conn = connect_rw(cfg.db_path)",
+      "try:",
+      "    print(create_session(conn, scope='full').session_id)",
+      "finally:",
+      "    conn.close()",
+    ].join("\\n");
+    const output = this.runPython(["-c", script]);
+    const sid = output.split(/\\r?\\n/).filter(Boolean).at(-1)?.trim();
     if (!sid) throw new Error(`No session id in output: ${output}`);
     return sid;
-  }
-
-  createBootstrapToken(): string {
-    const output = this.runCli(["auth", "bootstrap"]);
-    const lines = output
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-    const token = lines[lines.length - 1];
-    if (!token) throw new Error(`No bootstrap token in output: ${output}`);
-    return token;
   }
 
   get logText(): string {
