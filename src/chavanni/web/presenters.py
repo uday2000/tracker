@@ -69,7 +69,6 @@ from chavanni.web.schemas import (
     FreshnessChipDto,
     HoldingDto,
     MonthlyCashflowDto,
-    NpsDetailsDto,
     OverviewHoldingDto,
     OverviewResponse,
     QualityDto,
@@ -404,30 +403,16 @@ def _event_quality(ledger: Ledger, ev: LedgerEvent) -> dict[str, object]:
     acc = ledger.accounts.get(ev.account_id)
     inst = ledger.instruments.get(ev.instrument_id)
     pan_id = _pan_id_for(ledger, acc.owner_pan if acc else None)
-    detail = ev.detail if isinstance(ev.detail, dict) else {}
-    is_nps_change = bool(detail.get("nps_scheme_change"))
     return {
         "instrument_kind": inst.kind if inst is not None else None,
         "employee_amount": _event_amount_detail(ev, "employee_amount"),
         "employer_amount": _event_amount_detail(ev, "employer_amount"),
-        "voluntary_amount": _event_amount_detail(ev, "voluntary_amount"),
-        "nps_charge": bool(detail.get("nps_charge")),
-        "nps_scheme_change": is_nps_change,
-        "nps_change_id": (
-            str(detail.get("change_id"))
-            if detail.get("nps_scheme_change") and detail.get("change_id")
-            else None
-        ),
         "taxable_corpus": _event_amount_detail(ev, "taxable_corpus"),
         "cost_known": facts.cost_known,
         "acquired_known": facts.acquired_known,
         "acquired_on": str(acq_on) if acq_on else None,
-        "quality_reasons": [] if is_nps_change else list(facts.reasons),
-        "quality_note": (
-            None
-            if is_nps_change
-            else (facts.note or provident_valuation_note(ledger, ev))
-        ),
+        "quality_reasons": list(facts.reasons),
+        "quality_note": facts.note or provident_valuation_note(ledger, ev),
         "quality": quality_payload(event_quality(ledger, ev, pan_id=pan_id)),
     }
 
@@ -525,7 +510,6 @@ def _lot_figures(
         "unrealized_gain": _s(lot.unrealized_gain(mv)),
         "recorded_on": lot.recorded_on.isoformat() if lot.recorded_on else None,
         "event_id": lot.lot_id if lot.lot_id > 0 else None,
-        "cost_unknown_from_charge": bool(getattr(lot, "cost_unknown_from_charge", False)),
         "cost_known": lot.cost_known,
         "acquired_known": lot.acquired_known,
         "quality_reasons": list(lot.quality_reasons),
@@ -630,24 +614,6 @@ def _sgb_details_for_instrument(inst) -> SgbDetailsDto | None:
     return _sgb_details_dto(inst.isin, inst.metadata if isinstance(inst.metadata, dict) else {})
 
 
-def nps_details_dto(inst) -> NpsDetailsDto | None:
-    """NPS scheme details and tax note, or None for another kind."""
-    if inst is None or inst.kind != "nps":
-        return None
-    from chavanni.core.nps import NPS_TAX_NOTE, nps_details_for_instrument
-
-    details = nps_details_for_instrument(inst)
-    if details is None:
-        return None
-    return NpsDetailsDto(
-        scheme_code=details.scheme_code,
-        pension_fund_manager=details.pension_fund_manager,
-        asset_class=details.asset_class,
-        tier=details.tier,
-        locked=details.locked,
-        tax_note=NPS_TAX_NOTE,
-    )
-
 
 def _holding_dto(
     ledger: Ledger,
@@ -727,7 +693,6 @@ def _holding_dto(
         ),
         pending_bonus_note=h.pending_bonus_note,
         sgb_details=_sgb_details_for_instrument(inst),
-        nps_details=nps_details_dto(inst),
         bonus_stripping_adjustment=_s(h.bonus_stripping_adjustment) or "0.00",
         tax_cost_basis=_s(h.tax_cost_basis),
         paid_avg_cost=_s(h.paid_avg_cost),

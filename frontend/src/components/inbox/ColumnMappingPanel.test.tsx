@@ -25,7 +25,6 @@ function plan(overrides: Partial<ColumnMappingPlan> = {}): ColumnMappingPlan {
     sheet_question: false,
     hidden_sheet_notice: null,
     formula_notice: null,
-    nps_notice: null,
     mapping: {
       file_kind: "csv",
       columns: ["Trade Date", "Type", "Stock Name", "Qty", "Rate"],

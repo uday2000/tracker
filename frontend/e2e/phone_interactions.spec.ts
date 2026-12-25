@@ -83,8 +83,6 @@ test("Holdings cards on phones show name, value, gain, warning and open details"
     warningCard.getByRole("button", { name: /^Explain Larsen & Toubro Ltd: / })
   ).toBeVisible();
   await expect(warningCard).toContainText(/Cost/i);
-  // NPS Tier I shows the same Locked label on cards as the table.
-  await expect(cards.getByText("Locked").first()).toBeVisible();
 
   // Cards share the table's search and filtered total.
   const cardFilter = page.getByPlaceholder("Filter rows…");
@@ -539,53 +537,6 @@ test("theme tokens and chart colours stay readable in light and dark", async ({ 
 });
 
 
-test("NPS holdings table and forms fit and pass axe in light and dark", async ({ page }) => {
-  test.setTimeout(180_000);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await openApp(page, "/holdings");
-  const nps = page.getByRole("region", { name: "NPS holdings" });
-  await expect(nps).toBeVisible();
-  await expect(nps.getByRole("columnheader", { name: "Scheme" })).toBeVisible();
-  await expect(nps.getByText(/Suryodaya Pension Fund NPS Scheme/).first()).toBeVisible();
-  const failures: string[] = [];
-  const formTabs = ["Add account", "Contribution", "Scheme change", "Charge", "Enter NAV"];
-  for (const viewport of [
-    { width: 360, height: 800 },
-    { width: 390, height: 844 },
-    { width: 768, height: 1024 },
-    { width: 1280, height: 800 },
-  ]) {
-    await page.setViewportSize(viewport);
-    if ((await nps.getByRole("button", { name: "Add or manage NPS" }).getAttribute("aria-expanded")) !== "true") {
-      await nps.getByRole("button", { name: "Add or manage NPS" }).click();
-    }
-    for (const tab of formTabs) {
-      await nps.getByRole("button", { name: tab, exact: true }).click();
-      await page.waitForTimeout(60);
-      await addOverflowFailures(page, `NPS ${tab} @${viewport.width}`, failures);
-    }
-  }
-  for (const theme of ["light", "dark"] as const) {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`${server.url}/holdings`);
-    await expect(nps).toBeVisible();
-    await ensureTheme(page, theme);
-    if ((await nps.getByRole("button", { name: "Add or manage NPS" }).getAttribute("aria-expanded")) !== "true") {
-      await nps.getByRole("button", { name: "Add or manage NPS" }).click();
-    }
-    for (const tab of formTabs) {
-      await nps.getByRole("button", { name: tab, exact: true }).click();
-      await page.waitForTimeout(60);
-      await addAxeFailures(page, `NPS ${tab} @390 ${theme}`, failures);
-    }
-  }
-  // Settings lists the NPS accounts and PRAN ownership in its Family & PANs accounts table.
-  await page.goto(`${server.url}/settings`);
-  await expect(page.getByRole("heading", { name: "Add or rename family PAN" })).toBeVisible();
-  await expect(page.getByRole("cell", { name: /NPS Tier I/ }).first()).toBeVisible();
-  await addOverflowFailures(page, "Settings NPS accounts @390", failures);
-  expect(failures, failures.join("\n")).toEqual([]);
-});
 
 test("open panels, dialogs, menus, popups and forms fit and pass axe", async ({ page }) => {
   test.setTimeout(180_000);

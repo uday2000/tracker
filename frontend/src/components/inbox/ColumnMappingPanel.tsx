@@ -452,14 +452,6 @@ export const ColumnMappingPanel: React.FC<{
           {plan.formula_notice}
         </div>
       )}
-      {plan.nps_notice && (
-        <div
-          role="note"
-          className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)]"
-        >
-          {plan.nps_notice}
-        </div>
-      )}
 
       {plan.columns.length === 0 ? (
         <div className="text-[12px] text-[var(--cv-ink-muted)]">

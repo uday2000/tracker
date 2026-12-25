@@ -583,9 +583,6 @@ def event_content_order(ev: LedgerEvent) -> tuple[object, ...]:
     """Fixed content key: market-sale/depository flags, price, units, amount, fees, date, row."""
     detail = ev.detail if isinstance(ev.detail, dict) else {}
     rank = _EVENT_CONTENT_RANK.get(ev.event_type, 9)
-    if ev.event_type == "TRANSFER_IN" and detail.get("nps_scheme_change"):
-        # Same-day NPS pay-ins precede a scheme-change credit arriving into the same scheme.
-        rank = 3
     if not detail or (
         len(detail) == 1 and next(iter(detail)) in _VOLATILE_DETAIL_KEYS
     ):

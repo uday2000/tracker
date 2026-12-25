@@ -7,7 +7,6 @@ import { HoldingsPositionsTab, type PosFilter } from "../components/holdings/Hol
 import { useHoldingsEvents } from "../hooks/useHoldingsEvents";
 import { ShortfallNotice } from "../components/common/ShortfallNotice";
 import type { EventEditPayload } from "../lib/eventEdit";
-import NpsPanel from "../components/nps/NpsPanel";
 
 type RecentEventDto = components["schemas"]["RecentEventDto"];
 type LotDto = components["schemas"]["LotDto"];
@@ -35,7 +34,6 @@ export interface HoldingsPageProps {
   onRemoveInstrument: (instrumentId: number, ignoreFutureImports: boolean) => Promise<void>;
   summary?: HoldingsSummaryResponse | null;
   accounts?: AccountDto[];
-  onDataChanged?: () => Promise<void>;
   notice?: string | null;
 }
 
@@ -57,7 +55,6 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
   onBulkDeleteEvents,
   summary = null,
   accounts = [],
-  onDataChanged,
   notice = null,
 }) => {
   const ownerByAccount = useMemo(
@@ -163,10 +160,6 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
           {notice}
         </div>
       )}
-      {(bucket === "all" || bucket === "nps") && (
-        <NpsPanel privacy={privacy} selectedPan={selectedPan} onChanged={onDataChanged} />
-      )}
-
       {actionMsg && (
         <div
           role="status"

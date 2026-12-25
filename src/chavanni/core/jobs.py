@@ -38,7 +38,6 @@ from chavanni.core.feeds.mf_portfolios import (
     mf_portfolios_need_sync,
     sync_mf_portfolios,
 )
-from chavanni.core.feeds.nps import sync_nps_nav
 from chavanni.core.feeds.nse_bhavcopy import sync_nse_bhavcopy
 from chavanni.core.installation import installation_id
 from chavanni.core.log_redaction import redact_text
@@ -270,38 +269,8 @@ def _error_summary(exc: Exception) -> dict[str, str]:
     return {"error": message if message else type(exc).__name__}
 
 
-def _has_nps_holdings(conn: sqlite3.Connection) -> bool:
-    return (
-        conn.execute(
-            """
-            SELECT 1 FROM instruments i
-            JOIN ledger_events le ON le.instrument_id = i.id
-            WHERE i.kind = 'nps'
-            LIMIT 1
-            """
-        ).fetchone()
-        is not None
-    )
-
-
-def _sync_nav_with_nps(conn: sqlite3.Connection, config: Config | None = None) -> dict[str, object]:
-    """AMFI NAVs, plus the official NPS bulk NAV file when an NPS scheme is held and the feed is on."""
-    from chavanni.core.settings import get_app_settings
-
-    out = dict(sync_amfi_nav(conn))
-    feed_on = get_app_settings(conn).get("nps_nav_feed_enabled", "false") == "true"
-    if feed_on and _has_nps_holdings(conn):
-        nps = sync_nps_nav(conn)
-        out["nps"] = nps
-        if nps.get("data_date") and (
-            not out.get("data_date") or str(nps["data_date"]) > str(out["data_date"])
-        ):
-            out["data_date"] = nps["data_date"]
-    return out
-
-
 def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
-    nav = _call_part(conn, "sync_nav", lambda: _sync_nav_with_nps(conn, config))
+    nav = _call_part(conn, "sync_nav", lambda: sync_amfi_nav(conn))
     bhav = _call_part(conn, "sync_bhavcopy", lambda: sync_nse_bhavcopy(conn))
     try:
         bench: dict[str, object] = _call_part(conn, "sync_benchmark", lambda: sync_nifty_benchmark(conn))
@@ -397,8 +366,7 @@ def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
 
 
 JOBS: dict[str, Callable[[sqlite3.Connection, Config], dict]] = {
-    "sync-nav": lambda conn, cfg: _sync_nav_with_nps(conn, cfg),
-    "sync-nps-nav": lambda conn, _cfg: sync_nps_nav(conn),
+    "sync-nav": lambda conn, cfg: sync_amfi_nav(conn),
     "sync-historical-nav": lambda conn, _cfg: sync_historical_mf_navs(conn),
     "sync-historical-equity": lambda conn, _cfg: sync_historical_equity_prices(conn),
     "sync-bhavcopy": lambda conn, _cfg: sync_nse_bhavcopy(conn),

@@ -26,8 +26,6 @@ DEFAULT_SETTINGS: dict[str, str] = {
     # When "false", feeds never send a request that names a held fund or ticker (mfapi.in per
     # scheme, Yahoo per ticker); only bulk files that are the same for everyone are downloaded.
     PER_HOLDING_LOOKUPS_KEY: "true",
-    # Off by default: the Protean CRA terms do not clearly permit a networked server to fetch it.
-    "nps_nav_feed_enabled": "false",
     "backup_second_dir": "",
 }
 for _spec in SCHEDULED_JOBS:

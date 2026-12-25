@@ -5,8 +5,8 @@ Chavanni is an end-of-day portfolio tracking and tax-worksheet workbench. It kee
 ## Navigation, scope and privacy
 
 - **Left rail:** **Portfolio** (Overview, Holdings, Data Health, Overlap & Risk), **Operations** (Inbox & Sync, Reconcile), and **Tax & System** (Tax & Income, Settings). Warning badges show items needing attention.
-- **Scope bar:** choose **Family** or a specific PAN and an asset bucket (`All`, `MFs`, `Stocks`, `ETFs`, `NPS`, `Fixed/Gold`). The scope stays visible across screens.
-- **Privacy:** press `P` or use the Privacy button to mask every rupee amount across tables and charts with fixed-width `₹ •••••` placeholders. PANs are always masked to `••••••XXXX`; each shown PAN has an eye button that reveals that one PAN, while privacy mode hides all of them. Pickers and option lists show only the label and masked PAN. NPS PRANs are masked the same way.
+- **Scope bar:** choose **Family** or a specific PAN and an asset bucket (`All`, `MFs`, `Stocks`, `ETFs`, `Fixed/Gold`). The scope stays visible across screens.
+- **Privacy:** press `P` or use the Privacy button to mask every rupee amount across tables and charts with fixed-width `₹ •••••` placeholders. PANs are always masked to `••••••XXXX`; each shown PAN has an eye button that reveals that one PAN, while privacy mode hides all of them. Pickers and option lists show only the label and masked PAN. 
 - **Keyboard:** `Ctrl/Cmd+K` opens the command palette, `/` filters the active table, `?` shows shortcuts, `Esc` closes panels and dialogs, and `g` followed by `o/h/d/t/i/r/l/s` jumps to each screen.
 - **Holding detail:** selecting a row opens a detail panel. From 1500 px it sits beside the table; on narrower screens it becomes a modal slide-over. It shows tax class, valuation history, and open FIFO lots with cost and acquisition date.
 
@@ -27,7 +27,7 @@ Inbox & Sync previews a file before anything is written. HDFC Securities Equity 
 
 - **Passwords:** encrypted saved CAS passwords are stored locally and can unlock later files. PDFs and workbooks are parsed in a bounded child process, so a damaged or oversized file returns a plain error without taking down the server.
 - **Duplicates and conflicts:** matching rows are detected across repeated statements and files. Conflicts show the differing old and new values; skipped conflict choices are remembered and shown as "skipped before" on later imports.
-- **Account ownership:** a statement or CSV row belongs to the chosen PAN, else the PAN in the file. Folio numbers, demat numbers and NPS PRANs are normalized (spaces, dashes and case ignored where appropriate). A real folio, depository number or PRAN owned by another single holder is refused with masked PANs rather than written to the wrong person; joint-holder rows go into the joint account. Made-up account names held by another PAN get their own `<name>-<last4>` account.
+- **Account ownership:** a statement or CSV row belongs to the chosen PAN, else the PAN in the file. Folio numbers and demat numbers are normalized (spaces, dashes and case ignored where appropriate). A real folio or depository number owned by another single holder is refused with masked PANs rather than written to the wrong person; joint-holder rows go into the joint account. Made-up account names held by another PAN get their own `<name>-<last4>` account.
 - **Depository statements and broker trades:** CDSL/NSDL rows are matched to broker trades for the same PAN and instrument within five calendar days. Statement balances are solved deterministically and add only units not already explained; a balance adding zero units is not a purchase. A sale with no earlier purchase on record is not treated as a zero-cost gain — it appears as needing a cost, date, price or earlier purchase.
 - **Column matching:** unknown CSV/Excel files can be mapped to Chavanni fields with "Match the columns yourself". Saved mappings are reused when the columns match.
 
@@ -48,16 +48,6 @@ Removing a holding from Holdings does not make the same file re-add it: later im
 Use **Add transaction / asset** to record buys, sells, opening balances, dividends, interest, splits, bonuses, EPF/PPF deposits and withdrawals, SGB issues, transfers and stated balances. Forms offer only event types valid for the chosen asset kind. Numbers use plain ASCII decimals; trade dates are `YYYY-MM-DD` and not in the future (IST).
 
 If a manual entry, edit or delete would leave a sale larger than the recorded holdings on that date, the app stops and shows the shortfall. You can confirm to store the entry anyway and import the missing purchase later.
-
-### NPS holdings
-
-The Holdings page has a dedicated **NPS (National Pension System)** panel for Tier I and Tier II schemes:
-
-- Contributions are purchases with units, NAV and an optional employee/employer/voluntary split.
-- Scheme changes move units between schemes within a tier or from Tier II to Tier I (Tier I → Tier II is refused); cost and purchase dates carry through.
-- Charges cancel units without a taxable sale and keep the remaining cost structure.
-- Tier I is marked **Locked**. NPS withdrawals, exit/annuity tax and Tier II sales are not supported, and NPS is left out of gains, harvesting and set-off.
-- Automatic NPS NAV download is **off by default**. Turn it on under the NPS panel to fetch Protean eGov's daily bulk NAV file, or enter NAVs manually. See [NPS reference](nps.md) for format, terms and limits.
 
 ## Reconcile and Data Health
 

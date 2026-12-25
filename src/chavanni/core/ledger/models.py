@@ -190,8 +190,6 @@ def classify_asset_label(
     text = f"{category or ''} {sub_category or ''} {name} {ticker or ''}".lower()
     if kind in ("epf", "ppf"):
         return "Provident & Fixed (EPF/PPF)"
-    if kind == "nps":
-        return "NPS (Retirement)"
     if kind == "sgb":
         return "Gold & SGB"
     if kind == "etf":
@@ -221,7 +219,7 @@ class PanInfo:
 @dataclass(frozen=True, slots=True)
 class Account:
     id: int
-    kind: str  # mf_folio | demat | broker | fixed_income | manual | nps
+    kind: str  # mf_folio | demat | broker | fixed_income | manual
     institution: str
     external_id: str
     owner_pan: str | None
@@ -232,7 +230,7 @@ class Account:
 
     @property
     def display_label(self) -> str:
-        """Label safe for screens, previews, logs and MCP (masks an NPS PRAN)."""
+        """Label safe for screens, previews, logs and MCP."""
         from chavanni.core.account_labels import account_label
 
         return account_label(self.institution, self.external_id, self.kind)
@@ -338,12 +336,10 @@ class Instrument:
             return "mutual_funds"
         if ek in ("equity", "etf"):
             return "equity"
-        if ek == "nps":
-            return "nps"
         return "fixed_gold"
 
     def matches_bucket(self, bucket: str | None) -> bool:
-        """Match either fine-grained asset filters (stocks/etfs/mutual_funds/nps) or broad buckets."""
+        """Match fine-grained asset filters or broad buckets."""
         if not bucket or bucket == "all":
             return True
         ek = self.effective_kind
@@ -355,10 +351,8 @@ class Instrument:
             return ek == "etf"
         if bucket == "equity":
             return ek in ("equity", "etf")
-        if bucket == "nps":
-            return ek == "nps"
         if bucket == "fixed_gold":
-            return ek not in ("mutual_fund", "equity", "etf", "nps")
+            return ek not in ("mutual_fund", "equity", "etf")
         return self.bucket == bucket
 
 
@@ -587,7 +581,6 @@ class OpenLot:
     transfer_rule_ids: tuple[str, ...] = ()
     # True when a charge carried unknown cost onto this otherwise-known lot; the lot's own event
     # has its cost and date, so editing that event would not fix this unknown (issue #138).
-    cost_unknown_from_charge: bool = False
     # A held lot whose cost may depend on an unknown broker demat link (issue #154).
     link_note: str | None = None
     link_account_id: int | None = None
@@ -695,11 +688,11 @@ class ClosedLotMatch:
 
 @dataclass(frozen=True, slots=True)
 class MatchedMove:
-    """A matched own-account transfer, fund merger or NPS scheme change and its carried facts."""
+    """A matched own-account transfer or fund merger and its carried facts."""
 
     out_event_id: int
     in_event_id: int
-    kind: str  # own_transfer | fund_merger | nps_scheme_change
+    kind: str  # own_transfer | fund_merger
     out_date: date
     in_date: date
     out_instrument_id: int

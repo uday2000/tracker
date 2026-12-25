@@ -237,7 +237,7 @@ export const ManualEventFields: React.FC<{
           </label>
         )}
 
-        {mForm.kind !== "nps" && !chosenAccountId(accounts, mForm) && (
+        {!chosenAccountId(accounts, mForm) && (
           <label className="block">
             <span className={fieldLabel}>Account name (optional)</span>
             <input

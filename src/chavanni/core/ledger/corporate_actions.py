@@ -546,7 +546,6 @@ def _kind_phrase(kind: str) -> str:
         "sgb": "SGB",
         "epf": "EPF",
         "ppf": "PPF",
-        "nps": "NPS",
     }.get(str(kind), str(kind).replace("_", " "))
     article = "an" if label[:1].lower() in "aeiou" else "a"
     return f"{article} {label}"

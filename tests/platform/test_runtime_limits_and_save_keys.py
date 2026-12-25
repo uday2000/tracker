@@ -117,7 +117,7 @@ def test_manual_save_key_is_idempotent_and_refuses_different_content(tmp_path: P
         assert r4.status_code == 200 and r4.json()["event_id"] != ev_id
     conn.close()
 
-def test_nps_and_corporate_action_and_cost_patch_save_keys(tmp_path: Path) -> None:
+def test_corporate_action_and_cost_patch_save_keys(tmp_path: Path) -> None:
     cfg, conn, client, _sess = _setup(tmp_path, seed=False)
     today = today_ist().isoformat()
     with client:
@@ -174,76 +174,6 @@ def test_nps_and_corporate_action_and_cost_patch_save_keys(tmp_path: Path) -> No
         assert p3.status_code == 409
         assert conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0] == deleted_rows
 
-        # NPS contribution, charge and scheme change all replay by key.
-        acc = client.post(
-            "/api/nps/accounts",
-            json={"pan": PAN_A, "pran": "110000000041", "tier": "I"},
-            headers=ORIGIN,
-        )
-        assert acc.status_code == 200, acc.text
-        acc_id = acc.json()["id"]
-        contrib = {
-            "pan": PAN_A,
-            "account_id": acc_id,
-            "scheme_code": "SM001001",
-            "pension_fund_manager": "SBI Pension Funds",
-            "asset_class": "E",
-            "trade_date": today,
-            "quantity": "10",
-            "price": "10",
-            "amount": "100",
-            "fees": "0",
-            "save_key": "k-nps-contrib",
-        }
-        c1 = client.post("/api/nps/contributions", json=contrib, headers=ORIGIN)
-        assert c1.status_code == 200, c1.text
-        nps_events = conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0]
-        c2 = client.post("/api/nps/contributions", json=contrib, headers=ORIGIN)
-        assert c2.json() == c1.json()
-        assert conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0] == nps_events
-        bad_c = client.post(
-            "/api/nps/contributions", json={**contrib, "quantity": "11", "amount": "110"}, headers=ORIGIN
-        )
-        assert bad_c.status_code == 400 and "different entry" in bad_c.json()["detail"]
-
-        change = {
-            "pan": PAN_A,
-            "account_id": acc_id,
-            "from_instrument_id": c1.json()["instrument_id"],
-            "trade_date": today,
-            "units_out": "2",
-            "units_in": "2",
-            "to_scheme_code": "SM009002",
-            "to_pension_fund_manager": "SBI Pension Funds",
-            "to_asset_class": "E",
-            "to_tier": "I",
-            "save_key": "k-nps-change",
-        }
-        s1 = client.post("/api/nps/scheme-changes", json=change, headers=ORIGIN)
-        assert s1.status_code == 200, s1.text
-        nps_rows = conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0]
-        s2 = client.post("/api/nps/scheme-changes", json=change, headers=ORIGIN)
-        assert s2.json() == s1.json()
-        assert conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0] == nps_rows
-
-        to_inst = s1.json()["to_instrument_id"]
-        charge = {
-            "pan": PAN_A,
-            "account_id": acc_id,
-            "instrument_id": to_inst,
-            "trade_date": today,
-            "quantity": "0.5",
-            "save_key": "k-nps-charge",
-        }
-        ch1 = client.post("/api/nps/charges", json=charge, headers=ORIGIN)
-        if ch1.status_code == 409:
-            charge["confirm_shortfall"] = True
-            ch1 = client.post("/api/nps/charges", json=charge, headers=ORIGIN)
-        assert ch1.status_code == 200, ch1.text
-        nps_rows2 = conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0]
-        ch2 = client.post("/api/nps/charges", json=charge, headers=ORIGIN)
-        assert ch2.json() == ch1.json()
-        assert conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0] == nps_rows2
     conn.close()
 
 # --------------------------------------------------------------------------------------

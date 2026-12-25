@@ -52,16 +52,9 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
             ("demat", "Zerodha", "ZRD-MEERA-02", "FGHIJ5678K"),
             ("fixed_income", "EPFO", "MH/BAN/0045123", "ABCDE1234F"),
             ("fixed_income", "SBI PPF", "PPF-30991122", "FGHIJ5678K"),
-            ("nps", "NPS Tier I", "110000000041", "ABCDE1234F"),
-            ("nps", "NPS Tier II", "110000000041", "ABCDE1234F"),
-            ("nps", "NPS Tier I", "220000000087", "FGHIJ5678K"),
         ]
         acc_ids: dict[str, int] = {}
-        from chavanni.core.log_redaction import register_known_pran
-
         for kind, inst_name, ext_id, pan in accounts_spec:
-            if kind == "nps":
-                register_known_pran(ext_id)
             conn.execute(
                 """
                 INSERT OR IGNORE INTO accounts (kind, institution, external_id, owner_pan, holding_pattern, owner_confirmed_at, status, created_at)
@@ -106,10 +99,6 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
             ("SGB", "sgb", "IN0020200195", None, "SGBSEP28VI", "NSE", "Sovereign Gold Bond 2.50% Sep 2028", "RBI", "Sovereign Gold Bond", "SGB", None, None, "Gold", "Sovereign", None, Decimal("7850.00")),
             ("EPF", "epf", None, None, "EPF-AARAV", "EPFO", "Employees' Provident Fund (Aarav)", "EPFO", "Provident Fund", "EPF", None, None, "Fixed Income", "Fixed Income", None, Decimal("1.00")),
             ("PPF", "ppf", None, None, "PPF-MEERA", "SBI", "Public Provident Fund (Meera)", "SBI", "Provident Fund", "PPF", None, None, "Fixed Income", "Fixed Income", None, Decimal("1.00")),
-            # NPS schemes (made-up scheme codes and managers)
-            ("NPS_E1", "nps", None, None, "DEMOE001", "NPS", "Suryodaya Pension Fund NPS Scheme E - Tier I", "Suryodaya Pension Fund", "NPS", "Tier I", None, None, None, None, None, Decimal("59.28")),
-            ("NPS_C1", "nps", None, None, "DEMOC001", "NPS", "Suryodaya Pension Fund NPS Scheme C - Tier I", "Suryodaya Pension Fund", "NPS", "Tier I", None, None, None, None, None, Decimal("41.56")),
-            ("NPS_E2", "nps", None, None, "DEMOE002", "NPS", "Northstar Pension Trust NPS Scheme E - Tier II", "Northstar Pension Trust", "NPS", "Tier II", None, None, None, None, None, Decimal("52.10")),
             # Benchmark
             ("NIFTY50", "benchmark", None, None, "NIFTY50", "NSE", "Nifty 50 TRI Proxy", None, "Index", "Benchmark", None, None, None, None, None, Decimal("24650.00")),
         ]
@@ -139,17 +128,6 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
                 iid = int(cur.lastrowid)
             inst_ids[key] = iid
             latest_px[key] = cur_px
-
-        nps_meta = {
-            "NPS_E1": {"scheme_code": "DEMOE001", "pension_fund_manager": "Suryodaya Pension Fund", "asset_class": "E", "tier": "I"},
-            "NPS_C1": {"scheme_code": "DEMOC001", "pension_fund_manager": "Suryodaya Pension Fund", "asset_class": "C", "tier": "I"},
-            "NPS_E2": {"scheme_code": "DEMOE002", "pension_fund_manager": "Northstar Pension Trust", "asset_class": "E", "tier": "II"},
-        }
-        for key, meta in nps_meta.items():
-            conn.execute(
-                "UPDATE instruments SET metadata = ? WHERE id = ?",
-                (json.dumps(meta, sort_keys=True), inst_ids[key]),
-            )
 
         # 31-Jan-2018 grandfathering FMVs for pre-2018 holdings
         conn.execute("INSERT OR IGNORE INTO nav_2018_01_31 (instrument_id, fmv, source) VALUES (?, '24.85', 'amfi_seed')", (inst_ids["PPFAS"],))
@@ -196,13 +174,9 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
             "ASIANPAINT": ("1.21", 2),
             "GOLDBEES": ("0.69", 4),
             "SGB": ("0.69", 4),
-            "NPS_E1": ("0.74", 1),
-            "NPS_C1": ("0.82", 2),
-            "NPS_E2": ("0.78", 3),
             "NIFTY50": ("0.73", 2),
         }
         mf_keys = {"PPFAS", "HDFC_MID", "UTI_NIFTY", "ICICI_BAL", "MIRAE_LARGE", "KOTAK_ELSS", "AXIS_SMALL", "HDFC_LIQ"}
-        nps_keys = {"NPS_E1", "NPS_C1", "NPS_E2"}
 
         for m_idx in range(38):
             d = start_month + timedelta(days=m_idx * 30)
@@ -222,11 +196,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
                 if m_idx == 37:
                     px = cur_px
                 prev = (px * Decimal("0.994")).quantize(Decimal("0.01"))
-                src = (
-                    "protean_nps_nav"
-                    if key in nps_keys
-                    else ("amfi_nav" if key in mf_keys else ("yahoo_nse" if key == "NIFTY50" else "nse_bhavcopy"))
-                )
+                src = "amfi_nav" if key in mf_keys else ("yahoo_nse" if key == "NIFTY50" else "nse_bhavcopy")
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO prices (instrument_id, as_of, source, price, prev_close, currency)
@@ -239,11 +209,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
             if key in ("EPF", "PPF"):
                 continue
             prev = (cur_px * Decimal("0.992")).quantize(Decimal("0.01"))
-            src = (
-                "protean_nps_nav"
-                if key in nps_keys
-                else ("amfi_nav" if key in mf_keys else ("yahoo_nse" if key == "NIFTY50" else "nse_bhavcopy"))
-            )
+            src = "amfi_nav" if key in mf_keys else ("yahoo_nse" if key == "NIFTY50" else "nse_bhavcopy")
             conn.execute(
                 """
                 INSERT OR REPLACE INTO prices (instrument_id, as_of, source, price, prev_close, currency)
@@ -417,25 +383,6 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
         add_ev("PPF-30991122", "PPF", "INTEREST", fy_prev_end, "1", "1", "86500.00", "0", "manual", None)
         if today > fy_start + timedelta(days=5):
             add_ev("PPF-30991122", "PPF", "CONTRIBUTION", fy_start + timedelta(days=4), "1", "1", "150000.00", "0", "manual", None)
-
-        # NPS: Tier I (locked) contributions, a scheme change carrying cost, and Tier II.
-        nps_t1 = "nps:NPS Tier I:110000000041"
-        nps_t2 = "nps:NPS Tier II:110000000041"
-        nps_m1 = "nps:NPS Tier I:220000000087"
-        add_ev(nps_t1, "NPS_E1", "BUY", today - timedelta(days=760), "5000.000", "20.00", "100000.00", "0", "manual", None,
-               {"nps_contribution": True, "employee_amount": "50000.00", "employer_amount": "40000.00", "voluntary_amount": "10000.00"})
-        add_ev(nps_t1, "NPS_E1", "BUY", today - timedelta(days=420), "2000.000", "30.00", "60000.00", "0", "manual", None,
-               {"nps_contribution": True, "employee_amount": "30000.00", "employer_amount": "25000.00", "voluntary_amount": "5000.00"})
-        add_ev(nps_t1, "NPS_C1", "BUY", today - timedelta(days=500), "1000.000", "25.00", "25000.00", "0", "manual", None,
-               {"nps_contribution": True, "employee_amount": "10000.00", "employer_amount": "10000.00", "voluntary_amount": "5000.00"})
-        add_ev(nps_t1, "NPS_E1", "TRANSFER_OUT", today - timedelta(days=180), "1000.000", "0", "0", "0", "manual", None,
-               {"nps_scheme_change": True, "change_id": "demo-nps-change-1", "from_scheme_code": "DEMOE001", "to_scheme_code": "DEMOC001", "to_instrument_id": inst_ids["NPS_C1"], "to_tier": "I"})
-        add_ev(nps_t1, "NPS_C1", "TRANSFER_IN", today - timedelta(days=180), "1000.000", "0", "0", "0", "manual", None,
-               {"nps_scheme_change": True, "change_id": "demo-nps-change-1", "from_instrument_id": inst_ids["NPS_E1"], "from_scheme_code": "DEMOE001", "to_scheme_code": "DEMOC001", "to_tier": "I"})
-        add_ev(nps_t2, "NPS_E2", "BUY", today - timedelta(days=300), "1000.000", "22.00", "22000.00", "0", "manual", None,
-               {"nps_contribution": True, "employee_amount": "0.00", "employer_amount": "0.00", "voluntary_amount": "22000.00"})
-        add_ev(nps_m1, "NPS_E1", "BUY", today - timedelta(days=600), "1500.000", "24.00", "36000.00", "0", "manual", None,
-               {"nps_contribution": True, "employee_amount": "15000.00", "employer_amount": "15000.00", "voluntary_amount": "6000.00"})
 
         # Statement snapshots for Reconcile: each matches the ledger on its statement date.
         snap_date = today - timedelta(days=4)

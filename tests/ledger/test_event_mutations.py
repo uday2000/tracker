@@ -345,7 +345,7 @@ def test_reverse_import_still_allows_reimport(tmp_path: Path) -> None:
 
 
 def test_bucket_filtering_stocks_etfs_mfs_across_endpoints(tmp_path: Path) -> None:
-    """Global asset filters (stocks, etfs, mutual_funds, nps, fixed_gold, equity) filter across endpoints."""
+    """Global asset filters (stocks, ETFs, mutual funds, fixed/gold and equity) filter across endpoints."""
     cfg, client = _auth_client(tmp_path)
     conn = connect_rw(cfg.db_path)
     seed_demo_data(conn)
@@ -361,17 +361,9 @@ def test_bucket_filtering_stocks_etfs_mfs_across_endpoints(tmp_path: Path) -> No
         mfs = client.get("/api/holdings?bucket=mutual_funds").json()
         assert mfs and {h["kind"] for h in mfs} == {"mutual_fund"}
 
-        nps = client.get("/api/holdings?bucket=nps").json()
-        assert nps and {h["kind"] for h in nps} == {"nps"}
-
-        nps_lots = client.get("/api/lots?bucket=nps").json()
-        assert nps_lots and {lot["kind"] for lot in nps_lots} == {"nps"}
-
         fixed = client.get("/api/holdings?bucket=fixed_gold").json()
         assert fixed and {h["kind"] for h in fixed} <= {"sgb", "epf", "ppf", "custom"}
 
-        fixed_lots = client.get("/api/lots?bucket=fixed_gold").json()
-        assert all(lot["kind"] != "nps" for lot in fixed_lots)
 
         both = client.get("/api/holdings?bucket=equity").json()
         assert {h["kind"] for h in both} == {"equity", "etf"}

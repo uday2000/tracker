@@ -27,7 +27,7 @@ from chavanni.web.auth import create_session, session_cookie_name
 PAN = "AAAPZ5454Q"
 FY = "2025-26"
 AS_OF = date(2026, 3, 31)
-FILTERS = ["all", "stocks", "etfs", "mutual_funds", "equity", "nps", "fixed_gold"]
+FILTERS = ["all", "stocks", "etfs", "mutual_funds", "equity", "fixed_gold"]
 
 _dedup = count(1)
 

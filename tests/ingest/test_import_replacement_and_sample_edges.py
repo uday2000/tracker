@@ -12,7 +12,6 @@ import pytest
 import tests.ingest.test_account_ownership as t150
 import tests.ingest.test_import_guidance as ig
 import tests.ingest.test_import_undo_origins as undo
-import tests.portfolio.test_nps_undo_and_costs as nps
 from chavanni.core import clock
 from chavanni.core.config import Config
 from chavanni.core.data_mode import (
@@ -211,82 +210,6 @@ def test_grandfathering_label_ignores_rounding_noise_and_sale_order(tmp_path: Pa
     )
     assert sorted(map(key, forward)) == sorted(map(key, backward))
 
-
-# 13. Replacing two scheme changes with equal "out" rows on one day replaces both old changes.
-def test_replace_two_scheme_changes_with_equal_out_rows_works(tmp_path: Path) -> None:
-    client = nps._client(nps._cfg(tmp_path))
-    nps._contribute(client, day="2025-01-11", qty="500", price="20")
-    header = nps.NPS_CSV_HEADER.rstrip("\n") + ",change_id\n"
-
-    def row(kind: str, code: str, asset: str, qty: str, change_id: str) -> str:
-        base = nps._csv_row(
-            scheme_code=code,
-            name=f"SBI NPS Scheme {asset} Tier I",
-            manager="SBI Pension Funds",
-            asset_class=asset,
-            event_type=kind,
-            day="2025-09-01",
-            qty=qty,
-            price="0",
-            amount="0",
-        )
-        return base.rstrip("\n") + f",{change_id}\n"
-
-    first = (
-        header
-        + row("TRANSFER_OUT", "SM001003", "E", "50", "ch1")
-        + row("TRANSFER_IN", "SM001004", "C", "60", "ch1")
-        + row("TRANSFER_OUT", "SM001003", "E", "50", "ch2")
-        + row("TRANSFER_IN", "SM001005", "G", "70", "ch2")
-    )
-    nps._csv_import(client, first, "first.csv")
-
-    second = (
-        header
-        + row("TRANSFER_OUT", "SM001003", "E", "49", "ch1")
-        + row("TRANSFER_IN", "SM001004", "C", "59", "ch1")
-        + row("TRANSFER_OUT", "SM001003", "E", "49", "ch2")
-        + row("TRANSFER_IN", "SM001005", "G", "69", "ch2")
-    )
-    r = client.post(
-        "/api/imports/preview",
-        files={"file": ("second.csv", second.encode(), "text/csv")},
-        headers=nps.ORIGIN,
-    )
-    assert r.status_code == 200, r.text
-    preview = r.json()
-    conflicts = [d for d in preview["diff_events"] if d["status"] == "conflict"]
-    assert len(conflicts) == 4, preview["diff_events"]
-    done = client.post(
-        "/api/imports/commit",
-        json={
-            "preview_token": preview["preview_token"],
-            "pan_confirmations": {u["account_key"]: nps.PAN for u in preview["unconfirmed_accounts"]},
-            "conflict_resolutions": {
-                str(d["row_index"]): "replace_existing" for d in conflicts
-            },
-        },
-        headers=nps.ORIGIN,
-    )
-    assert done.status_code == 200, done.text
-    active = [e for e in nps._events(client) if e.get("nps_scheme_change")]
-    assert len(active) == 4, active
-    assert sorted(e["quantity"] for e in active if e["event_type"] == "TRANSFER_OUT") == [
-        "49.0000",
-        "49.0000",
-    ]
-    assert sorted(e["quantity"] for e in active if e["event_type"] == "TRANSFER_IN") == [
-        "59.0000",
-        "69.0000",
-    ]
-    by_id = {e["id"]: e for e in active}
-    partners: dict[str, list[dict]] = {}
-    for e in active:
-        partners.setdefault(str(e.get("nps_change_id")), []).append(e)
-    assert len(partners) == 2 and all(len(v) == 2 for v in partners.values())
-    for pair in partners.values():
-        assert {p["event_type"] for p in pair} == {"TRANSFER_OUT", "TRANSFER_IN"}
-    assert all(e["id"] in by_id for e in active)
 
 
 def test_replace_on_share_rows_takes_only_the_old_row_the_preview_names(tmp_path: Path) -> None:

@@ -178,12 +178,3 @@ def mask_pan(pan: str | None) -> str:
         return "****"
     return f"******{cleaned[-4:]}"
 
-
-def mask_pran(pran: str | None) -> str:
-    """Mask a PRAN (or other personal account number) the same way as a PAN: `******XXXX`."""
-    if not pran:
-        return "****"
-    cleaned = pran.strip().upper()
-    if len(cleaned) <= 4:
-        return "****"
-    return f"******{cleaned[-4:]}"

@@ -1,6 +1,6 @@
 # Chavanni
 
-**Chavanni** is a local-first portfolio and Indian tax workbench for a multi-PAN household — stocks, mutual funds, SGBs, EPF/PPF and NPS, with no paid APIs and your ledger kept on your own machine.
+**Chavanni** is a local-first portfolio and Indian tax workbench for a multi-PAN household — stocks, mutual funds, SGBs and EPF/PPF, with no paid APIs and your ledger kept on your own machine.
 
 ## Showcase
 
@@ -51,7 +51,7 @@ Import HDFC Securities Equity Trade Report / AGTS CSV files, CAMS/KFintech CAS P
 - [Documentation index](docs/README.md) — getting started, user guide, backups, security, CLI and FAQ.
 - [PDF anonymizer](tools/pdf_anonymizer/README.md) — separate local desktop utility for preparing synthetic/redacted PDF fixtures.
 - [Changelog](CHANGELOG.md)
-- [Architecture](docs/architecture.md) · [Tax rules](docs/tax-rules.md) · [Tax examples](docs/tax-examples.md) · [Design language](docs/design-language.md) · [NPS](docs/nps.md) · [AMFI fund class decisions](docs/amfi-fund-class-decisions.md)
+- [Architecture](docs/architecture.md) · [Tax rules](docs/tax-rules.md) · [Tax examples](docs/tax-examples.md) · [Design language](docs/design-language.md) · [AMFI fund class decisions](docs/amfi-fund-class-decisions.md)
 - [GitHub Issues](https://github.com/shantanugoel/chavanni/issues)
 
 ## License

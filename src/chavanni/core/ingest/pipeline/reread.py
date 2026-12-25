@@ -45,7 +45,6 @@ from chavanni.core.ingest.pipeline.undo import (
 )
 from chavanni.core.ledger.engine import load_ledger, replay_lots
 from chavanni.core.ledger.quality import plain_units
-from chavanni.core.nps import nps_change_id
 from chavanni.core.rounding import without_noise
 from chavanni.core.secrets import mask_pan
 
@@ -226,11 +225,6 @@ def _event_sig(row: sqlite3.Row) -> tuple[object, ...]:
     )
 
 
-def _change_id(row: sqlite3.Row) -> str:
-    try:
-        return nps_change_id(json.loads(str(row["detail"] or "{}")))
-    except (json.JSONDecodeError, TypeError):
-        return ""
 
 
 def _exact(value: Decimal) -> str:
@@ -252,15 +246,8 @@ def _ledger_view(conn: sqlite3.Connection) -> _LedgerView:
         """
     ).fetchall()
     signed = [((int(row["account_id"]), int(row["instrument_id"])), _event_sig(row)) for row in rows]
-    # The id of a scheme change may be new after a re-read, but which rows it pairs decides where
-    # cost and dates go: compare the paired rows instead of the id.
-    paired: dict[str, list[int]] = defaultdict(list)
-    for i, row in enumerate(rows):
-        if cid := _change_id(row):
-            paired[cid].append(i)
-    for i, (key, sig) in enumerate(signed):
-        partners = tuple(sorted(signed[j] for j in paired.get(_change_id(rows[i]), []) if j != i))
-        events[key].append((*sig, partners))
+    for key, sig in signed:
+        events[key].append(sig)
     snapshots = tuple(
         sorted(
             (

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { components } from "../api/schema";
 import { HoldingsPage } from "./HoldingsPage";
@@ -56,23 +56,6 @@ const page = (
 };
 
 describe("HoldingsPage positions", () => {
-  it("shows the NPS panel only under the All and NPS asset filters", () => {
-    const { unmount } = page([]);
-    expect(screen.getByRole("region", { name: "NPS holdings" })).toBeTruthy();
-    unmount();
-
-    const mutual = page([], { bucket: "mutual_funds" });
-    expect(screen.queryByRole("region", { name: "NPS holdings" })).toBeNull();
-    mutual.unmount();
-
-    const fixed = page([], { bucket: "fixed_gold" });
-    expect(screen.queryByRole("region", { name: "NPS holdings" })).toBeNull();
-    fixed.unmount();
-
-    page([], { bucket: "nps" });
-    expect(screen.getByRole("region", { name: "NPS holdings" })).toBeTruthy();
-  });
-
   it("shows the owner next to same-named accounts in open lots and ledger events", () => {
     const lot = (lotId: number, accountId: number, ownerPan: string) =>
       ({
@@ -155,47 +138,6 @@ describe("HoldingsPage positions", () => {
     expect(table?.textContent).toContain("+₹200");
   });
 
-
-  it("shows Locked on NPS Tier I cards and shares search, sort and filtered total with the table", () => {
-    const nps = {
-      ...holding(3, "SBI NPS Scheme E Tier I", "0"),
-      kind: "nps",
-      nps_details: {
-        scheme_code: "SM001003",
-        pension_fund_manager: "SBI Pension Funds",
-        asset_class: "E",
-        tier: "I",
-        locked: true,
-        tax_note: "NPS tax isn't supported yet",
-      },
-    } as unknown as HoldingDto;
-    const winner = holding(1, "Winner Ltd", "200");
-    const loser = holding(2, "Loser Ltd", "-100");
-    const { container } = page([winner, loser, nps]);
-    const cards = screen.getByTestId("holdings-cards");
-    expect(within(cards).getByText("Locked")).toBeTruthy();
-    const table = container.querySelector("table.cv-ledger-table");
-    expect(table?.textContent).toContain("Locked");
-    expect(within(cards).getByText("Total (3)")).toBeTruthy();
-
-    const filter = screen.getByPlaceholderText("Filter rows…");
-    fireEvent.change(filter, { target: { value: "Winner" } });
-    expect(within(cards).queryByText("Loser Ltd")).toBeNull();
-    expect(table?.textContent).not.toContain("Loser Ltd");
-    expect(table?.textContent).toContain("Winner Ltd");
-    expect(within(cards).getByText("Total (1)")).toBeTruthy();
-    expect(within(cards).getByTestId("holdings-cards-total").textContent).toContain("₹1,200");
-
-    fireEvent.change(filter, { target: { value: "" } });
-    const sort = screen.getByLabelText("Sort holdings by");
-    fireEvent.change(sort, { target: { value: "market_value:asc" } });
-    const names = Array.from(cards.querySelectorAll("article")).map((el) =>
-      el.querySelector(".font-semibold")?.textContent
-    );
-    expect(names).toEqual(["Loser Ltd", "SBI NPS Scheme E Tier I", "Winner Ltd"]);
-    const firstRow = container.querySelector("table.cv-ledger-table tbody tr");
-    expect(firstRow?.textContent).toContain("Loser Ltd");
-  });
 
   it("shows only one count while searching the phone cards", () => {
     const many = [holding(1, "Winner Ltd", "200")];

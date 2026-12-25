@@ -476,7 +476,6 @@ def match_family_gifts(
     gives the purchase dates of the units that left with each outgoing row. Nothing tells which of
     one account's debits of one day took which purchase, so they share their dates.
     """
-    from chavanni.core.nps import is_nps_internal_move
 
     accounts: dict[str, set[int]] = defaultdict(set)
     for acc in ledger.accounts.values():
@@ -497,7 +496,7 @@ def match_family_gifts(
         if ev.event_type not in ("TRANSFER_OUT", "TRANSFER_IN") or ev.trade_date > cutoff:
             continue
         detail = ev.detail if isinstance(ev.detail, dict) else {}
-        if ev.id in own_moves or not ev.quantity or is_nps_internal_move(ev.detail):
+        if ev.id in own_moves or not ev.quantity:
             continue
         acc = ledger.accounts.get(ev.account_id)
         if (

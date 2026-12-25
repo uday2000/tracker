@@ -26,7 +26,6 @@ from chavanni.core.ingest.accounts import (
 from chavanni.core.ingest.conflicts import (
     active_ledger_fingerprint,
     incoming_fingerprint,
-    parsed_event_partners,
 )
 from chavanni.core.ingest.depository import (
     BROKER_EVENT_TYPES,
@@ -197,37 +196,6 @@ def _upsert_instrument(conn: sqlite3.Connection, inst: ParsedInstrument) -> int:
                 "UPDATE instruments SET kind = ? WHERE id = ?",
                 (corrected, int(row["id"])),
             )
-        if inst.kind == "nps":
-            from chavanni.core.nps import nps_details_from_metadata
-
-            wanted = nps_details_from_metadata(inst.metadata, ticker=inst.ticker, amc=inst.amc)
-            try:
-                existing_meta = json.loads(row["metadata"] or "{}")
-            except (TypeError, ValueError):
-                existing_meta = {}
-            existing = nps_details_from_metadata(
-                existing_meta if isinstance(existing_meta, dict) else {},
-                ticker=row["ticker"],
-                amc=row["amc"],
-            )
-            if (
-                wanted is not None
-                and existing is not None
-                and (
-                    existing.pension_fund_manager.strip().casefold()
-                    != wanted.pension_fund_manager.strip().casefold()
-                    or (
-                        existing.asset_class
-                        and wanted.asset_class
-                        and existing.asset_class != wanted.asset_class
-                    )
-                )
-            ):
-                raise IngestionError(
-                    f"Scheme {wanted.scheme_code} is already recorded with pension fund manager "
-                    f"'{existing.pension_fund_manager}' and asset class "
-                    f"'{existing.asset_class or 'unknown'}'; the import's manager/class does not match."
-                )
         return int(row["id"])
     cur = conn.execute(
         """
@@ -716,10 +684,6 @@ def _import_transaction(
                 file_isins=account_isins.get(acc.account_key, ()),
                 inst_kind=account_inst_kinds.get(acc.account_key),
             )
-        if acc.kind == "nps":
-            from chavanni.core.log_redaction import register_known_pran
-
-            register_known_pran(acc.external_id)
         acc_row = conn.execute(
             "SELECT owner_pan, kind, institution, external_id FROM accounts WHERE id = ?",
             (acc_id,),
@@ -846,103 +810,15 @@ def _import_transaction(
         if diff.status == "conflict"
     }
 
-    def _active_partner_id(event_id: int) -> int | None:
-        row = conn.execute(
-            "SELECT detail FROM ledger_events WHERE id = ? AND event_type != 'REVERSAL' "
-            "AND NOT EXISTS (SELECT 1 FROM ledger_events rev WHERE rev.event_type = 'REVERSAL' "
-            "AND rev.related_event_id = ledger_events.id)",
-            (event_id,),
-        ).fetchone()
-        if row is None:
-            return None
-        try:
-            detail = json.loads(str(row["detail"] or "{}"))
-        except (TypeError, ValueError):
-            return None
-        if not isinstance(detail, dict) or not detail.get("nps_scheme_change"):
-            return None
-        cid = str(detail.get("change_id") or "").strip()
-        if not cid:
-            return None
-        partners = conn.execute(
-            """
-            SELECT id FROM ledger_events
-            WHERE id != ? AND event_type != 'REVERSAL'
-              AND NOT EXISTS (
-                  SELECT 1 FROM ledger_events rev
-                  WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = ledger_events.id
-              )
-              AND json_extract(detail, '$.nps_scheme_change') = 1
-              AND json_extract(detail, '$.change_id') = ?
-            ORDER BY id
-            """,
-            (event_id, cid),
-        ).fetchall()
-        return int(partners[0]["id"]) if len(partners) == 1 else None
-
-    event_partners = parsed_event_partners([d.event for d in preview.diff_events])
-    diff_by_event = {id(d.event): d for d in preview.diff_events}
-
-    def _replace_candidates(diff: DiffEvent) -> list[int]:
-        raw = list(diff.clashing_event_ids) or (
-            [diff.conflicting_event_id] if diff.conflicting_event_id is not None else []
-        )
-        out: list[int] = []
-        for eid in raw:
-            if eid is None or int(eid) in out:
-                continue
-            found = conn.execute(
-                "SELECT 1 FROM ledger_events le WHERE le.id = ? AND le.event_type != 'REVERSAL' "
-                "AND NOT EXISTS (SELECT 1 FROM ledger_events rev WHERE rev.event_type = 'REVERSAL' "
-                "AND rev.related_event_id = le.id)",
-                (int(eid),),
-            ).fetchone()
-            if found is not None:
-                out.append(int(eid))
-        return out
-
-    # Equal scheme-change out rows on one day all clash with the first old out row. Match each
-    # replacement to the old row whose scheme-change partner is the one its own partner replaces.
     replace_targets: dict[int, int] = {}
-    used_targets: set[int] = set()
     for diff in preview.diff_events:
         if conflict_actions.get(diff.row_index) != "replace_existing":
             continue
-        detail = diff.event.detail if isinstance(diff.event.detail, dict) else {}
-        if not detail.get("nps_scheme_change"):
-            # The old row the preview names, never another one: the user chose that row.
-            if diff.conflicting_event_id is not None:
-                replace_targets[diff.row_index] = int(diff.conflicting_event_id)
-            continue
-        candidates = _replace_candidates(diff)
-        if not candidates:
-            continue
-        target = int(diff.conflicting_event_id) if diff.conflicting_event_id in candidates else candidates[0]
-        if len(candidates) > 1:
-            partner_ev = event_partners.get(id(diff.event))
-            partner_diff = diff_by_event.get(id(partner_ev)) if partner_ev is not None else None
-            partner_candidates: set[int] = set()
-            if partner_diff is not None:
-                if conflict_actions.get(partner_diff.row_index) == "replace_existing":
-                    partner_candidates = set(_replace_candidates(partner_diff))
-                elif partner_diff.held_event_id is not None:
-                    partner_candidates = {int(partner_diff.held_event_id)}
-                elif partner_diff.conflicting_event_id is not None:
-                    partner_candidates = {int(partner_diff.conflicting_event_id)}
-            matched = [
-                cid for cid in candidates if _active_partner_id(cid) in partner_candidates
-            ]
-            free = [cid for cid in candidates if cid not in used_targets]
-            if matched:
-                target = next((cid for cid in matched if cid not in used_targets), matched[0])
-            elif free:
-                target = free[0]
-            elif target in used_targets:
-                target = next((cid for cid in candidates if cid not in used_targets), target)
-        if target in used_targets:
-            target = next((cid for cid in candidates if cid not in used_targets), target)
-        replace_targets[diff.row_index] = target
-        used_targets.add(target)
+        target = diff.conflicting_event_id
+        if target is None and diff.clashing_event_ids:
+            target = diff.clashing_event_ids[0]
+        if target is not None:
+            replace_targets[diff.row_index] = int(target)
 
     replaced_ids = frozenset(replace_targets.values())
 
@@ -1403,9 +1279,6 @@ def _import_transaction(
         if match is not None and match.settled > Decimal("0"):
             settled_events += 1
 
-    if not dry_run:
-        _validate_committed_nps(conn, inserted_event_ids, replaced_ids)
-
     if record and not dry_run:
         _store_skipped_conflict_decisions(
             conn,
@@ -1458,118 +1331,6 @@ def _import_transaction(
         stored_settlements=stored_settlements,
     )
 
-def _validate_committed_nps(
-    conn: sqlite3.Connection,
-    inserted_event_ids: Mapping[int, int],
-    replaced_ids: frozenset[int] = frozenset(),
-) -> None:
-    """Refuse an import that leaves an NPS scheme change it touches half-present.
-
-    Checks only the rows this import inserts and the existing rows of the same scheme changes
-    (plus changes whose rows this import replaces). An odd NPS row already in the ledger that the
-    file does not touch never blocks it.
-    """
-    from chavanni.core.nps import validate_nps_scheme_change_events
-
-    inserted = {int(eid) for eid in inserted_event_ids.values()}
-    if not inserted and not replaced_ids:
-        return
-    rows = conn.execute(
-        """
-        SELECT le.id, le.event_type, le.quantity, le.price, le.amount, le.fees,
-               le.trade_date, le.detail, le.account_id, le.instrument_id,
-               i.kind AS instrument_kind, i.metadata AS instrument_metadata,
-               a.kind AS account_kind, a.owner_pan
-        FROM ledger_events le
-        JOIN accounts a ON a.id = le.account_id
-        JOIN instruments i ON i.id = le.instrument_id
-        WHERE le.event_type != 'REVERSAL'
-          AND NOT EXISTS (
-              SELECT 1 FROM ledger_events rev
-              WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id
-          )
-          AND (
-              i.kind = 'nps' OR a.kind = 'nps'
-              OR le.detail LIKE '%nps_scheme_change%' OR le.detail LIKE '%nps_charge%'
-          )
-        ORDER BY le.id ASC
-        """
-    ).fetchall()
-
-    def _detail(raw: object) -> dict[str, object]:
-        try:
-            parsed = json.loads(str(raw or "{}"))
-        except (TypeError, ValueError):
-            return {}
-        return parsed if isinstance(parsed, dict) else {}
-
-    touched_changes: set[str] = set()
-    for r in rows:
-        if int(r["id"]) not in inserted:
-            continue
-        detail = _detail(r["detail"])
-        if detail.get("nps_scheme_change"):
-            cid = str(detail.get("change_id") or "").strip()
-            if cid:
-                touched_changes.add(cid)
-    if replaced_ids:
-        marks = ",".join("?" for _ in replaced_ids)
-        for r in conn.execute(
-            f"SELECT detail FROM ledger_events WHERE id IN ({marks})",
-            tuple(sorted(replaced_ids)),
-        ):
-            detail = _detail(r["detail"])
-            if detail.get("nps_scheme_change"):
-                cid = str(detail.get("change_id") or "").strip()
-                if cid:
-                    touched_changes.add(cid)
-    if not touched_changes and not inserted:
-        return
-
-    mapped = []
-    for r in rows:
-        detail = _detail(r["detail"])
-        cid = str(detail.get("change_id") or "").strip()
-        if int(r["id"]) not in inserted and cid not in touched_changes:
-            continue
-        tier = None
-        try:
-            meta = json.loads(r["instrument_metadata"] or "{}")
-        except (TypeError, ValueError):
-            meta = {}
-        if isinstance(meta, dict) and meta.get("tier"):
-            tier = str(meta["tier"]).upper()
-        mapped.append(
-            {
-                "id": r["id"],
-                "event_type": r["event_type"],
-                "quantity": r["quantity"],
-                "price": r["price"],
-                "amount": r["amount"],
-                "fees": r["fees"],
-                "trade_date": r["trade_date"],
-                "detail": r["detail"],
-                "account_id": r["account_id"],
-                "instrument_id": r["instrument_id"],
-                "owner_pan": r["owner_pan"],
-                "tier": tier,
-                "kind": "nps"
-                if (r["instrument_kind"] == "nps" or r["account_kind"] == "nps")
-                else None,
-            }
-        )
-    try:
-        validate_nps_scheme_change_events(mapped)
-    except ValueError as exc:
-        message = str(exc)
-        if "scheme change" in message.lower():
-            message += (
-                " Both rows of every NPS scheme change must stay whole together: to keep the "
-                "existing change choose skip for the conflicting row, or to replace it choose "
-                "replace for both of its rows (or delete the existing change and import both rows "
-                "together)."
-            )
-        raise IngestionError(f"Import refused: {message} Nothing was saved.") from exc
 
 
 def _check_new_rows_are_still_new(
@@ -1633,14 +1394,13 @@ def _store_skipped_conflict_decisions(
     now: str,
 ) -> None:
     """Remember skipped conflicts and forget choices that were changed (issue #37)."""
-    event_partners = parsed_event_partners([d.event for d in preview.diff_events])
     for diff in preview.diff_events:
         if diff.status != "conflict":
             continue
         ev = diff.event
         kind, institution, external_id = account_identities[ev.account_key]
         pan = account_pans.get(ev.account_key) or ""
-        incoming_fp = incoming_fingerprint(ev, partner=event_partners.get(id(ev)))
+        incoming_fp = incoming_fingerprint(ev)
         action = conflict_actions.get(diff.row_index, "skip")
         if action == "skip":
             if diff.conflicting_event_id is not None:

@@ -882,21 +882,6 @@ test("prefetches a bucket on hover and keyboard focus", async ({ page, appServer
   const requestsFor = (bucket: string) =>
     holdingsRequests.filter((url) => url.includes(`bucket=${bucket}`)).length;
 
-  // NPS is not in the idle prefetch set, so hovering it is what warms its data.
-  // Leaving before the 100 ms intent delay must cancel the prefetch.
-  await bucketGroup.getByRole("button", { name: "NPS", exact: true }).hover();
-  await page.mouse.move(5, 5);
-  await page.waitForTimeout(300);
-  expect(requestsFor("nps")).toBe(0);
-  await bucketGroup.getByRole("button", { name: "NPS", exact: true }).hover();
-  await expect.poll(() => requestsFor("nps"), { timeout: 5000 }).toBeGreaterThan(0);
-  const beforeNpsClick = requestsFor("nps");
-  await bucketGroup.getByRole("button", { name: "NPS", exact: true }).click();
-  await expect(page.getByText("No holdings yet")).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "Showing" })).toHaveCount(0);
-  await page.waitForTimeout(200);
-  expect(requestsFor("nps")).toBe(beforeNpsClick);
-
   const fixed = bucketGroup.getByRole("button", { name: "Fixed/Gold", exact: true });
   await fixed.focus();
   await expect.poll(() => requestsFor("fixed_gold"), { timeout: 5000 }).toBeGreaterThan(0);

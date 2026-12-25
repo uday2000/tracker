@@ -1183,7 +1183,6 @@ export const App: React.FC = () => {
               onRemoveInstrument={handleRemoveInstrument}
               summary={holdingsSummary}
               accounts={meta?.accounts || []}
-              onDataChanged={refreshData}
               notice={holdingsNotice}
             />
           )}

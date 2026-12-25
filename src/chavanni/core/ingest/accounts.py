@@ -227,19 +227,9 @@ def manual_account_identity(
     account: str,
     inst_kind: str,
     institution: str,
-    nps_tier: str | None = None,
     inst_isin: str | None = None,
 ) -> tuple[str, str, str]:
     """(kind, institution, external_id) for one row of a universal CSV."""
-    if inst_kind == "nps":
-        from chavanni.core.nps import normalize_nps_tier, normalize_pran, nps_account_institution
-
-        tier = normalize_nps_tier(nps_tier or "")
-        pran = normalize_pran(account)
-        inst = institution.strip() or nps_account_institution(tier)
-        return "nps", inst, pran
-    if nps_tier:
-        raise IngestionError("NPS tier applies only to kind 'nps'.")
     account = normalize_account_name(account)
     if inst_kind.strip().lower() == "mutual_fund" and is_folio_number(account):
         folio_ext = normalize_folio(account)
@@ -263,7 +253,6 @@ def manual_entry_account(
     inst_kind: str,
     institution: str,
     external_id: str | None,
-    nps_tier: str | None = None,
     inst_isin: str | None = None,
 ) -> ParsedAccount:
     """The parsed account identity of a manual entry, built like a Chavanni CSV row."""
@@ -273,7 +262,6 @@ def manual_entry_account(
         account=str(external_id or ""),
         inst_kind=inst_kind,
         institution=" ".join(institution.split()),
-        nps_tier=nps_tier,
         inst_isin=inst_isin,
     )
     return ParsedAccount(
@@ -288,8 +276,6 @@ def manual_entry_account(
 def _manual_account_kinds(inst_kind: str, inst_isin: str | None = None) -> tuple[str, ...]:
     """The kinds of account an asset can be entered in by hand."""
     kind = inst_kind.strip().lower()
-    if kind == "nps":
-        return ("nps",)
     if kind in ("epf", "ppf"):
         return ("fixed_income",)
     if kind == "custom":
@@ -437,7 +423,6 @@ def resolve_typed_account(
     inst_kind: str,
     institution: str = "",
     external_id: str | None = None,
-    nps_tier: str | None = None,
     file_isins: object = None,
     inst_isin: str | None = None,
     planned_accounts: list[dict[str, object]] | None = None,
@@ -456,13 +441,11 @@ def resolve_typed_account(
         inst_kind=inst_kind,
         institution=institution,
         external_id=external_id,
-        nps_tier=nps_tier,
         inst_isin=inst_isin,
     )
     typed = normalize_account_name(external_id)
     if (
         typed
-        and acc.kind != "nps"
         and (not institution.strip() or inst_kind.strip().lower() == "mutual_fund")
     ):
         own = _own_manual_account_by_name(
@@ -496,7 +479,6 @@ def resolve_manual_account(
     institution: str = "",
     external_id: str | None = None,
     account_id: int | None = None,
-    nps_tier: str | None = None,
     file_isins: object = None,
     inst_isin: str | None = None,
     now: str,
@@ -506,7 +488,7 @@ def resolve_manual_account(
     """Resolve (and by default create) the account of a manual entry by the file rule.
 
     Built on `manual_account_identity()` and `resolve_account()`, so every manual writer (trades,
-    EPF, PPF, NPS, SGB, bonds, etc.) follows the same made-up-name, real-number and joint-holder
+    EPF, PPF, SGB, bonds, etc.) follows the same made-up-name, real-number and joint-holder
     rules as files. Only the rule for a changed owner differs: the user chose this PAN, so an
     account that now belongs to somebody else is refused, whoever an earlier file named. The
     form doesn't ask for the institution: a folio, a depository number or the name of one of this
@@ -530,8 +512,7 @@ def resolve_manual_account(
             inst_kind=inst_kind,
             institution=institution,
             external_id=external_id,
-            nps_tier=nps_tier,
-            inst_isin=inst_isin,
+                inst_isin=inst_isin,
         )
         acc = replace(
             acc,
@@ -546,14 +527,9 @@ def resolve_manual_account(
             inst_kind=inst_kind,
             institution=institution,
             external_id=external_id,
-            nps_tier=nps_tier,
-            file_isins=file_isins,
+                file_isins=file_isins,
             inst_isin=inst_isin,
         )
-    if acc.kind == "nps":
-        from chavanni.core.log_redaction import register_known_pran
-
-        register_known_pran(acc.external_id)
     if chosen is not None:
         return acc, chosen
     resolved, row = resolve_account(
@@ -980,7 +956,6 @@ PLACEHOLDER_ACCOUNT_NAMES = frozenset(
     {"SOA-MF", "SOAMF", "DEMAT", "CDSL-DEMAT", "ZERODHA-PRIMARY", "MANUAL"}
 )
 DEPOSITORY_NUMBER_RE = re.compile(r"^(?:\d{16}|IN[A-Z0-9]{14})$")
-PRAN_ACCOUNT_RE = re.compile(r"^[A-Z0-9]{12}$")
 
 
 def _is_placeholder_account_name(value: object) -> bool:
@@ -1023,10 +998,6 @@ def _is_real_account_number(
     if acc.kind in ("demat", "broker"):
         compact = normalize_demat_id(text)
         if DEPOSITORY_NUMBER_RE.match(compact):
-            return True
-    if acc.kind == "nps":
-        pran = text.replace(" ", "")
-        if PRAN_ACCOUNT_RE.match(pran) and any(ch.isdigit() for ch in pran):
             return True
     if row is not None and int(row["id"]) > 0:
         if _account_has_real_statement(conn, int(row["id"])):
@@ -1217,7 +1188,7 @@ def resolve_account(
 
     The one place that chooses: the preview shows the rows of this account and the commit
     writes to it. Made-up account names (including parser placeholders) held by another PAN go
-    to an account of this person. A real folio, depository number or PRAN held by another person
+    to an account of this person. A real folio or depository number held by another person
     keeps joint accounts working, and for files accounts whose owner was changed after an earlier
     file named this person; a single holder is refused otherwise.
     """
@@ -1356,30 +1327,6 @@ def resolve_account(
             return _own_account_for_pan(conn, acc, person_pan or "", planned_accounts)
         return _own_folio_for_pan(conn, acc, person_pan or "", planned_accounts), None
 
-    if acc.kind == "nps" and person_pan:
-        others = [
-            cand
-            for cand in _active_rows(conn, "nps", planned_accounts)
-            if str(cand["external_id"] or "").strip().upper()
-            == str(acc.external_id or "").strip().upper()
-            and (row is None or int(cand["id"]) != int(row["id"]))
-            and cand["owner_pan"]
-            and str(cand["owner_pan"]).strip().upper() != person_pan
-        ]
-        if others:
-            other = others[0]
-            message = _owner_refusal_message(
-                other, person_pan, manual=manual, user_chosen=user_chosen
-            )
-            if (preview and chosen is None) or allow_conflict:
-                if preview and account_warnings is not None:
-                    owner_pan = str(other["owner_pan"] or "").strip().upper()
-                    account_warnings.append(
-                        message
-                        + f" Choose PAN {mask_pan(owner_pan)} to file this file under the present owner."
-                    )
-                return acc, row
-            raise OwnerConflictError(message, account_key=acc.account_key)
     return acc, row
 
 
@@ -1635,10 +1582,7 @@ def match_accounts(
                 if acc.kind in ("demat", "broker")
                 else ""
             )
-            real_number = bool(
-                (compact_ext and DEPOSITORY_NUMBER_RE.match(compact_ext))
-                or (acc.kind == "nps" and PRAN_ACCOUNT_RE.match(str(acc.external_id).strip()))
-            )
+            real_number = bool(compact_ext and DEPOSITORY_NUMBER_RE.match(compact_ext))
             generic_account = _is_placeholder_account_name(acc.external_id) or not real_number
         owner_choice = bool(
             len(known_pans) > 1

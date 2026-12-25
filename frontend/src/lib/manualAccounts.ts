@@ -4,7 +4,6 @@ type AccountDto = components["schemas"]["AccountDto"];
 
 /** The kinds of account each asset can be entered in by hand; the server checks the same. */
 function accountKinds(assetKind: string, isin?: string): string[] {
-  if (assetKind === "nps") return [];
   if (assetKind === "custom") {
     return isin && isin.trim() ? ["demat", "broker"] : ["fixed_income"];
   }
@@ -46,7 +45,6 @@ const EVENT_TYPES_BY_KIND: Record<string, string[]> = {
   sgb: ["SGB_ISSUE", "BUY", "SELL", "OPENING_LOT", "INTEREST", "TRANSFER_IN", "TRANSFER_OUT"],
   epf: ["CONTRIBUTION", "INTEREST", "VALUATION", "OPENING_LOT", "WITHDRAWAL"],
   ppf: ["CONTRIBUTION", "INTEREST", "VALUATION", "OPENING_LOT", "WITHDRAWAL"],
-  nps: ["BUY"],
 };
 
 /** The event types the entry form offers for one asset kind (all accepted by the server). */

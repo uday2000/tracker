@@ -100,7 +100,6 @@ from chavanni.core.ledger.save_keys import (
     with_save_meta,
 )
 from chavanni.core.log_redaction import redact_text
-from chavanni.core.secrets import mask_pran
 from chavanni.core.sgb import (
     clean_sgb_exchange_prices,
     tranche_for_isin,
@@ -187,7 +186,7 @@ notes_router = APIRouter()
 search_router = APIRouter()
 
 _PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
-_ALLOWED_MANUAL_KINDS = frozenset({"equity", "etf", "mutual_fund", "sgb", "epf", "ppf", "custom", "nps"})
+_ALLOWED_MANUAL_KINDS = frozenset({"equity", "etf", "mutual_fund", "sgb", "epf", "ppf", "custom"})
 _ALLOWED_MANUAL_EVENTS = frozenset(
     {
         "OPENING_LOT",
@@ -282,17 +281,12 @@ def get_meta(request: Request, conn: DbDep) -> MetaResponse:
         for r in conn.execute("SELECT * FROM pans ORDER BY is_primary DESC, label ASC")
     ]
     from chavanni.core.ledger.account_links import account_links, account_role
-    from chavanni.core.log_redaction import register_known_pran
-
     ledger_cache = get_ledger_cache(request)
     ledger = ledger_cache.get()
     links = account_links(ledger)
     account_rows = conn.execute(
         "SELECT * FROM accounts WHERE status = 'active' ORDER BY institution, external_id"
     ).fetchall()
-    for r in account_rows:
-        if r["kind"] == "nps":
-            register_known_pran(r["external_id"])
     accounts = []
     for r in account_rows:
         model = ledger.accounts.get(int(r["id"]))
@@ -303,9 +297,7 @@ def get_meta(request: Request, conn: DbDep) -> MetaResponse:
                 id=r["id"],
                 kind=r["kind"],
                 institution=r["institution"],
-                external_id=(
-                    mask_pran(r["external_id"]) if r["kind"] == "nps" else r["external_id"]
-                ),
+                external_id=r["external_id"],
                 owner_pan=r["owner_pan"],
                 status=r["status"],
                 settles_into_account_id=link_info.demat_id if broker and link_info else None,
@@ -1214,7 +1206,6 @@ def patch_event(
             display_units=display_units,
             employee_amount=body.employee_amount,
             employer_amount=body.employer_amount,
-            voluntary_amount=body.voluntary_amount,
             taxable_corpus=body.taxable_corpus,
             confirm_shortfall=body.confirm_shortfall,
             save_key=save_key,
@@ -1286,7 +1277,7 @@ def remove_single_event(
     if cnt == 0:
         raise HTTPException(status_code=404, detail=f"Active event #{event_id} not found.")
     message = (
-        f"Deleted the whole NPS scheme change ({cnt} rows)." if change_ids else None
+        None
     )
     return BulkDeleteEventsResponse(reversed_events=cnt, message=message)
 
@@ -1311,7 +1302,7 @@ def bulk_remove_events(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     message = (
-        f"Deleted the whole NPS scheme change(s) ({cnt} rows)." if change_ids else None
+        None
     )
     return BulkDeleteEventsResponse(reversed_events=cnt, message=message)
 
@@ -1391,12 +1382,11 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
     existing_inst_id: int | None = None
     existing_inst_row = None
     try:
-        if kind != "nps":
-            if raw_isin:
+        if raw_isin:
                 existing_inst_row = resolve_isin_row(conn, raw_isin)
-            if existing_inst_row is None and raw_ticker and not raw_isin:
+        if existing_inst_row is None and raw_ticker and not raw_isin:
                 existing_inst_row = _find_instrument_by_ticker(conn, raw_ticker, kind)
-            if existing_inst_row is None and not raw_isin and not raw_ticker and raw_name:
+        if existing_inst_row is None and not raw_isin and not raw_ticker and raw_name:
                 existing_inst_row = conn.execute(
                     "SELECT * FROM instruments WHERE kind = ? AND lower(name) = lower(?) "
                     "AND isin IS NULL AND ticker IS NULL ORDER BY id LIMIT 1",
@@ -1412,8 +1402,8 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
                         (row for row in candidates if _effective_kind_for_row(row) == kind),
                         None,
                     )
-            if existing_inst_row is not None:
-                existing_inst_id = int(existing_inst_row["id"])
+        if existing_inst_row is not None:
+            existing_inst_id = int(existing_inst_row["id"])
         if existing_inst_id is not None:
             # Adding to an existing imported holding keeps its stored name/ISIN/ticker; validation
             # rules for a new holding do not refuse an old imported name or ISIN.
@@ -1430,19 +1420,10 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             )
     except IngestionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if not inst_name and kind != "nps":
+    if not inst_name:
         raise HTTPException(status_code=400, detail="Instrument name is required.")
     try:
         trade_d = parse_event_date(body.trade_date)
-        if kind == "nps" and ev_type in ("DIVIDEND", "DIVIDEND_REINVEST", "INTEREST"):
-            raise ValueError(
-                f"{ev_type} is not supported for NPS; NPS tax isn't supported yet."
-            )
-        if kind == "nps" and ev_type in ("TRANSFER_IN", "TRANSFER_OUT"):
-            raise ValueError(
-                "NPS TRANSFER_IN/TRANSFER_OUT is a scheme change with two legs. "
-                "Enter it as a scheme change in Holdings -> NPS (or POST /api/nps/scheme-changes)."
-            )
         if kind in ("epf", "ppf") and ev_type in ("TRANSFER_IN", "TRANSFER_OUT"):
             raise ValueError(
                 "EPF and PPF accounts don't support transfers. Enter a WITHDRAWAL or an "
@@ -1502,11 +1483,7 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             validate_custom_event(
                 event_type=ev_type, instrument_kind=kind, quantity=qty_d, amount=amt_d
             )
-        if kind == "nps" and ev_type == "BUY":
-            from chavanni.core.nps import parse_nps_nav
-
-            px_d = parse_nps_nav(body.price)
-        elif costly_acq and amount_missing_or_zero and (
+        if costly_acq and amount_missing_or_zero and (
             not body.price.strip() or "price" not in body.model_fields_set
         ):
             # A zero or missing amount means cost unknown; an omitted/blank price is not a
@@ -1518,69 +1495,41 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             px_d = parse_event_decimal("price", body.price)
         fees_d = parse_event_decimal("fees", body.fees.strip() or "0")
         validate_event_values(ev_type, qty_d, px_d, amt_d)
-        if kind == "nps":
-            from chavanni.core.nps import (
-                normalize_scheme_name,
-                parse_nps_metadata,
-                validate_nps_contribution_amounts,
-            )
-
-            normalize_scheme_name(inst_name)
-            nps_meta = parse_nps_metadata(
-                scheme_code=body.scheme_code or body.ticker or "",
-                pension_fund_manager=body.pension_fund_manager or "",
-                asset_class=body.asset_class,
-                tier=body.nps_tier or "",
-            )
-            detail = validate_nps_contribution_amounts(
-                event_type=ev_type,
-                total=amt_d,
-                employee_amount=body.employee_amount,
-                employer_amount=body.employer_amount,
-                voluntary_amount=body.voluntary_amount,
-            )
-            if ev_type == "BUY":
-                detail["nps_contribution"] = True
-            if body.cost_known is not None:
-                detail["cost_known"] = bool(body.cost_known)
-            epf_detail = detail
-        else:
-            nps_meta = None
-            epf_detail = validate_epf_amounts(
+        epf_detail = validate_epf_amounts(
+            event_type=ev_type,
+            instrument_kind=kind,
+            total=amt_d,
+            employee_amount=body.employee_amount,
+            employer_amount=body.employer_amount,
+        )
+        epf_detail.update(
+            validate_epf_opening_balance(
                 event_type=ev_type,
                 instrument_kind=kind,
                 total=amt_d,
-                employee_amount=body.employee_amount,
-                employer_amount=body.employer_amount,
+                trade_date=trade_d,
+                taxable_corpus=body.taxable_corpus,
             )
-            epf_detail.update(
-                validate_epf_opening_balance(
-                    event_type=ev_type,
-                    instrument_kind=kind,
-                    total=amt_d,
-                    trade_date=trade_d,
-                    taxable_corpus=body.taxable_corpus,
-                )
+        )
+        if body.cost_known is not None:
+            epf_detail["cost_known"] = bool(body.cost_known)
+        if (
+            kind == "custom"
+            and amt_d == ZERO
+            and ev_type
+            in (
+                "BUY",
+                "OPENING_LOT",
+                "SWITCH_IN",
+                "DIVIDEND_REINVEST",
+                "SGB_ISSUE",
+                "RSU_VEST",
+                "SEGREGATION",
             )
-            if body.cost_known is not None:
-                epf_detail["cost_known"] = bool(body.cost_known)
-            if (
-                kind == "custom"
-                and amt_d == ZERO
-                and ev_type
-                in (
-                    "BUY",
-                    "OPENING_LOT",
-                    "SWITCH_IN",
-                    "DIVIDEND_REINVEST",
-                    "SGB_ISSUE",
-                    "RSU_VEST",
-                    "SEGREGATION",
-                )
-                and "cost_known" not in epf_detail
-            ):
-                # Entering 0 in the amount field says nothing was paid: a known zero cost.
-                epf_detail["cost_known"] = True
+            and "cost_known" not in epf_detail
+        ):
+            # Entering 0 in the amount field says nothing was paid: a known zero cost.
+            epf_detail["cost_known"] = True
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1600,90 +1549,75 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
                     "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, ?, ?, ?)",
                     (pan, f"Member {pan[-4:]}", 1 if is_first else 0, now),
                 )
-            if kind == "nps":
-                from chavanni.core.nps import (
-                    find_or_create_nps_account,
-                    find_or_create_nps_instrument,
-                )
+            from chavanni.core.ingest.accounts import resolve_manual_account
 
-                if not body.pran:
-                    raise ValueError("PRAN is required for an NPS entry.")
-                acc_id = find_or_create_nps_account(
-                    conn, pan=pan, pran=body.pran, tier=nps_meta.tier, now=now
-                )
-                inst_id = find_or_create_nps_instrument(
-                    conn, nps_meta, name=inst_name or None
+            account_isins: tuple[str, ...] | None = None
+            if existing_inst_id is not None and existing_inst_row is not None:
+                stored_isin = clean_isin(existing_inst_row["isin"])
+                if stored_isin:
+                    account_isins = (stored_isin,)
+            elif isin_value and valid_isin_format(isin_value):
+                account_isins = (isin_value,)
+            _resolved, acc_row = resolve_manual_account(
+                conn,
+                pan=pan,
+                inst_kind=kind,
+                institution=body.account_institution,
+                external_id=body.account_external_id,
+                account_id=body.account_id,
+                file_isins=account_isins,
+                inst_isin=account_isins[0] if account_isins else None,
+                now=now,
+                confirm_shared_folio=body.confirm_shared_folio,
+            )
+            assert acc_row is not None
+            acc_id = int(acc_row["id"])
+
+            inst = None
+            if existing_inst_id is not None:
+                inst = conn.execute(
+                    "SELECT id FROM instruments WHERE id = ?", (existing_inst_id,)
+                ).fetchone()
+            if inst is None and isin_value:
+                inst = resolve_isin_row(conn, isin_value)
+            if inst is None and ticker_value and not isin_value:
+                inst = _find_instrument_by_ticker(conn, ticker_value, kind)
+            if inst is None and not isin_value and not ticker_value:
+                # Manual EPF/PPF/custom entries have no ISIN or ticker; reuse the same
+                # unnamed-identifier instrument by kind and name so later contributions and
+                # interest land on the same fund.
+                inst = conn.execute(
+                    "SELECT id FROM instruments WHERE kind = ? AND lower(name) = lower(?) "
+                    "AND isin IS NULL AND ticker IS NULL",
+                    (kind, inst_name),
+                ).fetchone()
+            if inst is None:
+                if isin_value:
+                    if not valid_isin_format(isin_value):
+                        raise ValueError(
+                            "ISIN must be 12 letters or digits (for example INE040A01034)."
+                        )
+                    if not valid_isin_check_digit(isin_value):
+                        raise ValueError(
+                            "ISIN has a wrong check digit. Check the ISIN and try again."
+                        )
+                inst_id = int(
+                    conn.execute(
+                        """
+                        INSERT INTO instruments (kind, isin, ticker, exchange, name, currency)
+                        VALUES (?, ?, ?, ?, ?, 'INR')
+                        """,
+                        (
+                            kind,
+                            isin_value,
+                            ticker_value,
+                            "NSE" if kind in ("equity", "etf", "sgb") else None,
+                            inst_name,
+                        ),
+                    ).lastrowid
                 )
             else:
-                from chavanni.core.ingest.accounts import resolve_manual_account
-
-                account_isins: tuple[str, ...] | None = None
-                if existing_inst_id is not None and existing_inst_row is not None:
-                    stored_isin = clean_isin(existing_inst_row["isin"])
-                    if stored_isin:
-                        account_isins = (stored_isin,)
-                elif isin_value and valid_isin_format(isin_value):
-                    account_isins = (isin_value,)
-                _resolved, acc_row = resolve_manual_account(
-                    conn,
-                    pan=pan,
-                    inst_kind=kind,
-                    institution=body.account_institution,
-                    external_id=body.account_external_id,
-                    account_id=body.account_id,
-                    file_isins=account_isins,
-                    inst_isin=account_isins[0] if account_isins else None,
-                    now=now,
-                    confirm_shared_folio=body.confirm_shared_folio,
-                )
-                assert acc_row is not None
-                acc_id = int(acc_row["id"])
-
-                inst = None
-                if existing_inst_id is not None:
-                    inst = conn.execute(
-                        "SELECT id FROM instruments WHERE id = ?", (existing_inst_id,)
-                    ).fetchone()
-                if inst is None and isin_value:
-                    inst = resolve_isin_row(conn, isin_value)
-                if inst is None and ticker_value and not isin_value:
-                    inst = _find_instrument_by_ticker(conn, ticker_value, kind)
-                if inst is None and not isin_value and not ticker_value:
-                    # Manual EPF/PPF/custom entries have no ISIN or ticker; reuse the same
-                    # unnamed-identifier instrument by kind and name so later contributions and
-                    # interest land on the same fund.
-                    inst = conn.execute(
-                        "SELECT id FROM instruments WHERE kind = ? AND lower(name) = lower(?) "
-                        "AND isin IS NULL AND ticker IS NULL",
-                        (kind, inst_name),
-                    ).fetchone()
-                if inst is None:
-                    if isin_value:
-                        if not valid_isin_format(isin_value):
-                            raise ValueError(
-                                "ISIN must be 12 letters or digits (for example INE040A01034)."
-                            )
-                        if not valid_isin_check_digit(isin_value):
-                            raise ValueError(
-                                "ISIN has a wrong check digit. Check the ISIN and try again."
-                            )
-                    inst_id = int(
-                        conn.execute(
-                            """
-                            INSERT INTO instruments (kind, isin, ticker, exchange, name, currency)
-                            VALUES (?, ?, ?, ?, ?, 'INR')
-                            """,
-                            (
-                                kind,
-                                isin_value,
-                                ticker_value,
-                                "NSE" if kind in ("equity", "etf", "sgb") else None,
-                                inst_name,
-                            ),
-                        ).lastrowid
-                    )
-                else:
-                    inst_id = int(inst["id"])
+                inst_id = int(inst["id"])
 
             acc_row = conn.execute(
                 "SELECT kind, institution, external_id FROM accounts WHERE id = ?",
@@ -1693,11 +1627,7 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
             account_label_out = format_account_label(
                 acc_row["institution"], acc_row["external_id"], acc_row["kind"]
             )
-            account_external_out = (
-                mask_pran(str(acc_row["external_id"]))
-                if acc_row["kind"] == "nps"
-                else str(acc_row["external_id"])
-            )
+            account_external_out = str(acc_row["external_id"])
             account_institution_out = str(acc_row["institution"])
             account_kind_out = str(acc_row["kind"])
             save_reply = {
@@ -1713,7 +1643,7 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
                 epf_detail["save_reply"] = save_reply
             before_unmatched: dict[tuple[int, int, date], Decimal] | None = (
                 None
-                if body.confirm_shortfall and kind != "nps"
+                if body.confirm_shortfall
                 else unmatched_units_by_key(conn, [inst_id])
             )
             ev_id = insert_manual_event(

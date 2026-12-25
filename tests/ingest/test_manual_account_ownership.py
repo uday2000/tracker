@@ -1,6 +1,6 @@
 """Issue #153: manual entries follow the same account rule as files.
 
-All names, PANs, PRANs and statements here are made up.
+All names, PANs and statements here are made up.
 """
 
 from __future__ import annotations
@@ -45,8 +45,6 @@ PAN = "ABCDE1234F"
 OTHER_PAN = "QQQQQ1111Q"
 SAME_LAST_PAN = "QQQQQ1234F"  # privacy-scan: allow
 SAME_LAST_PAN_2 = "ZZZZZ1234F"  # privacy-scan: allow
-PRAN = "110000000041"
-OTHER_PRAN = "220000000087"
 HDFC = "INE040A01034"
 FUND_ISIN = "INF879O01027"
 HDFC_FUND_ISIN = "INF179K01XQ0"
@@ -411,75 +409,6 @@ def test_each_manual_kind_uses_resolve_account(tmp_path: Path, kind: str, extra:
     conn.close()
 
 
-def test_manual_nps_entries_follow_pran_owner_rule(tmp_path: Path) -> None:
-    cfg, conn = setup(tmp_path)
-    nps_body = {
-        "kind": "nps",
-        "name": "SBI NPS Scheme E Tier I",
-        "event_type": "BUY",
-        "isin": None,
-        "ticker": None,
-        "scheme_code": "SM001003",
-        "pension_fund_manager": "SBI Pension Funds",
-        "asset_class": "E",
-        "nps_tier": "I",
-        "quantity": "10",
-        "price": "20",
-        "amount": "200",
-    }
-    with client_for(cfg, conn) as client:
-        r1 = manual(client, pan=PAN, pran=PRAN, **nps_body)
-        assert r1.status_code == 200, r1.text
-        before = counts(conn)
-        # Another PAN cannot post to the same PRAN, and gets a masked refusal.
-        r2 = manual(client, pan=OTHER_PAN, pran=PRAN, **nps_body)
-        assert r2.status_code == 400, r2.text
-        detail = r2.json()["detail"]
-        assert "******0041" in detail and "******111Q" in detail
-        assert PRAN not in detail and OTHER_PAN not in detail and PAN not in detail
-        assert counts(conn) == before
-        # A second PRAN for the other person gets their own account.
-        r3 = manual(client, pan=OTHER_PAN, pran=OTHER_PRAN, **nps_body)
-        assert r3.status_code == 200, r3.text
-        assert r3.json()["account_id"] != r1.json()["account_id"]
-        # The NPS endpoints use the same owner check and masked refusal.
-        r4 = client.post(
-            "/api/nps/accounts",
-            json={"pan": OTHER_PAN, "pran": PRAN, "tier": "II"},
-            headers=ORIGIN,
-        )
-        assert r4.status_code == 400, r4.text
-        assert "******0041" in r4.json()["detail"]
-        assert PRAN not in r4.text
-        # Account id from a list: another PAN is refused with a plain message.
-        acc_id = r1.json()["account_id"]
-        r5 = client.post(
-            "/api/nps/contributions",
-            json={
-                "pan": OTHER_PAN,
-                "account_id": acc_id,
-                "scheme_code": "SM001003",
-                "pension_fund_manager": "SBI Pension Funds",
-                "asset_class": "E",
-                "trade_date": "2025-04-10",
-                "quantity": "1",
-                "price": "20",
-                "amount": "20",
-            },
-            headers=ORIGIN,
-        )
-        assert r5.status_code == 400, r5.text
-        assert "belongs to another PAN" in r5.json()["detail"]
-        # Owner was never changed as a side effect.
-        owner = conn.execute("SELECT owner_pan FROM accounts WHERE id = ?", (acc_id,)).fetchone()[0]
-        assert owner == PAN
-    conn.close()
-
-
-# --------------------------------------------------------------------------------------
-# Joint account and real numbers of another person
-# --------------------------------------------------------------------------------------
-
 
 def test_manual_entry_of_joint_holder_goes_into_joint_account(tmp_path: Path) -> None:
     cfg, conn = setup(tmp_path)
@@ -514,7 +443,7 @@ def test_manual_entry_of_joint_holder_goes_into_joint_account(tmp_path: Path) ->
     conn.close()
 
 
-@pytest.mark.parametrize("kind", ["demat", "folio", "pran"])
+@pytest.mark.parametrize("kind", ["demat", "folio"])
 def test_manual_entry_real_number_of_another_single_holder_is_refused(
     tmp_path: Path, kind: str
 ) -> None:
@@ -549,33 +478,6 @@ def test_manual_entry_real_number_of_another_single_holder_is_refused(
             "account_external_id": "12345678/90",
         }
         expected_label = "PPFAS Mutual Fund · 12345678/90"
-    else:
-        with write_tx(conn):
-            conn.execute(
-                "INSERT OR IGNORE INTO pans (pan, label, is_primary, created_at) VALUES (?, 'Primary', 1, '2026-01-01')",
-                (PAN,),
-            )
-            conn.execute(
-                "INSERT INTO accounts (kind, institution, external_id, owner_pan, holding_pattern, owner_confirmed_at, status, created_at) "
-                "VALUES ('nps', 'NPS Tier I', ?, ?, 'single', '2026-01-01', 'active', '2026-01-01')",
-                (PRAN, PAN),
-            )
-        body = {
-            "kind": "nps",
-            "pran": PRAN,
-            "name": "SBI NPS Scheme E Tier I",
-            "event_type": "BUY",
-            "isin": None,
-            "ticker": None,
-            "scheme_code": "SM001003",
-            "pension_fund_manager": "SBI Pension Funds",
-            "asset_class": "E",
-            "nps_tier": "I",
-            "quantity": "4",
-            "price": "20",
-            "amount": "80",
-        }
-        expected_label = "NPS Tier I · ******0041"
     before = counts(conn)
     with client_for(cfg, conn) as client:
         payload: dict[str, object] = {
@@ -591,30 +493,14 @@ def test_manual_entry_real_number_of_another_single_holder_is_refused(
         assert f"Account {expected_label} belongs to PAN ******234F" in detail
         assert "******111Q" in detail
         assert PAN not in detail and OTHER_PAN not in detail
-        assert PRAN not in detail
     assert counts(conn) == before
     accounts = active_accounts(conn)
     assert len(accounts) == 1 and accounts[0][4] == PAN
     conn.close()
 
 
-NPS_ENTRY: dict[str, object] = {
-    "kind": "nps",
-    "pran": PRAN,
-    "name": "SBI NPS Scheme E Tier I",
-    "isin": None,
-    "ticker": None,
-    "account_external_id": None,
-    "scheme_code": "SM001003",
-    "pension_fund_manager": "SBI Pension Funds",
-    "asset_class": "E",
-    "nps_tier": "I",
-    "price": "20",
-    "amount": "80",
-}
 
-
-@pytest.mark.parametrize("kind", ["demat", "folio", "pran"])
+@pytest.mark.parametrize("kind", ["demat", "folio"])
 def test_manual_entry_is_refused_after_the_account_went_to_another_person(
     tmp_path: Path, kind: str
 ) -> None:
@@ -645,17 +531,6 @@ def test_manual_entry_is_refused_after_the_account_went_to_another_person(
             },
             FUND_ISIN,
         )
-    else:
-        header = (
-            "account,pan,kind,scheme_code,name,event_type,trade_date,quantity,price,amount,"
-            "fees,nps_tier,pension_fund_manager,asset_class\n"
-        )
-        row = (
-            f"{PRAN},{PAN},nps,SM001003,SBI NPS Scheme E Tier I,BUY,2026-04-01,10,20,200,"
-            "0,I,SBI Pension Funds,E\n"
-        )
-        import_file(conn, cfg, (header + row).encode(), "nps.csv", pan=PAN)
-        body, isin = dict(NPS_ENTRY), ""
 
     (account_id, *_rest, owner), = active_accounts(conn)
     assert owner == PAN
@@ -672,7 +547,7 @@ def test_manual_entry_is_refused_after_the_account_went_to_another_person(
         detail = refused.json()["detail"]
         assert "belongs to PAN ******111Q, but this entry is for PAN ******234F" in detail
         assert "file" not in detail
-        assert PAN not in detail and OTHER_PAN not in detail and PRAN not in detail
+        assert PAN not in detail and OTHER_PAN not in detail
         assert counts(conn) == before and active_accounts(conn) == accounts
         # The present owner can still add to it.
         added = manual(client, pan=OTHER_PAN, quantity="4", trade_date="2026-05-10", **body)

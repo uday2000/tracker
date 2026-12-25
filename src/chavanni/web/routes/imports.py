@@ -61,7 +61,7 @@ from chavanni.core.log_redaction import (
 from chavanni.core.permissions import (
     harden_permissions,
 )
-from chavanni.core.secrets import mask_pan, mask_pran
+from chavanni.core.secrets import mask_pan
 from chavanni.web.auth import (
     require_full_session,
 )
@@ -119,15 +119,15 @@ def _public_account_key(internal: str) -> str:
 
 
 def _private_account_key(key: str) -> bool:
-    """An account key that carries a PRAN or PAN (NPS or a Chavanni CSV person's block)."""
-    return key.startswith("nps:") or "@" in key
+    """An account key that carries a PAN (a Chavanni CSV person's block)."""
+    return "@" in key
 
 
 def _public_account_keys(accounts: list) -> tuple[dict[str, str], dict[str, str]]:
-    """Map parser account keys (which can contain a PRAN or PAN) to opaque keys for the browser.
+    """Map parser account keys (which can contain a PAN) to opaque keys for the browser.
 
     The same account keeps its key across previews in this process, so files can still be
-    merged, while a PRAN or PAN never travels in an account_key.
+    merged, while a PAN never travels in an account_key.
     """
     public_by_internal: dict[str, str] = {}
     internal_by_public: dict[str, str] = {}
@@ -373,7 +373,7 @@ def _cache_preview_response(
                 account_key=public_accounts[u.account_key],
                 institution=u.institution,
                 external_id=(
-                    mask_pran(u.external_id) if u.kind == "nps" else u.external_id
+                    u.external_id
                 ),
                 kind=u.kind,
                 detected_pan=u.detected_pan,

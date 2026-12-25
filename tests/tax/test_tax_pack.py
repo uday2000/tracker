@@ -278,7 +278,6 @@ def test_pack_totals_match_tax_api_for_all_demo_pans_and_all_years_with_data(tmp
                     "needs_cost_and_purchase_date": "Needs cost and purchase date",
                     "needs_sgb_details": "Needs SGB details",
                     "needs_sgb_details_and_cost": "Needs cost and SGB details",
-                    "nps_tax_unsupported": "NPS tax not supported",
                 }.get(api_row["status"], api_row["status"])
                 assert row["Gain"] == "unknown"
                 assert row["Cost Source"] == api_row["cost_source"]
@@ -1011,26 +1010,6 @@ def test_pack_unknown_figures_for_extra_people(tmp_path: Path) -> None:
     finally:
         world.conn.close()
 
-    # NPS withdrawal.
-    world = World(tmp_path / "nps")
-    try:
-        inst = world.instrument(kind="nps", name="NPS Scheme E", isin=None)
-        world.event(world.acc_a, inst, "BUY", "2025-04-10", "100", "2000")
-        world.event(world.acc_a, inst, "WITHDRAWAL", "2026-05-10", "10", "250")
-        ledger = load_ledger(world.conn, as_of=date(2026, 12, 18))
-        rep = replay_lots(ledger)
-        gains = realized_gains(ledger, "2026-27", WORLD_PAN, replay=rep)
-        income = compute_income(ledger, "2026-27", pan=WORLD_PAN, replay=rep)
-        result = build_tax_pack(ledger=ledger, gains=gains, income=income)
-        client = world.client()
-        gains_api = client.get(
-            f"/api/gains?fy=2026-27&pan_id={world.pan_id(WORLD_PAN)}"
-        ).json()
-        assert gains_api["tax_quality"]["state"] == "unknown"
-        assert any(r["status"] == "nps_tax_unsupported" for r in gains_api["incomplete_rows"])
-        _assert_pack_unknown_matches_api(result, gains_api, fd="nps")
-    finally:
-        world.conn.close()
 
 
 def test_missing_31_jan_2018_value_marks_pack_incomplete_and_names_sale(tmp_path: Path) -> None:
@@ -1426,10 +1405,10 @@ def test_print_pack_with_60_sales_has_every_row_and_footer_on_every_page(tmp_pat
             )
             world.buy(world.acc_a, inst, "2024-05-01", "10", "1000")
             world.sell(world.acc_a, inst, "2025-06-01", "10", "1500")
-        # One NPS withdrawal makes the pack Incomplete without removing any of the 60 sale rows.
-        nps = world.instrument(kind="nps", name="NPS Scheme E", isin=None)
-        world.event(world.acc_a, nps, "BUY", "2025-04-10", "100", "2000")
-        world.event(world.acc_a, nps, "WITHDRAWAL", "2026-03-10", "10", "250")
+        # One custom-asset sale makes the pack incomplete without removing any of the 60 sale rows.
+        custom = world.instrument(kind="custom", name="Custom Holding", isin=None)
+        world.event(world.acc_a, custom, "BUY", "2025-04-10", "100", "2000")
+        world.event(world.acc_a, custom, "SELL", "2026-03-10", "10", "250")
         ledger = load_ledger(world.conn, as_of=date(2026, 12, 18))
         rep = replay_lots(ledger)
         gains = realized_gains(ledger, "2025-26", WORLD_PAN, replay=rep)

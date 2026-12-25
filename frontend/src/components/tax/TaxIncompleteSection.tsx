@@ -81,9 +81,7 @@ export const TaxIncompleteSection: React.FC<{
                     </div>
                     {r.unsupported && r.status !== "work_this_out_by_hand" && (
                       <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] whitespace-nowrap">
-                        {r.status === "nps_tax_unsupported"
-                          ? r.unsupported_note || "NPS tax isn't supported yet"
-                          : `Unsupported${r.upper_limit ? " · upper limit" : ""}`}
+                        {`Unsupported${r.upper_limit ? " · upper limit" : ""}`}
                       </span>
                     )}
                     <QualityBadge

@@ -249,7 +249,7 @@ def match_own_transfers(ledger: Ledger, cutoff: date | None = None) -> EventPair
     ins: list[tuple[LedgerEvent, Account]] = []
     for ev, acc in _matching_events(ledger, cut):
         inst = ledger.instruments.get(ev.instrument_id)
-        if inst is None or inst.kind in _CASH_KINDS or inst.kind == "nps":
+        if inst is None or inst.kind in _CASH_KINDS:
             continue
         if _match_quantity(ev) <= ZERO:
             continue
@@ -440,48 +440,10 @@ def match_fund_mergers(ledger: Ledger, cutoff: date | None = None) -> EventPairM
     return result
 
 
-def match_nps_scheme_changes(ledger: Ledger, cutoff: date | None = None) -> EventPairMatches:
-    """Link the two rows of one NPS scheme change by their exact ``change_id``.
-
-    A scheme change is one TRANSFER_OUT and one TRANSFER_IN sharing a change_id. Units may differ
-    (different NAVs), so this never guesses from quantity/date/account; it links only the exact pair.
-    """
-    cut = cutoff or ledger.as_of
-    key = ("nps_scheme_change_matches", cut)
-    cached = ledger.memo.get(key)
-    if isinstance(cached, EventPairMatches):
-        return cached
-    groups: dict[str, dict[str, list[LedgerEvent]]] = defaultdict(lambda: {"out": [], "in": []})
-    for ev, _acc in _matching_events(ledger, cut):
-        inst = ledger.instruments.get(ev.instrument_id)
-        if inst is None or inst.kind != "nps":
-            continue
-        detail = ev.detail if isinstance(ev.detail, dict) else {}
-        if not detail.get("nps_scheme_change") or detail.get("nps_charge"):
-            continue
-        if ev.event_type not in ("TRANSFER_OUT", "TRANSFER_IN"):
-            continue
-        if _match_quantity(ev) <= ZERO:
-            continue
-        cid = str(detail.get("change_id") or "").strip()
-        if not cid:
-            continue
-        groups[cid]["out" if ev.event_type == "TRANSFER_OUT" else "in"].append(ev)
-    pairs: dict[int, int] = {}
-    for group in groups.values():
-        if len(group["out"]) == 1 and len(group["in"]) == 1:
-            pairs[group["out"][0].id] = group["in"][0].id
-    result = EventPairMatches(
-        out_to_in=pairs,
-        in_to_out={in_id: out_id for out_id, in_id in pairs.items()},
-        kinds={out_id: "nps_scheme_change" for out_id in pairs},
-    )
-    ledger.memo[key] = result
-    return result
 
 
 def move_matches(ledger: Ledger, cutoff: date | None = None) -> EventPairMatches:
-    """Own-account transfers, fund mergers and NPS scheme changes, cached once for one cutoff."""
+    """Own-account transfers and fund mergers, cached once for one cutoff."""
     cut = cutoff or ledger.as_of
     key = ("move_matches", cut)
     cached = ledger.memo.get(key)
@@ -489,12 +451,11 @@ def move_matches(ledger: Ledger, cutoff: date | None = None) -> EventPairMatches
         return cached
     own = match_own_transfers(ledger, cut)
     mergers = match_fund_mergers(ledger, cut)
-    nps = match_nps_scheme_changes(ledger, cut)
-    pairs = {**own.out_to_in, **mergers.out_to_in, **nps.out_to_in}
+    pairs = {**own.out_to_in, **mergers.out_to_in}
     result = EventPairMatches(
         out_to_in=pairs,
         in_to_out={in_id: out_id for out_id, in_id in pairs.items()},
-        kinds={**own.kinds, **mergers.kinds, **nps.kinds},
+        kinds={**own.kinds, **mergers.kinds},
     )
     ledger.memo[key] = result
     return result
@@ -986,7 +947,7 @@ def order_replay_groups(
     events_by_id: Mapping[int, LedgerEvent],
     corporate_action_edges: Sequence[tuple[int, int]] = (),
 ) -> list[tuple]:
-    """Order (instrument, owner) groups so a source scheme (fund merger or NPS scheme change)
+    """Order (instrument, owner) groups so a source fund (fund merger)
     replays before its destination, and a share merger or demerger replays the old instrument
     before the resulting company.
     """
@@ -997,7 +958,7 @@ def order_replay_groups(
                 gkey_for_pair[(aid, iid)] = gkey
     deps: dict[tuple, set[tuple]] = defaultdict(set)
     for out_id, in_id in matches.out_to_in.items():
-        if matches.kinds.get(out_id) not in ("fund_merger", "nps_scheme_change"):
+        if matches.kinds.get(out_id) != "fund_merger":
             continue
         out_ev, in_ev = events_by_id.get(out_id), events_by_id.get(in_id)
         if out_ev is None or in_ev is None:

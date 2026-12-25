@@ -78,11 +78,6 @@ export const HoldingsPositionsTab: React.FC<{
             <div className="min-w-[165px]">
               <div className="font-semibold text-[var(--cv-ink)] flex items-center gap-1.5">
                 <span className="truncate max-w-[215px]">{h.name}</span>
-                {h.nps_details?.locked && (
-                  <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)] shrink-0">
-                    Locked
-                  </span>
-                )}
                 {h.plan_type === "regular" && (
                   <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] shrink-0">
                     Regular
@@ -555,11 +550,6 @@ export const HoldingsPositionsTab: React.FC<{
                             </div>
                           </div>
                           <div className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1">
-                            {h.nps_details?.locked && (
-                              <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)] shrink-0 whitespace-nowrap">
-                                Locked
-                              </span>
-                            )}
                             {h.plan_type === "regular" && (
                               <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]">
                                 Regular
